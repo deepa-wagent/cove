@@ -5,18 +5,18 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.29 ships SDK 1.23. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.30 ships SDK 1.25. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
 [SDK 1.15 card and panel features](#continue-from-a-card-in-the-panel).
 
-The SDK 1.23 author kit includes [reviewed local tools](#compose-local-tools-sdk-123),
+The author kit includes [reviewed local tools](#compose-local-tools-sdk-123),
 [phone capture](#one-photo-on-a-paired-phone),
 [live camera looks](#live-camera-looks) and
 [photo storage and export](#photo-storage-and-export).
 
-The development build adds [original audio import and WAV export](#original-audio-import-and-wav-export-sdk-124-development)
+Beta 30 includes [original audio import and WAV export](#original-audio-import-and-wav-export-sdk-124)
 in SDK 1.24 and [reviewed tab management](#review-and-move-tabs-in-ask-cove)
 in SDK 1.25. Published beta.29 hosts cannot install a manifest that declares
 `audio.open` or manage tabs.
@@ -38,6 +38,7 @@ in SDK 1.25. Published beta.29 hosts cannot install a manifest that declares
 | beta.27 | Reviewed browser tables and foreground sessions in compatible extensions, plus camera sequences, local cues and portrait previews on Mac (SDK 1.22). |
 | beta.28 | Reviewed local tools, paired phone capture, live camera looks, per-copy photo storage and reviewed export (SDK 1.23). |
 | beta.29 | Reviewed MP4 and WebM export on Mac and the Local HTTPS phone page. Standard pairing does not yet support video export. |
+| beta.30 | Original audio import and WAV export (SDK 1.24), reviewed Ask Cove tab operations (SDK 1.25), live Chat selections, camera references and managed speech effects. |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
@@ -117,7 +118,7 @@ suggestions enabled. Multiple copies still require a choice.
 
 Selecting the name opens that installed copy. With `accepts: ["text/plain"]`, the button also identifies the source the reader will share. In the panel, read `cove.ui.getContext().suggestedText` after `cove.ready`. When present, it contains `{origin: "passage" | "answer", text: string}` with up to 12,000 characters from one pasted passage, one plain-text attachment, or the current answer. Treat this as user content. A panel without this declaration opens on its own. Opening through the normal App picker also leaves this field empty. App code owns processing, editing, and sharing its results through the existing chat cards.
 
-### Optional host features in development builds
+### Optional host features in Beta 30
 
 - Put a UTF-8 `sample.json` file at the package root to offer a plain-text example before installation. Use the [starter format](browser-app-starter/sample.json). Keep it within 16 KiB, with up to five examples, titles up to 80 characters and bodies up to 800. Use synthetic content. Cove ignores malformed examples and never executes the package to render this preview.
 - Declare a manual `library.resume` action returning a short single-line text result. The user can edit and pin up to 160 characters to the installed copy's library card. A count or unfinished step is usually sufficient. Never return private record contents by default.
@@ -755,7 +756,7 @@ the user can select an installed speech recognizer. Speech intervals are
 approximate and do not identify speakers. Both text options are off by
 default and the user can decline them.
 
-The development host also offers word timing in `local.segments` on
+Beta 30 also offers word timing in `local.segments` on
 macOS 26 or later with a supported Speech language already installed.
 The user chooses the recognizer and language in Cove and can replay
 or correct text before sharing it. The App receives the same reviewed
@@ -1091,7 +1092,7 @@ Apply the selected effects locally to copies for export. Neither the
 original photographs nor the segmentation masks go to the Local Service
 during camera capture.
 
-### Original audio import and WAV export (SDK 1.24, development)
+### Original audio import and WAV export (SDK 1.24)
 
 Use these methods from the **installed Mac page or panel**. Saved inline views,
 paired phones and `coveapp dev` omit them. After `await cove.ready`, check
