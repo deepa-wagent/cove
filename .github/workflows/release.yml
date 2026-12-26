@@ -17,7 +17,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Choose build or published package verification
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mode="$(bash scripts/plan-macos-release.sh)"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+  verify-published:
+    needs: plan
+    if: needs.plan.outputs.mode == 'verify'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Verify the published disk image and bundled app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-published-macos.sh
+
   build:
+    needs: plan
+    if: needs.plan.outputs.mode == 'build'
     runs-on: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer

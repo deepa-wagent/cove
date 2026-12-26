@@ -47,7 +47,7 @@ toolbar**. Chrome restricts internal pages and the Chrome Web Store.
 
 ## From a selection to Cove
 
-These actions need the matching Mac development build. Update both the
+These actions require Cove Beta 30 or later and a compatible extension. Update both the
 extension and Cove before trying them. Chrome may ask you to open Cove.
 
 - Select a passage, right-click **Ask Cove**, and edit the excerpt. Choose

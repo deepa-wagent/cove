@@ -162,7 +162,7 @@ grants scoped to text. The host selects one file, checks its size and container
 and shares the original bytes only with the requesting App document.
 `audio.save` reuses the reviewed `files.save` grant for PCM WAV downloads.
 The host validates the requested name, header and complete frames before
-offering the download. [Authoring limits](../browser-app-authoring.md#original-audio-import-and-wav-export-sdk-124-development)
+offering the download. [Authoring limits](../browser-app-authoring.md#original-audio-import-and-wav-export-sdk-124)
 bound the two operations separately to allow compressed input to expand.
 
 The browser bridge uses structured-cloned ArrayBuffers. Go checks only

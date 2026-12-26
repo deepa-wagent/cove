@@ -27,6 +27,7 @@ const optional = {
   "images/browser-app-interactive-comparison.png": "docs/images/browser-app-interactive-comparison.png",
   "examples/starter/agent.md": "docs/browser-app-starter/agent.md",
   "examples/starter/inline.html": "docs/browser-app-starter/inline.html",
+  "examples/starter/sample.json": "docs/browser-app-starter/sample.json",
 };
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -66,6 +67,7 @@ export async function exportAuthorKit({ root = project, output, ref } = {}) {
     }
     if (name.endsWith(".md")) {
       bytes = Buffer.from(bytes.toString()
+        .replaceAll("](browser-app-starter/", "](examples/starter/")
         .replaceAll(`](../${pageList}/`, "](examples/page-list/")
         .replaceAll("](browser-app-examples/local-studio/)", "](examples/local-studio/)")
         .replaceAll("docs/browser-app-examples/local-images", "examples/local-images").replaceAll("](browser-app-examples/local-images/)", "](examples/local-images/)").replaceAll("](development.md)",
