@@ -129,11 +129,15 @@ The handoff belongs to the panel document that first connects to the SDK.
 Navigation within that panel ends the handoff. Choose the suggestion again to
 share it with a new panel.
 
-### Live panels under a Chat answer (preview)
+### Live panels under a Chat answer
 
-Use the preview author kit from the same revision as the host. A release
-number alone does not establish support. A live panel uses the normal panel
-runtime and its existing permissions. Saved inline views stay read-only.
+The published Beta 30 author kit (SDK 1.25) includes live Chat panels,
+selection sharing and reviewed edits. Use the kit for your installed Cove
+release. For older hosts that reject `views.chat`, provide a separate
+package without that field.
+
+A live panel uses the normal panel runtime and its existing permissions.
+Saved inline views stay read-only.
 
 | Desired behavior | Manifest | What the user can do |
 | --- | --- | --- |
