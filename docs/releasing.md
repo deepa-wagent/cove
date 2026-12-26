@@ -47,7 +47,7 @@ installed copies. To verify integration with specific packages, run the
 
 ## Versioning and releases
 
-The current release metadata is `0.1.0-beta.29`, build `29`, with marketing version `0.1.0`. Use `make version VERSION=0.1.0-beta.30` to prepare the next beta. The command synchronizes the root and workspace package versions, the embedded Mini App host version, `CoveReleaseVersion`, `CFBundleShortVersionString`, and `CFBundleVersion`. Omitting `BUILD` increments the existing build number. Use `BUILD=n` to override it. Keep build numbers increasing for subsequent published packages.
+The current release metadata is `0.1.0-beta.30`, build `30`, with marketing version `0.1.0`. Use `make version VERSION=0.1.0-beta.31` to prepare the next beta. The command synchronizes the root and workspace package versions, the embedded Mini App host version, `CoveReleaseVersion`, `CFBundleShortVersionString`, and `CFBundleVersion`. Omitting `BUILD` increments the existing build number. Use `BUILD=n` to override it. Keep build numbers increasing for subsequent published packages.
 
 Use `alpha.N`, `beta.N`, and `rc.N` suffixes for test releases, then the plain version for stable releases. Git tags add a `v` prefix, as in `v0.1.0-beta.16`. A prerelease is published with GitHub's prerelease flag and does not enter the stable `releases/latest` update feed. Updated Launchers offer explicit beta discovery from published GitHub releases, without changing the stable manifest or automatically installing updates. Beta and release-candidate versions are eligible for that action; alpha and draft releases are excluded. Older builds can use the Releases page.
 
@@ -58,7 +58,17 @@ Use `alpha.N`, `beta.N`, and `rc.N` suffixes for test releases, then the plain v
 4. Push a matching `v<version>` tag when authorized to publish artifacts.
 5. Review the draft GitHub Release, signing mode, checksum, notes, and `update.json` before publication.
 
-Tags must match `CoveReleaseVersion`. Manual builds do not create a release. Prerelease tags produce prerelease drafts and are excluded from GitHub's latest stable release.
+Tags must match `CoveReleaseVersion`. Manual builds do not create a release.
+New prerelease tags produce prerelease drafts and are excluded from GitHub's latest stable release.
+
+Publishing a locally signed package on GitHub can create its tag and trigger
+the macOS Release workflow. When the tag already has a published release,
+the workflow downloads the DMG, checksum and update manifest with read-only
+access. It verifies the downloads, checks the Developer ID signatures,
+notarization and Gatekeeper assessments, and compares the bundled version
+and build with the tagged source. It leaves the existing release intact.
+Investigate lookup errors, existing drafts and verification failures before
+retrying. The separate Release signatures workflow still runs on publication.
 
 Published tags and release artifacts are immutable. Correct a published package through a new version and build number rather than replacing an existing download.
 

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.1.0-beta.30 - 2026-12-26
+
+### Before upgrading
+
+- Beta 30 uses Beta 29's database format (schema 38). [Back up each data directory](docs/releases/0.1.0-beta.30.md#before-upgrading) and leave room for an automatic local backup on first launch. Beta 28 and earlier cannot open schema 38.
+
+### Added
+
+- Back up and restore local work from the Mac menu bar. Resume chats, drafts and canvases from **Studio → Recent work**.
+- Try Cove without a model, connect to a local llama.cpp server or restrict new Project chat requests to managed models with **Local chat only**.
+- With a compatible Ask Cove extension, continue a conversation on Mac, save selected text as a memory or prepare a task draft. Compatible Mini Apps can ask you to share, move or return reviewed Chrome tabs.
+- Mini App SDK 1.25 includes reviewed audio import, WAV export, a speech bitcrusher and optional tab controls. Use a reference image to align a camera shot.
+
+### Changed
+
+- Choose which reply to use as context separately from the models that receive the next message. Sync scrolling across replies and adjust answer size.
+- Select optional access together when installing or updating a Mini App. **Allow All** during phone pairing includes every available permission, including record deletion. Review individual checks before approval.
+
+### Fixed
+
+- Keep native Mac file selection and saves open through review. Preserve transcript spacing and reject stale approvals for live Mini App edits.
+
 ## 0.1.0-beta.29 - 2026-12-24
 
 ### Before upgrading
