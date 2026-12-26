@@ -76,6 +76,35 @@ test("tag builds enforce signing and check the artifacts before drafting", () =>
   assert.match(workflow, /make check test[\s\S]+verify-macos-distribution\.sh[\s\S]+gh release create/);
 });
 
+test("publishing a local package verifies it without requesting a second build", () => {
+  const run = (reply, overrides = {}) => spawnSync("bash", ["-c", `
+    gh() { printf '%s\\n' "$REPLY"; return "$RESULT"; }
+    source scripts/plan-macos-release.sh
+  `], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH, GITHUB_EVENT_NAME: "push", GITHUB_REPOSITORY: "example/cove",
+      GITHUB_REF_NAME: "v0.1.0", GITHUB_REF: "refs/tags/v0.1.0",
+      REPLY: JSON.stringify(reply), RESULT: "0", ...overrides,
+    },
+  });
+  const response = release => ({ data: { repository: { release } } });
+  const mode = result => {
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  assert.equal(mode(run(response(null))), "build");
+  assert.equal(mode(run(response({ tagName: "v0.1.0", isDraft: false }))), "verify");
+  assert.equal(mode(run(null, { GITHUB_EVENT_NAME: "workflow_dispatch", RESULT: "1" })), "build");
+  for (const reply of [
+    response({ tagName: "v0.1.0", isDraft: true }),
+    response({ tagName: "v0.2.0", isDraft: false }),
+    { data: { repository: null } },
+    { ...response(null), errors: [{ message: "Unavailable" }] },
+  ]) assert.notEqual(run(reply).status, 0);
+  assert.notEqual(run(response(null), { RESULT: "1" }).status, 0);
+});
+
 test(
   "offline backup preserves attachments, refuses open data, tampering, links and overwrites",
   {
