@@ -1,8 +1,38 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
 import { appSpeechBusy, localVoice, parseHostTool, prepareLocalVoice, readTextFile, speakAppText, stopAppSpeech, textFileName } from "./browser-app-host-tools";
+import { bitcrushSpeech } from "./speech-bitcrusher";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+test("only managed speech accepts a finite bitcrusher strength, independently of tone", () => {
+  const read = (bitcrusher: unknown) => parseHostTool("speech.read", {text: "Hello", bitcrusher});
+  expect(read(undefined)).not.toHaveProperty("bitcrusher");
+  for (const bitcrusher of [0, 0.64, 1]) expect(read(bitcrusher)).toMatchObject({bitcrusher});
+  expect(parseHostTool("speech.read", {text: "Hello", tone: "calm", bitcrusher: .25}))
+    .toMatchObject({tone: "calm", bitcrusher: .25});
+  for (const strength of [-0.001, 1.001, Infinity, -Infinity, NaN, "0.5", null, true, {}])
+    expect(() => read(strength)).toThrow("bitcrusher");
+  expect(() => parseHostTool("speech.speak", {text: "Hello", language: "en", bitcrusher: .25})).toThrow("Unexpected");
+});
+
+test("bitcrushing preserves quiet voices, isolated silent channels and bounded peaks", () => {
+  const process = (scale: number, strength: number) => {
+    const voice = Float32Array.from({length: 480}, (_, i) => scale * Math.sin(i / 5));
+    const silence = new Float32Array(voice.length);
+    const buffer = {sampleRate: 48000, numberOfChannels: 2, getChannelData: (ch: number) => ch ? silence : voice};
+    bitcrushSpeech(buffer as AudioBuffer, strength);
+    expect(silence.every(sample => sample === 0)).toBe(true);
+    expect(voice.every(sample => Number.isFinite(sample) && Math.abs(sample) <= 1)).toBe(true);
+    return voice;
+  };
+  const normal = process(.5, .64);
+  const quiet = process(.5 / 16, .64);
+  expect(quiet.map(sample => sample * 16)).toEqual(normal);
+  expect(normal).not.toEqual(process(.5, 0));
+  expect(process(0, 1).every(sample => sample === 0)).toBe(true);
+  expect(process(1, 1).some(sample => sample !== 0)).toBe(true);
+});
+
 test("host tools reject authority fields, active downloads and oversized or binary text", async () => {
   expect(() => parseHostTool("files.open", {generation: 1})).toThrow("Unexpected");
   for (const name of ["../notes.txt", "a/b.txt", "notes.html", "notes.exe", ".private.txt", "bad\n.txt"])
@@ -14,6 +44,23 @@ test("host tools reject authority fields, active downloads and oversized or bina
   expect(await readTextFile(file([0xe3,0x81,0x82]))).toEqual({name:"notes.txt",text:"\u3042"});
   await expect(readTextFile(file([0xff]))).rejects.toThrow("UTF-8");
   await expect(readTextFile(file([0]))).rejects.toThrow("Binary");
+});
+
+test("camera references are copied from a bounded local RGBA buffer only", () => {
+  const input = {width: 2, height: 1, opacity: 30, pixels: new Uint8ClampedArray(8)};
+  const parse = (reference: unknown) => parseHostTool("camera.capture", {reference});
+  const request = parse(input);
+  if (request.method !== "camera.capture") throw Error();
+  expect(request.reference).toEqual(input);
+  input.pixels[0] = 255;
+  expect(request.reference?.pixels[0]).toBe(0);
+  for (const extra of [
+    {opacity: 0}, {opacity: 91}, {opacity: 2.3}, {height: 0}, {height: 1.5}, {width: "2"},
+    {width: 641, pixels: new Uint8ClampedArray(4*641)}, {pixels: new Uint8Array(8)},
+    {pixels: new Uint8ClampedArray(9).subarray(1)}, {pixels: new Uint8ClampedArray(7)},
+    {url: "https://example.org/frame.jpg"}, {pixels: "data:image/png;base64,/9j/"},
+  ]) expect(() => parse({...input, ...extra})).toThrow("RGBA reference");
+  expect(() => parseHostTool("camera.capture", {reference: input, effect: "film"})).toThrow("separately");
 });
 
 test("camera capture defaults and bounds apply to the entire set of stills", () => {

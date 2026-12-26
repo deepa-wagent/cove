@@ -1,9 +1,11 @@
 import { parseMediaExport, type ReviewedExport } from "./browser-app-export";
+import { parseAudioSave } from "./browser-app-audio";
 import type { BrowserSpeechVoice } from "@/api/browser-apps";
 import { sdkMethods, type HostToolMethod } from "./browser-app-contract";
 import { isLocalToolMethod, parseLocalTool, type LocalToolRequest } from "./local-tools";
 import type { BrowserFileTool } from "./local-file-tools";
 import { waitForBrowserAudio } from "./browser-audio";
+import { bitcrushSpeech } from "./speech-bitcrusher";
 import { cameraLook, type CameraLook } from "./camera-look";
 
 // Device streams stay in the trusted host. Camera approval covers one set of stills.
@@ -19,6 +21,20 @@ function portraitLevels(value: unknown): PortraitLevels {
 function cameraBeauty(value: unknown): CameraBeauty {
   if (!Array.isArray(value) || value.length !== 2) throw new Error("Choose portrait settings for two positions.");
   return [portraitLevels(value[0]), portraitLevels(value[1])];
+}
+type CameraReference = {width: number; height: number; pixels: Uint8ClampedArray; opacity: number};
+function cameraReference(value: unknown): CameraReference {
+  const invalid = "Provide a local RGBA reference up to 640 by 640 pixels with 1 to 90 percent opacity.";
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype ||
+      Object.keys(value).some(k => !["width", "height", "pixels", "opacity"].includes(k))) throw new Error(invalid);
+  const {width, height, opacity, pixels} = value as Record<string, unknown>;
+  const within = (n: unknown, max: number): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= max;
+  // Never load a URL or file supplied by the App into a trusted surface.
+  if (!within(width,640) || !within(height,640) || !within(opacity,90) ||
+      !(pixels instanceof Uint8ClampedArray) || !(pixels.buffer instanceof ArrayBuffer) ||
+      pixels.byteLength !== width*height*4 || pixels.buffer.byteLength !== pixels.byteLength) throw new Error(invalid);
+  return {width, height, opacity, pixels: pixels.slice()};
 }
 const cameraEffects = ["none", "sakura", "hearts", "sparkle", "bubbles", "confetti", "film", "rainbow", "snow"] as const;
 export type CameraCaptureRequest = {
@@ -38,6 +54,7 @@ export type CameraCaptureRequest = {
   timerSeconds?: 0 | 3 | 10;
   highResolution?: boolean;
   look?: CameraLook;
+  reference?: CameraReference;
 };
 export type CameraCaptureResult = {
   beauty?: CameraBeauty;
@@ -63,9 +80,11 @@ export type HostToolRequest =
   | { method: "web.readPage"; url: string }
   | { method: "files.open" }
   | { method: "files.save"; name: string; text: string }
+  | { method: "audio.open" }
+  | { method: "audio.save"; name: string; bytes: ArrayBuffer }
   | { method: "speech.speak"; text: string; language: string; rate: number; controls?: "app"; autoplay?: boolean }
   | { method: "speech.read"; text: string; rate: number; role?: string; controls?: "app"; autoplay?: boolean; visualize?: boolean;
-      language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[] }
+      language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[]; bitcrusher?: number }
   | { method: "speech.setAutoplay"; enabled: boolean }
   | { method: "speech.record"; language: string; mode?: "call" | "continue" }
   | { method: "speech.stopRecording" }
@@ -127,6 +146,9 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (params.effect !== undefined && !effect) throw new Error("Choose a supported camera effect.");
       const { highResolution, timerSeconds } = params;
       const look = params.look === undefined ? undefined : cameraLook(params.look);
+      const reference = params.reference === undefined ? undefined : cameraReference(params.reference);
+      if (reference && (faceMasks || beauty || backdrop || effect && effect !== "none"))
+        throw new Error("Use a camera reference separately from portrait effects.");
       if (look && (faceMasks || beauty || backdrop || effect && effect !== "none"))
         throw new Error("Use a camera look or portrait effects separately.");
       if (highResolution !== undefined && typeof highResolution !== "boolean")
@@ -135,6 +157,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
         throw new Error("Choose a delay of 0, 3 or 10 seconds.");
       return { method, count, intervalMs, mirror, ...(cues !== undefined && { cues: [...cues] }),
         ...(look && {look}), ...(timerSeconds !== undefined && {timerSeconds}),
+        ...(reference && {reference}),
         ...(highResolution !== undefined && {highResolution}),
         ...(beauty && { beauty }), ...(backdrop && { backdrop: backdrop.slice() }),
         ...(widePortrait !== undefined && { widePortrait }),
@@ -185,6 +208,8 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
       if (mode !== undefined && mode !== "call" && mode !== "continue") throw new Error("Choose a supported recording mode.");
       return mode ? {method, language, mode} : {method, language};
     }
+    case "audio.open": return {method};
+    case "audio.save": return {method, ...parseAudioSave(params)};
     case "media.export": return parseMediaExport(params.name, params.dataUrl);
     case "files.save": {
       if (typeof params.text !== "string" || bytes(params.text) > maxTextFileBytes || params.text.includes("\0")) throw new Error("Export UTF-8 text up to 1 MiB.");
@@ -202,6 +227,9 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
         if (language !== undefined && language !== "en" && language !== "zh" && language !== "ja")
           throw new Error("Choose English, Chinese, or Japanese narration.");
         if (params.tone !== undefined && params.tone !== "calm") throw new Error("Unknown speech tone.");
+        const {bitcrusher} = params;
+        if (bitcrusher !== undefined && (typeof bitcrusher !== "number" || !Number.isFinite(bitcrusher) || bitcrusher < 0 || bitcrusher > 1))
+          throw new Error("Speech bitcrusher strength must be between 0 and 1.");
         if (params.visualize !== undefined && typeof params.visualize !== "boolean") throw new Error("Invalid speech visualization option.");
         if (params.continuation !== undefined && (!Array.isArray(params.continuation) || params.continuation.length > 12))
           throw new Error("Provide up to 12 additional speech passages.");
@@ -209,6 +237,7 @@ export function parseHostTool(method: HostToolMethod, value: unknown): HostToolR
         if ([value, ...continuation].some(part => [...part].length > 2400) || bytes([value, ...continuation].join("\n")) > 32000)
           throw new Error("Use up to 2,400 characters per passage and 32 KB in total.");
         return {method, ...options, language, tone: params.tone,
+          ...(bitcrusher !== undefined && {bitcrusher}),
           ...(continuation.length && {continuation}),
           ...(params.role !== undefined && {role: text(params.role, "Model role", 64)}),
           ...(params.visualize === true && {visualize: true})};
@@ -273,7 +302,7 @@ export function readAppSpeech(
   ended: (error?: string) => void,
   approvedAudio?: AudioContext,
   onOutputLevel?: (level: number) => void,
-  options?: {calm: boolean; continuation: LoadSpeech[]},
+  options?: {calm: boolean; continuation: LoadSpeech[]; bitcrusher?: number},
 ): void {
   if (speechOwner) throw new Error("Another App is reading. Stop that reading before starting another.");
   const audio = approvedAudio ?? new AudioContext();
@@ -301,7 +330,10 @@ export function readAppSpeech(
       const passages = [load, ...(options?.continuation ?? [])];
       const decode = (loader: LoadSpeech) => loader(signal).then(async ({bytes, volume, playbackRate, speechVoice}) => {
         signal.throwIfAborted();
-        return {buffer: await audio.decodeAudioData(bytes), volume, playbackRate, speechVoice};
+        const buffer = await audio.decodeAudioData(bytes);
+        signal.throwIfAborted();
+        bitcrushSpeech(buffer, options?.bitcrusher);
+        return {buffer, volume, playbackRate, speechVoice};
       }).then(data => ({data} as const), error => ({error} as const));
       let upcoming = decode(load);
       let input: AudioNode = audio.destination;

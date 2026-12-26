@@ -1,14 +1,14 @@
 import { browserApps, type BrowserApp } from "@/api/browser-apps";
 import { routesTo, type HostToolMethod } from "@/lib/browser-app-contract";
 import type { AppReferenceTarget } from "./AppWorkspaceContext";
-import { canReviewContext, chromeSetupFor, type AppSessionProps } from "./browser-app-context";
+import { canUpdateReply, canReviewContext, chromeSetupFor, isDownload, type AppSessionProps } from "./browser-app-context";
 import { generateForApp, type ModelApproval } from "./browser-app-model";
 
 type Host = {
   current: () => AppSessionProps;
   documentId: () => string | undefined;
   send: (message: Record<string, unknown>) => void;
-  handleTool: (method: HostToolMethod, params: unknown) => Promise<unknown>;
+  handleTool: (method: HostToolMethod, params: unknown, saveExpiresAt?: number) => Promise<unknown>;
   ask: ModelApproval;
   reportError: (message: string) => void;
   requestReview: () => void;
@@ -19,6 +19,7 @@ type FrameRequest = {
   id: unknown;
   method: unknown;
   documentId?: unknown;
+  saveExpiresAt?: unknown;
   params?: Record<string, unknown>;
 };
 
@@ -45,26 +46,30 @@ export function createAppRpcDispatcher(host: Host) {
   let lifetime = new AbortController();
   let active = true;
 
-  async function dispatch({ id, method, documentId, params: input }: FrameRequest) {
+  async function dispatch({ id, method, documentId, saveExpiresAt, params: input }: FrameRequest) {
     if (!active || typeof id !== "string" || id.length > 80 || inflight.has(id)) return;
     if (performance.now() - requestWindow >= 1000) {
       requestWindow = performance.now();
       requestCount = 0;
     }
-    if (++requestCount > 64) {
-      host.send({ type: "response", id, error: "App request rate exceeded; wait before retrying" });
-      return;
-    }
+    requestCount++;
     const localTool = routesTo(method, "tool") && method.startsWith("local.");
-    const photo = typeof method === "string" && method.startsWith("media.");
-    const requiresDocument = localTool || photo || method === "camera.capture" || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
+    const media = typeof method === "string" && (method.startsWith("media.") || method.startsWith("audio."));
+    const tagResponse = localTool || media || method === "camera.capture";
+    const requiresDocument = method === "chat.updateReply" || tagResponse || method === "ui.openChromeSetup" || routesTo(method, "transfer") ||
       method === "ai.generateLocal" || routesTo(method, "review") || routesTo(method, "inline");
     const bound = requiresDocument || routesTo(method, "tool") || routesTo(method, "model") || routesTo(method, "draft");
     // Older SDKs omitted document IDs on some host requests.
     if ((requiresDocument || (bound && documentId !== undefined)) &&
         (typeof documentId !== "string" || documentId !== host.documentId())) return;
+    // The trusted container checks this tag again before forwarding file bytes.
+    const response = { type: "response", id, ...(tagResponse && { documentId }) };
+    if (requestCount > 64) {
+      host.send({ ...response, error: "App request rate exceeded; wait before retrying" });
+      return;
+    }
     if (inflight.size >= 32) {
-      host.send({ type: "response", id, error: "Too many pending app requests" });
+      host.send({ ...response, error: "Too many pending app requests" });
       return;
     }
 
@@ -121,26 +126,40 @@ export function createAppRpcDispatcher(host: Host) {
         value = approved && isCurrent() && app.revision === host.current().app.revision
           ? await host.receive(app, signal) : null;
       } else if (routesTo(method, "tool")) {
-        value = await host.handleTool(method, params);
+        value = isDownload(method) && typeof saveExpiresAt === "number" && Number.isSafeInteger(saveExpiresAt)
+          ? await host.handleTool(method, params, saveExpiresAt)
+          : await host.handleTool(method, params);
+      } else if (method === "chat.updateReply") {
+        const current = () => isCurrent() && host.current().app.releaseId === app.releaseId &&
+          app.revision === host.current().app.revision && canUpdateReply(host.current()) && host.documentId() === documentId;
+        if (!current() || !props.updateReply || document.hidden ||
+            (params.editable !== undefined && typeof params.editable !== "boolean") || typeof params.text !== "string" ||
+            !params.text.trim() || params.text.length > 1024 || /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(params.text))
+          throw new Error("A live reply requires a visible, authorized card and one short line of text.");
+        const label = typeof params.label === "string" ? params.label.trim() : "";
+        const validLabel = label && params.text.includes(label) && new TextEncoder().encode(label).length <= 480;
+        await props.updateReply(params.text.trim(), current, validLabel ? label : undefined, id, params.editable);
+        value = { ok: true, selectionId: id };
       } else if (routesTo(method, "draft")) {
         if (!app.grants.includes("chat.attach")) throw new Error("Allow chat.attach in this app's settings");
         await attachAppReference(app, attach, params.text, isCurrent);
         value = { ok: true };
       } else if (routesTo(method, "model")) {
+        const localOnly = props.localOnly || method === "ai.generateLocal";
         value = await generateForApp({
-          app, method, params, signal, ask: host.ask, reportError: host.reportError,
-          isCurrent: () => isCurrent() && app.revision === host.current().app.revision,
+          app, method, localOnly, params, signal, ask: host.ask, reportError: host.reportError,
+          isCurrent: () => isCurrent() && app.revision === host.current().app.revision &&
+            (localOnly || !host.current().localOnly),
         });
       } else if (routesTo(method, "service")) {
         value = await browserApps.rpc(app, method, params);
       } else {
         throw new Error("Unsupported app operation");
       }
-      // The trusted container checks this tag again before forwarding photo bytes.
-      if (isCurrent()) host.send({ type: "response", id, value, ...((localTool || photo || method === "camera.capture") && { documentId }) });
+      if (isCurrent()) host.send({ ...response, value });
     } catch (error) {
       if (isCurrent()) host.send({
-        type: "response", id,
+        ...response,
         error: error instanceof Error ? error.message : "App request failed",
         code: (error as { envelope?: { error?: { code?: string } } })?.envelope?.error?.code,
       });

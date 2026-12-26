@@ -2,7 +2,11 @@
 
 # Cove
 
-[HiCove.io](https://www.hicove.io/) is the official home of **Cove for Mac**, an open-source AI app for offline chat and side-by-side model comparison.
+**Your private AI workspace for Mac.** [Cove](https://www.hicove.io/) is open source.
+
+- Keep history on your Mac and work offline with installed models.
+- Bring your own provider, compare up to four replies, then choose which answer to build on.
+- Turn a conversation into a reusable document, an interactive budget or a record in a Mini App.
 
 [![CI](https://github.com/tokenfunplus/cove/actions/workflows/ci.yml/badge.svg)](https://github.com/tokenfunplus/cove/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tokenfunplus/cove/badge)](https://scorecard.dev/viewer/?uri=github.com/tokenfunplus/cove)
@@ -146,7 +150,7 @@ Browse the [full FAQ](docs/faq.md) for language and support questions. For build
 make dmg
 ```
 
-The build produces `.artifacts/Cove.app`, `Cove-0.1.0-beta.29-arm64.dmg`, and a SHA-256 checksum. App packages are ad-hoc signed unless `COVE_SIGNING_IDENTITY` is configured. Developer ID signing and notarization require your own Apple credentials. See [releasing](docs/releasing.md) for how to sign a CI-built app with Command Line Tools.
+By default, the build writes `Cove.app`, `Cove-<version>-arm64.dmg`, and a SHA-256 checksum to `.artifacts/`. App packages are ad-hoc signed unless `COVE_SIGNING_IDENTITY` is configured. Developer ID signing and notarization require your own Apple credentials. See [releasing](docs/releasing.md) for how to sign a CI-built app with Command Line Tools.
 
 ## Community
 

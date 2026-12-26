@@ -18,7 +18,6 @@ import { ProjectInputSummary } from "@/components/projects/ProjectInputSummary";
 import {
   ArrowUp,
   Globe,
-  HardDrive,
   LoaderCircle,
   LockKeyhole,
   Square,
@@ -67,6 +66,7 @@ export type ComposerProps = {
   visualReplies?: boolean;
   execution?: {
     localOnly: boolean;
+    projectLocalOnly?: boolean;
     setLocalOnly: (value: boolean) => void;
     openLocalModels: () => void;
     localChoice?: { name: string; select: () => void };
@@ -99,6 +99,7 @@ export type ComposerProps = {
   isSending: boolean;
   navigationBusy?: boolean;
   catalogLoading: boolean;
+  changingRecipients?: boolean;
   privateMode: boolean;
   onChooseModel?: () => void;
   requiresContextChoice: boolean;
@@ -130,6 +131,7 @@ export function ChatComposer({
   isSending,
   navigationBusy = false,
   catalogLoading,
+  changingRecipients,
   privateMode,
   composerRef,
   requiresContextChoice,
@@ -144,7 +146,8 @@ export function ChatComposer({
   const belowComposer = mainComposer && !view.messages.length;
   const shortViewport = useNarrowLayout("(max-height: 620px)");
   const focusTasks = useRef<(() => void) | null>(null);
-  const tasksInTools = compact && mainComposer;
+  const tasksInTools = mainComposer;
+  const [contextSlot, setContextSlot] = useState<HTMLDivElement | null>(null);
   const narrow = useNarrowLayout("(width < 490px)");
   const {
     appWorkspace, bindAppDraft, mention, mentionVisible, mentionKeyboard, setCaret,
@@ -190,7 +193,7 @@ export function ChatComposer({
   const executionNotice = allLocal
     ? "Experimental local model. Check facts, code and citations."
     : "Your question, selected history, project context and attachments go to the selected models.";
-  const toolsDisabled = isSending || navigationBusy || !connectionReady;
+  const toolsDisabled = isSending || navigationBusy || !connectionReady || !!changingRecipients;
   const [dismissedHint, dismissHint] = useState<string>();
   const replyId = view.messages.at(-1)?.id;
   const hint = completion && replyId && dismissedHint !== replyId && !draft && !composing &&
@@ -223,6 +226,7 @@ export function ChatComposer({
     requestAnimationFrame(() => composerRef.current?.focus());
   }
   const canSend =
+    !changingRecipients &&
     connectionReady &&
     !localMismatch &&
     !imageTargetWarning &&
@@ -234,13 +238,23 @@ export function ChatComposer({
     !requiresContextChoice &&
     Boolean(draft.trim() || attachmentDraft?.hasImage);
   const canDiscover =
+    !changingRecipients &&
     !selectedApp &&
     !quickPanel &&
     connectionReady &&
     !navigationBusy &&
     !isSending &&
     appDiscoveryIntent(draft, availableApps).discover;
-  const canSubmit = canSend || canDiscover;
+  const source = attachmentDraft?.attachments.length === 1 ? attachmentDraft.attachments[0] : undefined;
+  const selection = source?.selection;
+  const editor = appWorkspace?.liveAppEditor;
+  const edit = mainComposer && !selectedApp && !webSearch?.enabled && activeModelSet.length === 1 &&
+    selection && editor?.selection === selection && editor.messageId === selection.messageId && view.messages.at(-1)?.id === selection.messageId &&
+    source.snapshot?.app_context?.instance === editor.app.id &&
+    source.snapshot.app_context.release === editor.app.releaseId ? editor : undefined;
+  const canSubmit = !editor?.busy && (canSend || canDiscover);
+  const textRule = edit?.app.manifest.actions?.find(action => action.name === "chat.edit")?.inputSchema.properties.text;
+  const editLength = edit ? Array.from(draft.trim()).length : 0;
   const actionLabel = isSending ? copy.stopGeneration : copy.sendMessage;
   function renderInput(attach?: AttachmentAction, webpage?: AttachmentAction) {
     const groupTools = !quickPanel && (compact || narrow);
@@ -261,7 +275,7 @@ export function ChatComposer({
         onWrite={instruction => useText(instruction + "\n\n" + draft)}
         compact={compact}
         attach={compact ? attach : undefined}
-        webpage={groupTools ? webpage : undefined}
+        webpage={webpage}
         context={context}
       />
     );
@@ -277,9 +291,12 @@ export function ChatComposer({
         body={draft}
         attachments={attachmentDraft}
         disabled={
-          isSending || navigationBusy || (quickPanel && !connectionReady)
+          isSending || navigationBusy || !!changingRecipients || (quickPanel && !connectionReady)
         }
         showTrigger={!quickPanel && !groupTools}
+        reviewSlot={standardComposer && execution ? contextSlot : undefined}
+        hasHistory={view.messages.length > 0}
+        project={!!view.project_id}
         renderTools={
           quickPanel
             ? (open, disabled) => (
@@ -294,7 +311,7 @@ export function ChatComposer({
                   localOnly={
                     execution && {
                       enabled: execution.localOnly,
-                      disabled: Boolean(webSearch?.busy),
+                      disabled: Boolean(execution.projectLocalOnly || webSearch?.busy),
                       toggle: execution.setLocalOnly,
                     }
                   }
@@ -412,6 +429,17 @@ export function ChatComposer({
           />
         )}
         {!belowComposer && <div ref={setSuggestionHost} className="min-w-0 basis-full empty:hidden" />}
+        {edit && textRule && editLength > 0 && (
+          <div className="flex items-center gap-2 text-xs">
+            <Button size="xs" type="button" variant="outline"
+              disabled={!canSend || edit.busy || editLength < (textRule.minLength ?? 1) ||
+                editLength > (textRule.maxLength ?? 12000)}
+              onClick={() => { if (edit.submit(draft.trim())) useText(""); }}>
+              <span className="truncate">Edit in {edit.name}</span>
+            </Button>
+            <span className="text-muted-foreground">Send continues the conversation.</span>
+          </div>
+        )}
         <label htmlFor={composerId}>{copy.sendMessage}</label>
         {mentionVisible && mention && (
           <AppMentionMenu
@@ -531,7 +559,6 @@ export function ChatComposer({
           <div className={cn("flex min-w-0 items-center gap-0.5", standardComposer && chatStyles.composerActions)}>
             {(!compact || quickPanel) && attach?.button}
             {contextAction}
-            {!quickPanel && !groupTools && webpage?.button}
             {(quickPanel || composerId === "generation-input") && attachmentDraft && (
               <TaskEntry
                 key={view.id + "/" + (view.project_id ?? "")}
@@ -540,6 +567,7 @@ export function ChatComposer({
                 draft={draft}
                 quick={quickPanel}
                 menuAction={tasksInTools ? focusTasks : undefined}
+                compact={compact}
                 inConversation={!!view.messages.length}
                 host={suggestionHost}
                 shortViewport={shortViewport && !quickPanel}
@@ -785,12 +813,8 @@ export function ChatComposer({
               "flex min-w-0 items-center gap-y-1",
               standardComposer ? chatStyles.composerDelivery : "flex-wrap justify-between gap-x-3",
             )}>
-              {standardComposer && (
-                <span className="hidden shrink-0 items-center gap-1.5 @min-[560px]/delivery:inline-flex">
-                  <HardDrive aria-hidden="true" className="size-3.5" />
-                  {copy.localHistory}
-                  <span aria-hidden="true">·</span>
-                </span>
+              {standardComposer && !narrow && (
+                <div ref={setContextSlot} className="min-w-0 max-w-[45%] shrink-0 empty:hidden" />
               )}
               <div className={cn("min-w-0", standardComposer ? "[&_button]:text-[11px]" : "flex-1")}>
                 <DeliveryTarget
@@ -811,7 +835,8 @@ export function ChatComposer({
                   aria-label="Only on this Mac"
                   className={chatStyles.localOnly}
                   checked={execution.localOnly}
-                  disabled={isSending || navigationBusy || webSearch?.busy}
+                  aria-description={execution.projectLocalOnly ? "Managed by this project's chat policy." : undefined}
+                  disabled={execution.projectLocalOnly || isSending || navigationBusy || webSearch?.busy}
                   onCheckedChange={(checked) => execution.setLocalOnly(checked === true)}
                 />
               </label>

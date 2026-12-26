@@ -8,11 +8,29 @@ import { canCapturePhotos } from "@/lib/browser-app-host-tools";
 import { canRecordMicrophone } from "@/lib/microphone-recording";
 import type { useBrowserAppHostTools } from "./BrowserAppHostTools";
 
+export function isDownload(method?: string) {
+  return method === "files.save" || method === "media.export" || method === "audio.save";
+}
+
+export function nativeDownloadBridge(surface: string) {
+  if (surface !== "page" || window.top !== window || window.location.search !== "?surface=app-window") return;
+  type Download =
+    | {action: "save-download"; url: string; name: string; expiresAt: number}
+    | {action: "cancel-download"; url: string};
+  const host = window as Window & {
+    webkit?: {messageHandlers?: {coveMiniAppWindow?: {postMessage(message: Download): Promise<unknown>}}};
+  };
+  return host.webkit?.messageHandlers?.coveMiniAppWindow;
+}
+
 export type AppSessionProps = {
+  localOnly?: boolean;
   app: BrowserApp;
   attach: AppReferenceTarget;
   surface: "page" | "panel" | "inline";
   suggestedText?: SuggestedText;
+  onPanelReplaced?: () => void;
+  updateReply?: (text: string, current: () => boolean, label?: string, selectionId?: string, editable?: boolean) => Promise<void>;
   snapshot?: AppReference;
   openChromeSetup?: () => void;
   requestExpand?: () => void;
@@ -31,6 +49,11 @@ export function chromeSetupFor({ app, surface, openChromeSetup }: AppSessionProp
   return app.enabled && surface === "page" ? openChromeSetup : undefined;
 }
 
+export function canUpdateReply(props: AppSessionProps) {
+  return !!props.updateReply && props.app.enabled && props.surface === "panel" &&
+    props.suggestedText?.placement === "chat" && props.app.grants.includes("chat.attach");
+}
+
 export function appMethods(props: AppSessionProps) {
   return availableMethods(props.surface === "inline", {
     deviceSpeech: typeof window.speechSynthesis !== "undefined",
@@ -39,7 +62,7 @@ export function appMethods(props: AppSessionProps) {
     chromeSetup: !!chromeSetupFor(props),
     camera: (props.surface === "page" || props.surface === "panel") && canCapturePhotos(),
     expand: !!props.requestExpand, panel: !!props.openPanel,
-    reviewContext: canReviewContext(props),
+    reviewContext: canReviewContext(props), liveReply: canUpdateReply(props),
     inlineHeight: !!props.setInlineHeight, panelDraft: !!props.openPanel && !!props.snapshot,
   });
 }
@@ -62,8 +85,10 @@ export function publishAppContext({
     type: "host-context",
     value: {
       methods,
-      ...(methods.includes("camera.capture") && {cameraLooks: true}),
-      ...(methods.includes("speech.read") && {speechOutputLevelAvailable: true, speechNarrationAvailable: true}),
+      ...(methods.includes("camera.capture") && {cameraLooks: true, cameraReference: true}),
+      ...(methods.includes("speech.read") && {
+        speechOutputLevelAvailable: true, speechNarrationAvailable: true, speechBitcrusherAvailable: true,
+      }),
       ...(methods.includes("speech.stop") ? {
         speechPlayback: tools.playback.current,
         speechError: tools.playbackError.current,
@@ -73,6 +98,7 @@ export function publishAppContext({
       ...(surface !== "inline" && {modelRoles: (app.modelRoles ?? []).map(role => role.id), speechRoles}),
       surface,
       imageInput: surface !== "inline",
+      ...(nativeDownloadBridge(surface) && {nativeFileDialogs: true}),
       readOnly: surface === "inline",
       snapshot: inlineSnapshot(snapshot),
       ...(includeSuggestion && { suggestedText: surface === "panel" ? props.suggestedText : undefined }),

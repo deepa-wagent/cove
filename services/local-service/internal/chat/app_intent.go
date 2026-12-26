@@ -126,15 +126,18 @@ func appOutputTerms(text string) []appTerm {
 }
 
 func requestedAppTerms(text string) []appTerm {
-	request := appActionRequest.FindStringIndex(text)
-	if request == nil {
+	request := appRequestPrefix(text)
+	if request == "" {
 		return nil
 	}
-	clause := text[request[1]:]
+	clause := text[len(request):]
+	// A leading request verb can translate to the same word as the
+	// requested output. Keep the output and its subject for ranking.
+	clause = strings.TrimPrefix(clause, "\u5b89\u6392")
 	if end := appSentenceEnd.FindStringIndex(clause); end != nil {
 		clause = clause[:end[0]]
 	}
-	terms := appOutputTerms(appOutput(clause, text[:request[1]]))
+	terms := appOutputTerms(appOutput(clause, request))
 	result := terms[:0]
 	for _, term := range terms {
 		if !slices.Contains(appFiller, term[0]) {
@@ -142,7 +145,7 @@ func requestedAppTerms(text string) []appTerm {
 		}
 	}
 	if len(result) == 0 {
-		words := strings.Fields(strings.ToLower(text[:request[1]]))
+		words := strings.Fields(strings.ToLower(request))
 		if verb := words[len(words)-1]; slices.Contains(appOperationVerbs, verb) {
 			return []appTerm{{verb}}
 		}
@@ -162,7 +165,7 @@ func appOutputDistance(request []appTerm, examples []string) float64 {
 			if clause == "" {
 				continue
 			}
-			distance := matchAppOutput(request, appOutput(clause, appActionRequest.FindString(strings.TrimSpace(clause))))
+			distance := matchAppOutput(request, appOutput(clause, appRequestPrefix(strings.TrimSpace(clause))))
 			if distance >= 0 && (best < 0 || distance < best) {
 				best = distance
 			}
@@ -179,6 +182,10 @@ func matchAppOutput(request []appTerm, output string) float64 {
 		literal = append(literal, term[0])
 		for _, form := range term {
 			available[form] = true
+			// Match activity nouns to base verbs in translated output terms.
+			if len(form) > 5 && strings.HasSuffix(form, "ing") {
+				available[strings.TrimSuffix(form, "ing")] = true
+			}
 			for word := range strings.FieldsSeq(form) {
 				available[word] = true
 			}
@@ -186,12 +193,15 @@ func matchAppOutput(request []appTerm, output string) float64 {
 	}
 	phrase := " " + strings.Join(literal, " ") + " "
 	hits, literalHits := 0, 0
+	used := make(map[string]bool)
 	for _, term := range request {
 		if strings.Contains(phrase, " "+term[0]+" ") {
 			literalHits++
 		}
 		for _, form := range term {
-			if available[form] || strings.Contains(phrase, " "+form+" ") {
+			// Two translated terms can collapse to the same broad verb.
+			if !used[form] && (available[form] || strings.Contains(phrase, " "+form+" ")) {
+				used[form] = true
 				hits++
 				break
 			}

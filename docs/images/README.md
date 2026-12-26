@@ -2,6 +2,9 @@
 
 | File | Content and source |
 | --- | --- |
+| [`chat-answer-size.png`](chat-answer-size.png) | Development build, 2026-12-26, 1440 × 900. Chat appearance in a temporary Chrome profile with the default answer size and a live preview. |
+| [`chat-next-turn.png`](chat-next-turn.png) | The same build at 1440 × 900. Two scripted replies from a loopback Provider show the independent context and recipient controls. |
+| [`chat-next-turn-mobile.png`](chat-next-turn-mobile.png) | Focus at 390 × 844. The synthetic fixture shows the first answer while the second is selected for the next turn. |
 | [`workspace-chat.png`](workspace-chat.png) | Unreleased source build, 2026-12-23, 1366 × 840. A scripted loopback Provider in a temporary browser profile returned a synthetic reading club invitation. |
 | [`workspace-workbench.png`](workspace-workbench.png) | The same fixture at 1366 × 840. Workbench shows the draft preview beside the source conversation. |
 | [`debate-workspace.png`](debate-workspace.png) | The same build at 1366 × 840. Two scripted model responses in a paused debate show the round, speaker roles, and live brief. |
@@ -20,7 +23,7 @@
 | [`chat-visual-ideas.png`](chat-visual-ideas.png) | Local macOS preview, 2026-12-15, 1440 × 980. The `visual-replies` browser scenario uses a scripted loopback Provider and a temporary profile to show three reading club names. |
 | [`chat-agenda-dark.png`](chat-agenda-dark.png) | The same fixture in dark mode, 1440 × 980. The reader checked the first activity and extended the meeting to 90 minutes. |
 | [`chat-highlights-mobile.png`](chat-highlights-mobile.png) | The same fixture at 390 × 844. A saved quote appears in the highlights panel and in its original passage after reload. |
-| [`my-apps-library.png`](my-apps-library.png) | Unreleased source build, 2026-12-23, 1360 × 880. Grid view with eight synthetic packages and one pinned app. |
+| [`my-apps-library.png`](my-apps-library.png) | Unreleased source build, 2026-12-26, 1360 × 880. The sidebar and grid view with eight synthetic packages and one pinned app. |
 | [`settings-general.png`](settings-general.png) | The same isolated Chrome fixture showing Settings search, illustrated skin previews and chat defaults. |
 | [`history-filters.png`](history-filters.png) | Unreleased source build, 2026-12-13, 1440 × 900. Type counts and activity filters in a temporary Chrome profile with synthetic history. |
 | [`history-browser.png`](history-browser.png) | The same fixture with Browser selected and a draft preserved in another conversation. |

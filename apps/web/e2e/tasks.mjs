@@ -47,7 +47,12 @@ export async function runTasks({
     if (await evaluate("!!document.querySelector(" + JSON.stringify(light) + ")")) {
       await click(light);
       await button("All tasks");
-    } else await click('button[aria-label="Tasks"]');
+    } else if (await evaluate("!!document.querySelector('button[aria-label=Tasks]')")) {
+      await click('button[aria-label="Tasks"]');
+    } else {
+      await click('button[aria-label="Tools"]');
+      await button("Tasks");
+    }
     await until("!!document.querySelector('[aria-label=\"Task views\"]')");
   };
   const draft = "\u5546\u6237\uff1aCity Taxi\n2026-12-19\n\u5b9e\u4ed8 \uffe538.50\n\u6253\u8f66\u8d39";
@@ -354,7 +359,7 @@ export async function runTasks({
   );
   await tasks();
   await includes("Download calendar file");
-  assert.equal(await evaluate("document.querySelector('[role=dialog] input[type=time]').value"), "15:30");
+  assert.equal(await evaluate("document.querySelector('[role=dialog] input[aria-label=\"Local start time\"]').value"), "15:30");
   await snapshot("task-calendar");
   const downloadPath = join(dataDir, "task-downloads");
   await mkdir(downloadPath);
@@ -463,7 +468,7 @@ export async function runTasks({
     await click('button[aria-label="Send message"]');
     await click('button[data-app-suggestion="task"][aria-label="Plan an event"]');
     await includes("Open Trip planner to review");
-    assert.equal(await evaluate("document.querySelector('[role=dialog] input[type=time]').value"), "15:30");
+    assert.equal(await evaluate("document.querySelector('[role=dialog] input[aria-label=\"Local start time\"]').value"), "15:30");
     assert.equal(await evaluate("!!document.querySelector('iframe')"), false);
     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Task views\"]')"), false);
     await snapshot("task-after-submit");

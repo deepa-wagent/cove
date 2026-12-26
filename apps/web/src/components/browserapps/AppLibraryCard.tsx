@@ -1,8 +1,9 @@
 import { useState, type DragEvent } from "react";
-import { AppWindow, ArrowDown, ArrowUp, Database, Ellipsis, ExternalLink, Folder, MessageSquare, Pencil, Pin, PinOff, Settings2 } from "lucide-react";
+import { AppWindow, ArrowDown, ArrowUp, CircleArrowUp, Database, Ellipsis, ExternalLink, Folder, MessageSquare, Pencil, Pin, PinOff, Settings2 } from "lucide-react";
 import { browserApps, type AppUpdate, type BrowserApp, type LibraryStatus } from "@/api/browser-apps";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip } from "@/components/ui/tooltip";
 import { TextLink } from "@/components/ui/text-link";
 import { appPath, miniAppWindowLink } from "@/lib/browser-app-workspace";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
@@ -10,13 +11,14 @@ import { AppIcon } from "./AppIcon";
 
 export type CardAction = "rename" | "storage" | "group" | "updates";
 
-export function AppLibraryCard({ app, pinned, group, status, update, updateFailed, pin, open, remember, show, error, move, dragStart, dragOver, dragEnd, drop, target }: {
+export function AppLibraryCard({ app, pinned, group, status, update, updateFailed, pin, open, clearNote, remember, show, error, move, dragStart, dragOver, dragEnd, drop, target }: {
   app: BrowserApp;
   pinned: boolean;
   group?: string;
   status?: LibraryStatus;
   update?: AppUpdate;
   updateFailed: boolean;
+  clearNote?: () => void;
   pin: () => void;
   open: (settings?: boolean) => void;
   remember: () => void;
@@ -34,6 +36,7 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
     setMenu(false);
     fn();
   }
+  const note = app.enabled && status?.generation === app.generation ? status.note : undefined;
   const failed = updateFailed || (status?.failed && status.pendingUpgrade);
   const waitingToSave = (status?.waiting ?? 0) > 0;
   const attention = failed ? "Update failed"
@@ -57,14 +60,10 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
             </TextLink>
           </h3>
           <div className="browser-library-publisher">
-            <span className="truncate">{app.manifest.publisher}{!app.enabled && " · Disabled"}</span>
-            {group && <span className="truncate" title={group}>· {group}</span>}
+            {!app.enabled && <span className="shrink-0 font-medium">Disabled ·</span>}
+            <span className="truncate">{app.manifest.publisher}{group && " · " + group}</span>
           </div>
         </div>
-        <Button size="icon-sm" variant="ghost" className="browser-library-pin" aria-pressed={pinned}
-          aria-label={"Keep " + app.name + " pinned"} title={pinned ? "Unpin" : "Pin"} onClick={pin}>
-          <Pin aria-hidden="true" fill={pinned ? "currentColor" : "none"} />
-        </Button>
         <Popover open={menu} onOpenChange={setMenu}>
           <PopoverTrigger asChild>
             <Button size="icon-sm" variant="ghost" className="relative z-10 text-muted-foreground" aria-label={"Options for " + app.name}>
@@ -74,6 +73,9 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
           <PopoverContent className="grid w-56 gap-0.5 p-1.5 [&_button]:justify-start">
             <p className="truncate border-b border-border px-2 py-1.5 text-xs text-muted-foreground">v{app.manifest.version}{group && " · " + group}</p>
             <Button size="sm" variant="ghost" onClick={() => act(() => open(true))}><Settings2 />Manage</Button>
+            {note && <Button size="sm" variant="ghost" onClick={() => act(() => {
+              void browserApps.note(app, "").then(() => clearNote?.()).catch(e => error(String(e)));
+            })}>Clear summary</Button>}
             <Button size="sm" variant="ghost" onClick={() => act(() => show("rename"))}><Pencil />Rename</Button>
             <Button size="sm" variant="ghost" onClick={() => act(pin)} aria-label={(pinned ? "Unpin " : "Pin ") + app.name}>
               {pinned ? <PinOff /> : <Pin />}{pinned ? "Unpin" : "Pin"}
@@ -90,8 +92,10 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
           </PopoverContent>
         </Popover>
       </div>
-      <p title={app.manifest.description}>{app.manifest.description}</p>
-      {(status?.approval || waitingToSave || attention || running || available) && <div className="browser-library-badges">
+      <p title={note || app.manifest.description}>
+        {note ? <><strong className="font-medium text-primary">Continue · </strong>{note}</> : app.manifest.description}
+      </p>
+      {(status?.approval || waitingToSave || attention || running) && <div className="browser-library-badges">
         {status?.approval && (
           <Popover>
             <PopoverTrigger asChild><Button size="sm" variant="ghost" className="text-primary">Waiting for approval</Button></PopoverTrigger>
@@ -102,22 +106,39 @@ export function AppLibraryCard({ app, pinned, group, status, update, updateFaile
         {attention && <Button size="sm" variant="ghost" className="text-destructive"
           onClick={() => failed && app.previousReleaseId ? show("storage") : open(failed)}>{attention}</Button>}
         {running && <Button size="sm" variant="ghost" onClick={() => open(!!status?.background)}>{running}</Button>}
-        {available && <Button size="sm" variant="ghost" className="text-primary" onClick={() => show("updates")}>Update to v{update.version}</Button>}
       </div>}
       <div className="browser-library-card-actions">
+        {available ? (
+          <Tooltip content={"Review update to v" + update.version}>
+            <Button size="xs" variant="ghost" className="browser-library-update" aria-label={"Update to v" + update.version}
+              onClick={() => show("updates")}>
+              <CircleArrowUp aria-hidden="true" />Update
+            </Button>
+          </Tooltip>
+        ) : <span className="browser-library-version truncate">v{app.manifest.version}</span>}
+        <Button size="icon-sm" variant="ghost" className="browser-library-pin" aria-pressed={pinned}
+          aria-label={"Keep " + app.name + " pinned"} title={pinned ? "Unpin" : "Pin"} onClick={pin}>
+          <Pin aria-hidden="true" fill={pinned ? "currentColor" : "none"} />
+        </Button>
         {app.enabled ? (
-          <Button asChild size="sm" variant="ghost" className="text-primary">
-            <TextLink href={miniAppWindowLink(app.id)} draggable={false} onClick={remember} title="Mac window">
-              <AppWindow aria-hidden="true" />Mac window
-            </TextLink>
-          </Button>
+          <Tooltip content="Open in Mac window">
+            <Button asChild size="icon-sm" variant="ghost">
+              <TextLink href={miniAppWindowLink(app.id)} draggable={false} onClick={remember}>
+                <AppWindow aria-hidden="true" /><span className="sr-only">Mac window</span>
+              </TextLink>
+            </Button>
+          </Tooltip>
         ) : (
-          <Button size="sm" variant="ghost" title="Manage" onClick={() => open(true)}><Settings2 />Manage</Button>
+          <Tooltip content="Manage">
+            <Button size="icon-sm" variant="ghost" aria-label="Manage" onClick={() => open(true)}><Settings2 /></Button>
+          </Tooltip>
         )}
-        <Button size="sm" variant="ghost" title="Use in Chat" disabled={!app.enabled} onClick={() => {
-          remember();
-          navigateWorkspace("/?app=" + app.id);
-        }}><MessageSquare aria-hidden="true" />Use in Chat</Button>
+        <Tooltip content="Use in Chat">
+          <Button size="icon-sm" variant="ghost" disabled={!app.enabled} onClick={() => {
+            remember();
+            navigateWorkspace("/?app=" + app.id);
+          }}><MessageSquare aria-hidden="true" /><span className="sr-only">Use in Chat</span></Button>
+        </Tooltip>
       </div>
     </article>
   );

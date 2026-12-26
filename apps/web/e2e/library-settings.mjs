@@ -101,6 +101,13 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   await loadPage("Page.navigate", { url: origin + "/apps" });
   await until("!!document.querySelector('.browser-library-empty')");
   await capture("apps-empty");
+  await resize(320, 640);
+  await capture("apps-empty-small");
+  assert(await evaluate(`(() => {
+    const button = document.querySelector('button[aria-label="Import app"]');
+    return button.scrollWidth <= button.clientWidth + 1 && button.getBoundingClientRect().right <= innerWidth;
+  })()`), "The empty library should keep the full Import app label inside its button");
+  await resize(1360, 880);
   const examples = [
     ["Reading Room", "Save highlights and turn your notes into a reading list."],
     ["Focus Timer", "Plan focused work sessions and short breaks."],
@@ -111,9 +118,10 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
     ["Journal", "Write a daily reflection and revisit earlier entries."],
     ["Study Cards for Language Practice", "Practice terms with a deck of flashcards."],
   ];
+  const capabilities = ["files.save", "chat.attach", "ai.generate", "camera.capture", "images.recognize"];
   for (const [name, description] of examples) {
     const manifest = { format: "cove.browser-app/1", publisher: "studio", app: name.toLowerCase().replaceAll(" ", "-"),
-      name, description, version: "1.0.0", entry: "index.html", capabilities: [] };
+      name, description, version: "1.0.0", entry: "index.html", capabilities };
     const body = new FormData();
     body.set("file:manifest.json", new Blob([JSON.stringify(manifest)]), "manifest.json");
     body.set("file:index.html", new Blob(["<!doctype html><title>" + name + "</title>"]), "index.html");
@@ -129,9 +137,20 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   await until(`document.querySelector(".browser-app-open").textContent==="Reading Room"`);
   await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
   await capture("apps");
+  await resize(1767, 953);
+  assert(await evaluate(`(() => {
+    const cards = document.querySelectorAll(".browser-app-card");
+    return cards[0].offsetTop === cards[4].offsetTop && cards[0].getBoundingClientRect().top < 160;
+  })()`), "A wide window should fit five apps across below a compact header");
+  await resize(1360, 880);
   await audit(".browser-apps-page");
   await resize(390, 844);
   await capture("apps-mobile");
+  await click(".browser-library-group-menu");
+  await click(".browser-library-group-list button");
+  await until("document.querySelector('.browser-library-title h1').textContent==='Reading'");
+  await click(".browser-library-nav > button:first-of-type");
+  await until("document.querySelectorAll('.browser-app-card').length===8");
   await click('button[aria-label="List view"]');
   await capture("apps-list-mobile");
   await audit(".browser-apps-page");
@@ -161,14 +180,39 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
       dataTransfer.items.add(new File([bytes], "example.coveapp"));
       window.dispatchEvent(new DragEvent("drop", { dataTransfer }));
     })()`);
-    await until(`document.querySelector(".browser-import-dialog")?.textContent.includes("Back up & update")`);
+    await until(`document.querySelector(".browser-import-dialog")?.textContent.includes("Open installed app")`);
     if (attempt === 0) {
       // A different session edits this copy between review and submission.
       await api(copyPath, "POST", { revision: copy.revision, name: "Revised", enabled: true, grants: [] });
       await evaluate(`[...document.querySelectorAll(".browser-import-dialog button")]
-        .find(button => button.textContent === "Back up & update").click()`);
+        .find(button => button.textContent === "Open app").click()`);
       await until(`document.querySelector(".browser-import-dialog [role=alert]")?.textContent.includes("copy changed")`);
       await snapshot("apps-review-conflict");
+    } else if (attempt === 1) {
+      const all = ".browser-import-dialog .browser-grant-all [role=checkbox]";
+      const checked = () => evaluate(`document.querySelectorAll('.browser-import-dialog .browser-grant:not(.browser-grant-all) [role=checkbox][aria-checked=true]').length`);
+      async function chooseNewCopy() {
+        assert.equal(await evaluate(`document.querySelectorAll('.browser-import-dialog [role=checkbox]').length`), 0);
+        await click(".browser-import-dialog [role=combobox]");
+        await click("[role=option]:last-of-type");
+        await until(`!!document.querySelector(".browser-import-dialog input:not([type=checkbox])")`);
+        assert.equal(await checked(), 0, "A new copy must start with its own permissions");
+      }
+      await chooseNewCopy();
+      await click(all);
+      assert.equal(await checked(), capabilities.length + 1); // Includes external AI.
+      await evaluate(`(() => {
+        const dialog = document.querySelector(".browser-import-dialog");
+        dialog.scrollTop = dialog.scrollHeight;
+      })()`);
+      await snapshot("apps-install-allow-all");
+      await click(all);
+      assert.equal(await checked(), 0);
+      await click(all);
+      await click(".browser-import-dialog [role=combobox]");
+      await click("[role=option]:first-of-type");
+      await until(`document.querySelector(".browser-import-dialog")?.textContent.includes("Open installed app")`);
+      await chooseNewCopy();
     }
     await key("Escape");
     await until('!document.querySelector(".browser-import-dialog")');

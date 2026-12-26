@@ -74,11 +74,13 @@ func IsChatModel(id string) bool {
 
 type Status struct {
 	Model
-	State          string `json:"state"`
-	Downloaded     int64  `json:"downloaded_bytes"`
-	Error          string `json:"error,omitempty"`
-	RuntimeReady   bool   `json:"runtime_ready"`
-	RuntimeVersion string `json:"runtime_version"`
+	SuggestedWriter bool     `json:"suggested_writer,omitempty"`
+	State           string   `json:"state"`
+	Downloaded      int64    `json:"downloaded_bytes"`
+	Error           string   `json:"error,omitempty"`
+	RuntimeReady    bool     `json:"runtime_ready"`
+	RuntimeVersion  string   `json:"runtime_version"`
+	WordTiming      []string `json:"word_timing,omitempty"`
 }
 type download struct {
 	cancel context.CancelFunc
@@ -90,6 +92,7 @@ type Manager struct {
 	imageExecutable      string
 	pixelExecutable      string
 	processingExecutable string
+	timingExecutable     string
 	files                persistence.ModelFiles
 	executable           string
 	client               *http.Client
@@ -134,6 +137,7 @@ func New(root, executable string) *Manager {
 		speechDirectory = filepath.Join(filepath.Dir(executable), "..", "speech")
 	}
 	manager.SetProcessingRuntime(speechDirectory)
+	manager.timingExecutable = wordTimingExecutable()
 	manager.embeddingTimeout = 2 * time.Minute
 	go manager.reapIdle()
 	return manager
@@ -187,13 +191,27 @@ func (manager *Manager) runtimeFor(m Model) (bool, string) {
 	}
 	return manager.RuntimeReady(), RuntimeVersion
 }
+
+// A starting point for writing, not an estimate of free memory or performance.
+func suggestedWriter(bytes uint64) string {
+	switch {
+	case bytes >= 16<<30:
+		return Qwen35FourBID
+	case bytes >= 8<<30:
+		return Qwen35TwoBID
+	default:
+		return Qwen15BID
+	}
+}
+
 func (manager *Manager) Statuses() []Status {
+	writer := suggestedWriter(deviceMemory())
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	result := make([]Status, 0, len(Registry))
 	for _, m := range Registry {
 		ready, version := manager.runtimeFor(m)
-		s := Status{Model: m, State: "not_installed", RuntimeReady: ready, RuntimeVersion: version}
+		s := Status{Model: m, State: "not_installed", RuntimeReady: ready, RuntimeVersion: version, SuggestedWriter: ready && m.ID == writer}
 		if manager.installed(m) {
 			s.State = "installed"
 			s.Downloaded = m.Bytes

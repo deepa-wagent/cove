@@ -5,7 +5,7 @@ type ServiceRule = {
   revision?: "always" | "role";
 };
 type Feature = "deviceSpeech" | "managedSpeech" | "speech" | "recording" | "camera" | "expand" | "panel"
-  | "chromeSetup" | "reviewContext" | "inlineHeight" | "panelDraft";
+  | "liveReply" | "chromeSetup" | "reviewContext" | "inlineHeight" | "panelDraft";
 type Method = { preview?: boolean; requires?: Feature } & (
   | { route: "context" | "action" | "draft" | "extension" | "transfer" | "navigation" | "review" | "inline" }
   | { route: "service" | "model"; service: ServiceRule }
@@ -28,6 +28,8 @@ export const sdkMethods = {
   "media.get": { route: "service", service: { fields: ["media"] }, preview: true },
   "media.remove": { route: "service", service: { fields: ["media"] }, preview: true },
   "media.export": { route: "tool", params: ["name", "dataUrl"], service: review, grant: "files.save" },
+  "audio.open": { route: "tool", params: [], service: review, grant: "audio.open" },
+  "audio.save": { route: "tool", params: ["name", "bytes"], service: review, grant: "files.save" },
   "sql.query": { route: "service", service: { fields: ["statement"] }, preview: true },
   "sql.execute": { route: "service", service: { fields: ["statement"] }, preview: true },
   "sql.transaction": { route: "service", service: { fields: ["statements"] }, preview: true },
@@ -35,12 +37,13 @@ export const sdkMethods = {
   "ai.generate": { route: "model", preview: true, service: {
     fields: ["prompt", "id", "approved", "destination", "expectedTarget", "role"], revision: "role",
   } },
-  "ai.generateLocal": { route: "model", preview: true, service: { fields: ["prompt", "id", "expectedTarget"] } },
+  "ai.generateLocal": { route: "model", preview: true, service: { fields: ["prompt", "id", "expectedTarget", "role"], revision: "role" } },
   "ai.cancel": { route: "service", service: admission, preview: true },
+  "chat.updateReply": { route: "draft", requires: "liveReply" },
   "chat.addToDraft": { route: "draft", preview: true },
   "actions.register": { route: "action", preview: true },
   "web.readPage": { route: "tool", params: ["url"], service: review, grant: "web.readPage" },
-  "camera.capture": { route: "tool", params: ["count", "intervalMs", "mirror", "cues", "voiceLanguage", "sound", "effect", "voiceEngine", "faceMasks", "beauty", "backdrop", "widePortrait", "look", "timerSeconds", "highResolution"],
+  "camera.capture": { route: "tool", params: ["count", "intervalMs", "mirror", "cues", "voiceLanguage", "sound", "effect", "voiceEngine", "faceMasks", "beauty", "backdrop", "widePortrait", "look", "timerSeconds", "highResolution", "reference"],
     requires: "camera", service: review, grant: "camera.capture" },
   "ui.confirm": { route: "tool", params: ["title", "message"], service: admission, grant: null, preview: true },
   "ui.toast": { route: "tool", params: ["message"], service: admission, grant: null, preview: true },
@@ -48,7 +51,7 @@ export const sdkMethods = {
   "files.save": { route: "tool", params: ["name", "text"], service: admission, grant: "files.save", preview: true },
   "speech.speak": { route: "tool", params: ["text", "language", "rate", "controls", "autoplay"],
     requires: "deviceSpeech", service: admission, grant: "speech.speak", preview: true },
-  "speech.read": { route: "tool", params: ["text", "rate", "controls", "role", "autoplay", "visualize", "language", "tone", "continuation"],
+  "speech.read": { route: "tool", params: ["text", "rate", "controls", "role", "autoplay", "visualize", "language", "tone", "continuation", "bitcrusher"],
     requires: "managedSpeech", service: review, grant: "speech.speak" },
   "speech.stop": { route: "tool", params: [], requires: "speech", service: admission, grant: "speech.speak", preview: true },
   "speech.setAutoplay": { route: "tool", params: ["enabled"], requires: "speech", service: review, grant: "speech.speak" },
@@ -78,6 +81,9 @@ export const sdkMethods = {
   "ui.reviewContext": { route: "review", requires: "reviewContext" },
   "ui.setInlineHeight": { route: "inline", requires: "inlineHeight" },
   "ui.openPanelWithDraft": { route: "inline", requires: "panelDraft" },
+  "browser.tabs.list": { route: "extension" },
+  "browser.tabs.prepare": { route: "extension" },
+  "browser.tabs.commit": { route: "extension" },
   "browser.requestSession": { route: "extension" },
   "browser.pick": { route: "extension" },
   "browser.extend": { route: "extension" },

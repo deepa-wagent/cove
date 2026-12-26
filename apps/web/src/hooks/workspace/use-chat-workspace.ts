@@ -1,8 +1,11 @@
+import { observeReply } from "@/lib/workspace-study";
 import { useHistoryReview } from "@/api/hooks/useHistoryPages";
+import { useProjectLocalOnly } from "@/api/hooks/useProjectPolicy";
 import { useChatAppearance } from "@/theme/chat-appearance";
 import { useInteractiveDraftWarning } from "@/lib/chat/interactive-drafts";
 import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
+import { useExtensionTask } from "@/hooks/workspace/use-extension-task";
 import { type AppDraftTarget } from "@/lib/app-draft-bridge";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
@@ -37,13 +40,15 @@ export function useChatWorkspace({
   const createConversation = useCreateConversation().mutateAsync;
   const interactiveDirty = useInteractiveDraftWarning();
 
-  const workspaceUi = useWorkspaceUi();
+  const windowUi = useWorkspaceUi();
   const workspaceState = useWorkspaceState(
-    workspaceUi.showingArchived,
+    windowUi.showingArchived,
     quickPanel,
-    !!workspaceUi.settingsEntry || workspaceUi.historyFilters.kind !== "all" ||
-      workspaceUi.historyFilters.activity !== "all",
+    !!windowUi.settingsEntry || windowUi.historyFilters.kind !== "all" ||
+      windowUi.historyFilters.activity !== "all",
   );
+  const projectLocalOnly = useProjectLocalOnly(workspaceState.conversationView?.project_id);
+  const workspaceUi = { ...windowUi, projectLocalOnly, localOnly: windowUi.localOnly || projectLocalOnly };
   const conversationSearch = useConversationSearch(
     workspaceUi.conversationSearchQuery,
     workspaceUi.showingArchived,
@@ -60,6 +65,9 @@ export function useChatWorkspace({
   } = workspaceState;
   const { setFeedback, setMobileSidebarOpen } = workspaceUi;
   const generationState = useGenerationState();
+  useEffect(() => {
+    observeReply(generationState.generationBatch);
+  }, [generationState.generationBatch]);
   useHistoryReview(workspaceState.history, workspaceUi.privacyStatusOpen);
   const privacySummary = useMemo(
     () => privacyStatusFromConversation(conversationView, generationState.generationBatch, providerProfiles),
@@ -291,8 +299,13 @@ export function useChatWorkspace({
     onChatDataCleared: answerTools.clear,
   });
 
+  const { extensionTask, openExtensionTask, closeExtensionTask } = useExtensionTask(
+    workspaceUi.projectPage || workspaceUi.isClearingChatData ? undefined : selectedId,
+    setFeedback,
+  );
   useLauncherNavigation({
     connection: quickPanel ? "loading" : workspaceState.connection,
+    isNavigating: workspaceUi.isNavigating || workspaceUi.isClearingChatData,
     onNewChat: conversationLifecycle.handleCreateConversation,
     onOpenSettings: workspaceUi.setSettingsEntry,
     onDiscoverModels: purpose => {
@@ -300,6 +313,9 @@ export function useChatWorkspace({
       workspaceUi.setSettingsEntry("local-models");
     },
     onOpenConversation: conversationLifecycle.handleSelectConversation,
+    onOpenExtensionTask: id => {
+      void conversationLifecycle.handleSelectConversation(id, undefined, () => openExtensionTask(id));
+    },
   });
 
   const providerActions = useProviderActions({
@@ -521,6 +537,8 @@ export function useChatWorkspace({
   }
   return {
     bindStandaloneAppDraft,
+    extensionTask,
+    closeExtensionTask,
     privacySummary,
     appDraftReady:
       workspaceState.initialSelectionReady &&

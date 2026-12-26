@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LibraryView } from "@/lib/app-library";
 import { installGrants } from "@/lib/mini-app-grants";
 import { AppModelRoles } from "./AppModelRoles";
+import { Tooltip } from "@/components/ui/tooltip";
 import { AppIcon } from "./AppIcon";
 import {
   appPath,
@@ -25,7 +26,7 @@ import {
   subscribeAddress,
   rememberApp,
 } from "@/lib/browser-app-workspace";
-import { ArrowLeft, ArrowUpRight, ChevronRight, Globe, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2 } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowUpRight, Globe, Ellipsis, ExternalLink, MessageSquare, Plus, Settings2, SlidersHorizontal } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   browserApps,
@@ -34,6 +35,7 @@ import {
 } from "@/api/browser-apps";
 import { useLocalSession } from "@/api/hooks/useSession";
 import { request } from "@/api/client";
+import { PackageExamples } from "./PackageExamples";
 import { BrowserAppFrame } from "./BrowserAppFrame";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,13 +62,14 @@ const capabilityLabels: Record<string, string> = {
   "local.embed": "Receive a visual search vector for an approved image or description",
   "local.rerank": "Rank passages I review on this Mac",
   "files.open": "Read a text file I choose",
+  "audio.open": "Read an audio file I choose, including its name and embedded metadata",
   "images.recognize": "Receive a local model’s answer about a PNG I choose",
   "images.generate": "Request a local image and use the PNG I approve",
   "speech.transcribe": "Receive text from a recording I review",
   "speech.record": "Record microphone audio and transcribe it on this Mac",
   "images.extractText": "Receive text I approve from an image or PDF",
   "images.removeBackground": "Receive a transparent PNG I approve",
-  "files.save": "Offer text files, photos, PDFs, videos or photo archives for my review before export",
+  "files.save": "Offer text files, WAV audio, photos, PDFs, videos or photo archives for my review before export",
   "speech.speak": "Read text aloud on this Mac",
 };
 
@@ -115,6 +118,13 @@ export function BrowserAppsPage({
   );
   const reviewDialog = useImportReview(path);
   const { preview } = reviewDialog;
+  // The service verifies same-version imports and returns the existing copy unchanged.
+  const sameVersion = preview?.matches.some(copy =>
+    copy.id === target && copy.manifest.version === preview.manifest.version);
+  const capabilities = sameVersion ? [] : preview?.manifest.capabilities ?? [];
+  const installAction = sameVersion ? "Open app" : target ? "Back up & update" : "Install app";
+  const offersAI = capabilities.includes("ai.generate");
+  const allGranted = capabilities.every(grant => grants.includes(grant)) && (!offersAI || cloudEnabled);
   const route = readAppRoute(path);
   const mounted = useRef(true);
   useEffect(() => {
@@ -126,6 +136,7 @@ export function BrowserAppsPage({
   function onThisPage() {
     return mounted.current && window.location.pathname === path;
   }
+  const [actionsFor, setActionsFor] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [libraryView, setLibraryView] = useState<LibraryView>("all");
   const [librarySearch, setLibrarySearch] = useState("");
@@ -139,9 +150,9 @@ export function BrowserAppsPage({
   });
   const current = apps.data?.apps.find((app) => app.id === route.id);
   const [setupFor, setSetupFor] = useState<string>();
-  const canPair = current?.enabled && current.manifest.accepts?.some(input =>
+  const canPair = current?.enabled && (current.chromeSetupAvailable ?? current.manifest.accepts?.some(input =>
     input.type === "cove.browser-selection/1" || input.type === "cove.browser-table/1"
-  );
+  ));
   useEffect(() => setSetupFor(undefined), [current?.id, current?.generation]);
   function setCurrent(app?: BrowserApp, manage = false) {
     // Async completions retain the route of their originating render.
@@ -156,11 +167,13 @@ export function BrowserAppsPage({
     await client.invalidateQueries({ queryKey: ["browser-apps"] });
   };
   function chooseInstallTarget(preview: ImportPreview, copy?: BrowserApp) {
+    setError("");
     setTarget(copy?.id ?? "");
-    setGrants(installGrants(preview.manifest.capabilities, copy && {
+    const initial = installGrants(preview.manifest.capabilities, copy && {
       declared: copy.manifest.capabilities, grants: copy.grants,
-    }));
-    setCloudEnabled(Boolean(copy?.grants.includes("ai.generate") && copy.cloudEnabled));
+    });
+    setGrants(initial);
+    setCloudEnabled(initial.includes("ai.generate") && !!copy?.cloudEnabled);
   }
   function dismissImportReview() {
     if (busy) return;
@@ -264,88 +277,101 @@ export function BrowserAppsPage({
       if (mounted.current) setBusy(false);
     }
   }
-  return (
-    <main className={current ? "browser-apps-page browser-apps-detail" : "browser-apps-page"}>
-      <header className={current || !installed.length ? "flex min-w-0 shrink-0 items-center gap-1.5 py-1.5" : "browser-library-heading"}>
-        <TextLink
-          className="inline-flex h-8 shrink-0 items-center gap-1 px-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-          href={current ? "/apps" : "/"}
-          onClick={event => {
-            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            setSettings(false);
-            navigateWorkspace(current ? "/apps" : "/");
-          }}
-        >
-          <ArrowLeft size={14} aria-hidden="true" />{current ? "My apps" : "Cove Chat"}
-        </TextLink>
+  const library = !route.id && !route.invalid && installed.length > 0 && apps.isSuccess;
+  const backLink = (
+    <TextLink
+      className="browser-apps-back"
+      href={current ? "/apps" : "/"}
+      onClick={event => {
+        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        setSettings(false);
+        navigateWorkspace(current ? "/apps" : "/");
+      }}
+    >
+      <ArrowLeft size={16} aria-hidden="true" />
+      <span className={current ? "max-[480px]:sr-only" : undefined}>{current ? "My apps" : "Cove Chat"}</span>
+    </TextLink>
+  );
+  const options = (
+    <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" size={current ? "icon-sm" : "sm"} variant={current ? "ghost" : "default"}
+          aria-label={current ? "More app options" : "Import app"} title={current ? "More app options" : undefined}>
+          {current ? <Ellipsis aria-hidden="true" /> : <><Plus aria-hidden="true" />Import app</>}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="grid w-56 gap-1 p-1.5">
         {current && <>
-          <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-muted-foreground/60" />
+          <p className="border-b border-border px-2 py-1.5 text-xs text-muted-foreground">v{current.manifest.version} · Saved on this Mac</p>
+          <Button variant="ghost" size="sm" className="justify-start" onClick={() => {
+            setMenuOpen(false);
+            void browserApps.openTab(current).catch(e => setError(String(e)));
+          }}><ExternalLink aria-hidden="true" />Open app in new tab</Button>
+          <Button asChild variant="ghost" size="sm" className="justify-start">
+            <TextLink href="/" onClick={event => {
+              if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              setMenuOpen(false);
+              navigateWorkspace("/");
+            }}>Cove Chat</TextLink>
+          </Button>
+        </>}
+        <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
+          setMenuOpen(false);
+          archive.current?.click();
+        }}>Choose .coveapp file</Button>
+        <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
+          setMenuOpen(false);
+          folder.current?.click();
+        }}>Choose app folder</Button>
+        {!current && !!installed.length && <Button asChild variant="ghost" size="sm" className="justify-start">
+          <TextLink href="https://www.hicove.io/build" target="_blank" rel="noreferrer">Build an app <ArrowUpRight /></TextLink>
+        </Button>}
+      </PopoverContent>
+    </Popover>
+  );
+  return (
+    <main className={"browser-apps-page" + (current ? " browser-apps-detail" : library ? " browser-apps-collection" : "")}>
+      {!library && <header className="browser-apps-bar">
+        {backLink}
+        {current && <>
+          <span className="mx-1 h-4 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+          <AppIcon app={current} />
           <h1 title={current.name} className="min-w-0 truncate text-sm font-semibold">{current.name}</h1>
         </>}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {current && <>
+            {current.enabled && !settings && !!current.manifest.actions?.length && (
+              <Button type="button" size="icon-sm" variant="ghost" aria-label="App actions" title="App actions"
+                aria-expanded={actionsFor === current.id}
+                onClick={() => setActionsFor(value => value === current.id ? undefined : current.id)}>
+                <SlidersHorizontal aria-hidden="true" />
+              </Button>
+            )}
             {canPair && <ChromeSetup key={current.id} name={current.name} open={setupFor === current.id}
               setOpen={show => setSetupFor(show ? current.id : undefined)} />}
             <Button type="button" size="sm" variant="ghost" aria-label="Use in Chat" title="Use in Chat"
               onClick={() => navigateWorkspace("/?app=" + current.id)}>
               <MessageSquare aria-hidden="true" /><span className="max-sm:sr-only">Use in Chat</span>
             </Button>
+            {current.enabled && (
+              <Tooltip content="Open in Mac window">
+                <Button asChild size="icon-sm" variant="ghost">
+                  <TextLink href={miniAppWindowLink(current.id)} aria-label="Open in Mac window">
+                    <AppWindow aria-hidden="true" />
+                  </TextLink>
+                </Button>
+              </Tooltip>
+            )}
             <Button type="button" size="icon-sm" variant="ghost" aria-label="App settings" title="App settings"
               aria-pressed={settings} onClick={() => setSettings(!settings)}>
               <Settings2 aria-hidden="true" />
             </Button>
           </>}
-          {!current && !!installed.length && <Button asChild size="sm" variant="ghost">
-            <TextLink href="https://www.hicove.io/apps" target="_blank" rel="noreferrer">
-              <span>Browse<span className="max-sm:sr-only"> app catalog</span></span><ArrowUpRight aria-hidden="true" />
-            </TextLink>
-          </Button>}
-          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-            <PopoverTrigger asChild>
-              <Button type="button" size={current ? "icon-sm" : "sm"} variant={current ? "ghost" : "default"}
-                aria-label={current ? "More app options" : "Import app"} title={current ? "More app options" : undefined}>
-                {current ? <Ellipsis aria-hidden="true" /> : <><Plus aria-hidden="true" />Import app</>}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="grid w-56 gap-1 p-1.5">
-              {current && <>
-                <p className="border-b border-border px-2 py-1.5 text-xs text-muted-foreground">v{current.manifest.version} · Saved on this Mac</p>
-                <Button variant="ghost" size="sm" className="justify-start" onClick={() => {
-                  setMenuOpen(false);
-                  void browserApps.openTab(current).catch(e => setError(String(e)));
-                }}><ExternalLink aria-hidden="true" />Open app in new tab</Button>
-                {current.enabled && (
-                  <Button asChild variant="ghost" size="sm" className="justify-start">
-                    <TextLink href={miniAppWindowLink(current.id)} onClick={() => setMenuOpen(false)}>
-                      <ArrowUpRight aria-hidden="true" />Open in Mac window
-                    </TextLink>
-                  </Button>
-                )}
-                <Button asChild variant="ghost" size="sm" className="justify-start">
-                  <TextLink href="/" onClick={event => {
-                    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    setMenuOpen(false);
-                    navigateWorkspace("/");
-                  }}>Cove Chat</TextLink>
-                </Button>
-              </>}
-              <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
-                setMenuOpen(false);
-                archive.current?.click();
-              }}>Choose .coveapp file</Button>
-              <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => {
-                setMenuOpen(false);
-                folder.current?.click();
-              }}>Choose app folder</Button>
-              {!current && !!installed.length && <Button asChild variant="ghost" size="sm" className="justify-start">
-                <TextLink href="https://www.hicove.io/build" target="_blank" rel="noreferrer">Build an app <ArrowUpRight /></TextLink>
-              </Button>}
-            </PopoverContent>
-          </Popover>
+          {options}
         </div>
-      </header>
+      </header>}
       <FileInput
         hidden
         ref={archive}
@@ -397,6 +423,9 @@ export function BrowserAppsPage({
             <BrowserAppFrame
               key={current.id + ":" + current.generation}
               app={current}
+              actions
+              actionsOpen={actionsFor === current.id}
+              onActionsClose={() => setActionsFor(undefined)}
               allowContextReview
               openChromeSetup={canPair ? () => setSetupFor(current.id) : undefined}
               attach={attach}
@@ -412,7 +441,7 @@ export function BrowserAppsPage({
             <Button onClick={() => void apps.refetch()}>Try again</Button>
           </div>
         ) : (
-          <AppLibrary installed={installed} busy={busy || !!preview} failed={failed}
+          <AppLibrary backLink={backLink} importMenu={options} installed={installed} busy={busy || !!preview} failed={failed}
             view={libraryView} setView={setLibraryView} searchText={librarySearch} setSearchText={setLibrarySearch}
             open={(app, manage) => { setCurrent(app, manage); setSettings(manage); }}
             choose={() => archive.current?.click()} drop={file => void importFiles([file], false)}
@@ -429,7 +458,7 @@ export function BrowserAppsPage({
           <DialogOverlay />
           <DialogContent className="browser-import-dialog">
             <DialogTitle>
-              {preview.matches.length ? "Update your app" : "Install app"}
+              {sameVersion ? "Open installed app" : target ? "Update your app" : "Install app"}
             </DialogTitle>
             <h2>{preview.manifest.name}</h2>
             <p>{preview.manifest.description}</p>
@@ -443,13 +472,20 @@ export function BrowserAppsPage({
               Browser isolation cannot guarantee zero network access or prevent
               an app from freezing a tab.
             </p>
+            {preview.examples?.length ? <PackageExamples key={preview.id} examples={preview.examples} /> : null}
             {preview.matches.length > 0 && (
               <FrontSelect
                 label="Where to install"
                 value={target}
+                disabled={busy}
                 onValueChange={next => chooseInstallTarget(preview, preview.matches.find(copy => copy.id === next))}
                 options={[
-                  ...preview.matches.map(row => ({ value: row.id, label: `Update ${row.name}: ${row.manifest.version} → ${preview.manifest.version}` })),
+                  ...preview.matches.map(row => ({
+                    value: row.id,
+                    label: row.manifest.version === preview.manifest.version
+                      ? `Open ${row.name} (v${row.manifest.version})`
+                      : `Update ${row.name}: ${row.manifest.version} → ${preview.manifest.version}`,
+                  })),
                   { value: "", label: "Create another copy" },
                 ]}
               />
@@ -458,34 +494,59 @@ export function BrowserAppsPage({
               <label>
                 App copy name
                 <Input
+                  disabled={busy}
                   maxLength={120}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
             )}
-            <h3>Optional access</h3>
-            <p>
-              New permissions start off. Turn on only the features this copy needs. You can revoke them in App settings.
-            </p>
-            {preview.manifest.capabilities.map((grant) => (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3>Optional access</h3>
+              {capabilities.length > 0 && (
+                <label className="browser-grant browser-grant-all">
+                  <Checkbox
+                    checked={allGranted ? true : grants.length ? "indeterminate" : false}
+                    disabled={busy}
+                    aria-describedby="install-access-description"
+                    onCheckedChange={state => {
+                      setGrants(state === true ? [...capabilities] : []);
+                      setCloudEnabled(state === true && offersAI);
+                    }}
+                  />
+                  Allow all
+                </label>
+              )}
+            </div>
+            {sameVersion ? (
+              <p>This version is already installed. Opening it keeps this copy’s permissions. You can change them in App settings.</p>
+            ) : (
+              <p id="install-access-description">
+                New permissions start off. {offersAI
+                  ? "Allow all includes external AI. You still review each prompt before sending."
+                  : "Turn on only the features this copy needs."} You can revoke access in App settings.
+              </p>
+            )}
+            {capabilities.map((grant) => (
               <label key={grant} className="browser-grant">
                 <Checkbox
                   checked={grants.includes(grant)}
-                  onCheckedChange={(state) =>
+                  disabled={busy}
+                  onCheckedChange={(state) => {
+                    if (grant === "ai.generate" && state !== true) setCloudEnabled(false);
                     setGrants(
                       state === true
                         ? [...grants, grant]
                         : grants.filter((item) => item !== grant),
-                    )
-                  }
+                    );
+                  }}
                 />
                 {capabilityLabels[grant] ?? grant}
               </label>
             ))}
-            {grants.includes("ai.generate") && (
+            {offersAI && grants.includes("ai.generate") && (
               <label className="browser-grant">
-                <Checkbox checked={cloudEnabled} onCheckedChange={state => setCloudEnabled(state === true)} />
+                <Checkbox checked={cloudEnabled} disabled={busy} onCheckedChange={state => setCloudEnabled(state === true)} />
                 Allow external AI after reviewing each prompt
               </label>
             )}
@@ -498,11 +559,7 @@ export function BrowserAppsPage({
                 Cancel
               </Button>
               <Button disabled={busy} onClick={() => void install()}>
-                {busy
-                  ? "Installing…"
-                  : target
-                    ? "Back up & update"
-                    : "Install app"}
+                {busy ? (sameVersion ? "Opening…" : "Installing…") : installAction}
               </Button>
             </div>
             {error && <p role="alert" className="text-destructive">{error}</p>}
@@ -527,7 +584,10 @@ function AppSettings({
 }) {
   const { ask, dialog } = useConfirmation();
   const storage = useAppStorageActions(app, restored, busy);
-  const [value, setValue] = useState(app);
+  const [value, setValue] = useState(() => ({
+    ...app,
+    cloudEnabled: app.grants.includes("ai.generate") && app.cloudEnabled,
+  }));
   const profiles = useProviders();
   const allowAI = value.grants.includes("ai.generate");
   const models = useQuery(providerCatalogQueryOptions(allowAI ? value.providerId ?? "" : ""));
@@ -584,6 +644,7 @@ function AppSettings({
             onCheckedChange={(state) =>
               setValue({
                 ...value,
+                cloudEnabled: grant === "ai.generate" ? false : value.cloudEnabled,
                 grants: state === true
                   ? [...value.grants, grant]
                   : value.grants.filter((item) => item !== grant),

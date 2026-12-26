@@ -16,7 +16,12 @@ export async function runLocalSuggestionsAcceptance({
     if (await evaluate("!!document.querySelector(" + JSON.stringify(bulb) + ")")) {
       await click(bulb);
       await button("All tasks");
-    } else await click('button[aria-label="Tasks"]');
+    } else if (await evaluate("!!document.querySelector('button[aria-label=Tasks]')")) {
+      await click('button[aria-label="Tasks"]');
+    } else {
+      await click('button[aria-label="Tools"]');
+      await button("Tasks");
+    }
     await until('!!document.querySelector(`[aria-label="Task views"]`)');
     await button("Local suggestions");
     await until("!!document.querySelector('[aria-label=\"Suggestion views\"] button:enabled')");
@@ -207,7 +212,7 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   await snapshot("intent-not-installed");
   await button("Discover");
   await until("!!document.querySelector('#local-model-cove-intent')");
-  assert.equal(await evaluate("document.querySelector('#settings-local-models input[type=search]').value"), "");
+  assert.equal(await evaluate("document.querySelector('#settings-local-models input[role=searchbox]').value"), "");
   assert.equal(await evaluate("document.querySelector('#settings-local-models article h5').id"), "local-model-cove-intent");
   await snapshot("intent-discover");
   await button("Installed");

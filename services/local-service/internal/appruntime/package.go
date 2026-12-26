@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -35,6 +36,7 @@ type Assistant struct {
 	Fields        []apprefs.Field `json:"fields,omitempty"`
 }
 type Views struct {
+	Chat       string   `json:"chat,omitempty"`
 	SuggestFor []string `json:"suggestFor,omitempty"`
 	Accepts    []string `json:"accepts,omitempty"`
 	Inline     string   `json:"inline,omitempty"`
@@ -287,6 +289,14 @@ func validatePackage(pkg *Package) (*Package, error) {
 		if m.Views.Accepts != nil && (len(m.Views.Accepts) != 1 || m.Views.Accepts[0] != "text/plain" || m.Views.Panel == "") {
 			return nil, errors.New("views.accepts requires a panel and a supported chat result type")
 		}
+		if mode := m.Views.Chat; mode != "" {
+			if (mode != "view" && mode != "summary") || len(m.Views.Accepts) == 0 {
+				return nil, errors.New("views.chat requires view or summary and a plain-text panel")
+			}
+			if mode == "summary" && !slices.Contains(m.Capabilities, "chat.attach") {
+				return nil, errors.New("views.chat summary requires chat.attach")
+			}
+		}
 		for _, entry := range []string{m.Views.Inline, m.Views.Panel, m.Views.Page} {
 			if entry == "" {
 				continue
@@ -365,6 +375,7 @@ func authorWarnings(pkg *Package) []string {
 			{"cove.local.rerank", "local.rerank"},
 			{"cove.web.readPage", "web.readPage"}, {"cove.files.open", "files.open"}, {"cove.files.save", "files.save"},
 			{"cove.media.export", "files.save"},
+			{"cove.audio.open", "audio.open"}, {"cove.audio.save", "files.save"},
 			{"cove.speech.speak", "speech.speak"}, {"cove.speech.transcribe", "speech.transcribe"},
 			{"cove.speech.record", "speech.record"},
 			{"cove.images.recognize", "images.recognize"}, {"cove.images.generate", "images.generate"},

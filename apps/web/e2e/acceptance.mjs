@@ -544,11 +544,6 @@ try {
         ? task.reject(new Error(data.error.message))
         : task.resolve(data.result);
     }
-    if (data.method === "Page.javascriptDialogOpening" && data.params.type === "confirm" &&
-        ["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO) && data.params.message.startsWith("Send to ")) {
-      console.log("Reviewed outbound recipients");
-      void rawCdp("Page.handleJavaScriptDialog", { accept: true });
-    }
     if (data.method === "Runtime.exceptionThrown")
       exceptions.push(data.params.exceptionDetails.text);
   });
@@ -595,7 +590,8 @@ try {
   async function until(expression, timeoutMs = 10000) {
     const intervalMs = 100;
     for (let elapsed = 0; elapsed < timeoutMs; elapsed += intervalMs) {
-      if (await evaluate(expression)) return;
+      const result = await evaluate(expression);
+      if (result) return result;
       await pause(intervalMs);
     }
     await snapshot("failure");
@@ -632,6 +628,9 @@ try {
       `(()=>{const e=document.querySelector(${JSON.stringify(selector)});const r=e.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);return {x,y,ok:!!hit&&(e.contains(hit)||hit.contains(e))};})()`,
     );
     assert(point.ok, "Pointer is blocked for " + selector);
+    await clickPoint(point);
+  }
+  async function clickPoint(point) {
     await cdp("Input.dispatchMouseEvent", {
       type: "mouseMoved",
       x: point.x,
@@ -680,6 +679,20 @@ try {
     headers: { "X-Cove-Control-Token": control },
     signal: AbortSignal.timeout(5000),
   }).then((r) => r.json());
+  // These two loopback fixtures send to simulated recipients, including after reload.
+  if (["projects", "web-search"].includes(process.env.COVE_BROWSER_SCENARIO)) {
+    await cdp("Page.addScriptToEvaluateOnNewDocument", {
+      source: `if (window === window.top) {
+        new MutationObserver(() => {
+          const panel = document.querySelector(".confirmation-dialog__panel[data-state=open]");
+          if (panel?.querySelector("h2")?.textContent === "Review sharing" &&
+              panel.querySelector("p")?.textContent.startsWith("Send to ")) {
+            panel.querySelector(".confirmation-dialog__confirm")?.click();
+          }
+        }).observe(document, { childList: true, subtree: true });
+      }`,
+    });
+  }
   await loadPage("Page.navigate", {
     url: origin + "/launch?token=" + encodeURIComponent(token.launch_token),
   });
@@ -995,7 +1008,7 @@ try {
     await click('button[aria-label="Close settings"]');
     await until(`!document.querySelector('[role="dialog"]')`);
   }
-  for (const id of ["blueprint", "studio", "grove", "continuum"]) {
+  for (const id of ["blueprint", "studio", "grove", "dune", "lagoon", "continuum"]) {
     await chooseSkin(id);
     await assertLayout(id + " dark");
     await snapshot("skin-" + id + "-dark");
@@ -1004,7 +1017,7 @@ try {
     `document.querySelector('button[aria-label="Toggle day / night edition"]').click()`,
   );
   await until(`document.documentElement.dataset.theme==='light'`);
-  for (const id of ["continuum", "blueprint", "studio"]) {
+  for (const id of ["continuum", "blueprint", "dune", "lagoon", "studio"]) {
     await chooseSkin(id);
     await assertLayout(id + " light");
     await snapshot("skin-" + id + "-light");
@@ -1026,6 +1039,11 @@ try {
   await until(`!!document.querySelector('[data-slot=select-content]')`);
   await click("[data-slot=select-item]");
   await until(`!document.querySelector('[data-slot=select-content]')`);
+  // A loopback connection without a model first discovers its catalog.
+  // A separate test exercises the selected model.
+  await click(".prov__foot button:first-child");
+  await until(`document.querySelector('#provider-settings').textContent.includes('Model list refreshed')`);
+  assert.equal(await evaluate(`document.querySelector('[data-connection-test]').dataset.connectionTest`), "idle");
   await click(".prov__foot button:first-child");
   await until(
     `document.querySelector('#provider-settings').textContent.includes('Connection verified')`,
@@ -1294,6 +1312,8 @@ try {
       assert.equal(await evaluate(`document.querySelectorAll('.model-answer-card .pick[aria-pressed="true"]').length`), 0,
         "Reading another response must not choose it for context");
       await until(`document.querySelector('[data-next-context="choice"] [data-use-viewed]')?.getAttribute('aria-label').includes('model-two')`);
+      assert.equal(await evaluate("Array.from(document.querySelectorAll('.model-answer-card .pick')).filter(b => b.offsetWidth).length"), 0,
+        "A narrow comparison should offer only the action beside the composer");
       await snapshot("context-viewing-390");
       await click('[data-use-viewed]');
       await until(`document.querySelector('[data-next-context="selected"]')?.textContent.includes('model-two')`);
@@ -1358,10 +1378,10 @@ try {
   assert.equal(await evaluate(`document.querySelector('#generation-input').value`), "Keep this Focus draft");
   await fill("#generation-input", "");
   await evaluate(
-    `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Use for next turn');if(!b)throw new Error('Choice missing');b.click();})()`,
+    `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Use as context');if(!b)throw new Error('Choice missing');b.click();})()`,
   );
   await until(
-    `!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Selected for context')`,
+    `!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='In context')`,
   );
   await reloadPage();
   await pause(500);
@@ -1369,7 +1389,7 @@ try {
     `document.readyState==='complete' && !!document.querySelector('button[aria-label="Toggle day / night edition"]')`,
   );
   await until(
-    `document.body.textContent.includes('Browser answer from model-one') && !![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Selected for context')`,
+    `document.body.textContent.includes('Browser answer from model-one') && !![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='In context')`,
   );
   await evaluate(
     `document.querySelector('button[aria-label="Toggle day / night edition"]').click()`,
@@ -1760,7 +1780,7 @@ try {
   await auditSourceDialog("source-preview");
   await clickText("Close", "[role=dialog]");
   const beforeContextPreview = requests.length;
-  await clickText("Review context");
+  await click('.generation-composer button[aria-label="Review context"]');
   await until(
     `document.querySelector('[role=dialog]')?.textContent.includes('Second source line') && document.querySelector('[role=dialog]')?.textContent.includes('Synthetic PDF source')`,
   );
@@ -1816,7 +1836,12 @@ try {
   // Each answer cites the same PDF. Clicking the first match can scroll it
   // into view just as the conversation restores its position at the bottom.
   // Use a citation that stays under the pointer through layout and resize.
-  await until(`(async () => {
+  const snapshotReads = `performance.getEntriesByType("resource")
+    .filter(e => e.name.includes("/attachments/") && e.name.endsWith("/snapshot"))
+    .map(e => ({path: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration)}))`;
+  // Read the network evidence and the hit point in the same frame. Extra CDP
+  // calls between selecting the citation and clicking can race scroll restore.
+  const citation = await until(`(async () => {
     if (globalThis.__coveSourceReloadPending || document.querySelector('.model-selector')?.dataset.catalogStatus !== 'ready') return false;
     const list = document.querySelector('.message-list');
     if (!list || list.querySelectorAll('.model-answer-card').length !== 4) return false;
@@ -1835,18 +1860,15 @@ try {
     await new Promise(requestAnimationFrame);
     const after = button.getBoundingClientRect();
     if (before.top !== after.top || before.left !== after.left || !hit(button)) return false;
-    button.setAttribute('data-fixture-pdf-citation', '');
-    return true;
+    if (list.scrollHeight - list.clientHeight - list.scrollTop > 1) return false;
+    return {x: after.left + after.width / 2, y: after.top + after.height / 2, reads: ${snapshotReads}};
   })()`);
-  const snapshotReads = () => evaluate(`performance.getEntriesByType("resource")
-    .filter(e => e.name.includes("/attachments/") && e.name.endsWith("/snapshot"))
-    .map(e => ({path: new URL(e.name).pathname, bytes: e.decodedBodySize, ms: Math.round(e.duration)}))`);
-  assert.deepEqual(await snapshotReads(), [], "Reload fetched source text before opening it");
-  await click("[data-fixture-pdf-citation]");
+  assert.deepEqual(citation.reads, [], "Reload fetched source text before opening it");
+  await clickPoint(citation);
   await until(
     `document.querySelector('[role=dialog]')?.textContent.includes('Synthetic PDF source')`,
   );
-  const reads = await snapshotReads();
+  const reads = await evaluate(snapshotReads);
   assert.equal(reads.length, 1);
   assert.equal(reads[0].path, "/api/generation-batches/" + fileBatch.id + "/attachments/" + fileBatch.attachments[1].id + "/snapshot");
   console.log("Source snapshot", JSON.stringify({ bytes: reads[0].bytes, ms: reads[0].ms }));
@@ -1957,6 +1979,21 @@ try {
   await until(
     `document.querySelectorAll('.message__markdown pre').length>0 && !document.querySelector('button[aria-label="Stop generation"]')`,
   );
+  const syncLongReplies = `[...document.querySelectorAll('.model-comparison-grid')].at(-1)?.querySelector('button[title="Scroll long replies together by percentage"]')`;
+  await until(`!!${syncLongReplies}`);
+  await evaluate(`${syncLongReplies}.click()`);
+  await until(`document.querySelectorAll('[data-comparison-scroll]').length >= 2`);
+  await evaluate(`document.querySelector('[data-comparison-scroll]').scrollTop = 320`);
+  await until(`document.querySelectorAll('[data-comparison-scroll]')[1].scrollTop > 0`);
+  assert(
+    await evaluate(`[...document.querySelectorAll('[data-comparison-scroll]')].every(reply => {
+      const column = reply.closest('.model-comparison-grid__page');
+      return column.scrollHeight <= column.clientHeight + 2;
+    })`),
+    "Long replies must leave no blank scroll space below synchronized columns",
+  );
+  await evaluate(`${syncLongReplies}.click()`);
+  await until(`!document.querySelector('[data-comparison-scroll]')`);
   await scrollMessagesUp();
   await until(`!!document.querySelector('.conversation-panel__latest')`);
   await click(".conversation-panel__latest");
@@ -2178,6 +2215,11 @@ try {
   await fill("#provider-settings .rotate input", "fixture-valid-key");
   await click('#provider-settings [aria-label="Authentication"]');
   await chooseOption("X-API-Key");
+  // A loopback connection without a model first discovers its catalog.
+  // A separate test exercises the selected model.
+  await click(".prov__foot button:first-child");
+  await until(`document.querySelector('#provider-settings').textContent.includes('Model list refreshed')`);
+  assert.equal(await evaluate(`document.querySelector('[data-connection-test]').dataset.connectionTest`), "idle");
   await click(".prov__foot button:first-child");
   await until(
     `document.querySelector('#provider-settings').textContent.includes('Connection verified')`,
@@ -2229,7 +2271,7 @@ try {
     `document.querySelectorAll("#provider-settings [data-slot=select-trigger]").length >= 3`,
   );
   await click('#provider-settings [aria-label="Connection type"]');
-  for (const name of ["OpenRouter", "OpenAI", "MiniMax", "TrustedRouter", "Ollama", "LM Studio"]) {
+  for (const name of ["OpenRouter", "OpenAI", "MiniMax", "TrustedRouter", "Ollama", "LM Studio", "llama.cpp"]) {
     assert(await evaluate(`[...document.querySelectorAll('[role=option]')].some(option=>option.textContent.trim()===${JSON.stringify(name)})`), `Missing Provider preset: ${name}`);
   }
   await snapshot("provider-presets-menu-1440");
@@ -2241,6 +2283,7 @@ try {
     ["TrustedRouter", "https://api.trustedrouter.com/v1", false],
     ["Ollama", "http://127.0.0.1:11434/v1", true],
     ["LM Studio", "http://127.0.0.1:1234/v1", true],
+    ["llama.cpp", "http://127.0.0.1:8080/v1", true],
   ]) {
     if (name !== "OpenRouter") {
       await click('#provider-settings [aria-label="Connection type"]');
@@ -2300,7 +2343,7 @@ try {
     );
     audits.push({ surface, skin, theme, violations });
   }
-  for (const skin of ["continuum", "blueprint", "studio", "grove"]) {
+  for (const skin of ["continuum", "blueprint", "studio", "grove", "dune", "lagoon"]) {
     await chooseSkin(skin);
     for (const theme of ["light", "dark"]) {
       if (
@@ -2489,11 +2532,10 @@ try {
   await until(`!!document.querySelector('[data-reasoning][data-state="closed"]')`);
   await click('[data-reasoning] [data-slot="disclosure-trigger"]');
   await until(`!!document.querySelector('[data-reasoning][data-state="open"]')`);
-  await click('.model-selector button[aria-label="Add model to favorites"]');
   await click('.model-selector [role="combobox"][aria-label="Model"]');
+  await click('button[aria-label^="Favorite deepseek/fixture"]');
   await until(`document.querySelector('[role="listbox"]').textContent.includes('Favorites')`);
-  await escape();
-  await click('.model-selector button[aria-label="Filter models"]');
+  await click('button[aria-label="More model filters"]');
   await until(`!!document.querySelector('[aria-label="Model filters"]')`);
   await clickText("Any context length", '[aria-label="Model filters"]');
   await until(`!!document.querySelector('[role="option"][data-state="checked"]')`);
@@ -2515,6 +2557,8 @@ try {
   await until(`document.querySelector('[aria-label="Model filters"]').textContent.includes('Reasoning') && !document.querySelector('[role="listbox"]')`);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await clickText("Clear filters");await escape();
+  await until(`!document.querySelector('[aria-label="Model filters"], .front-select__options') &&
+    document.activeElement?.matches('[aria-label="Model picker"]')`);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await openProviders("Answer tools fixture");
   await click('#provider-settings button[aria-label="Filter models"]');

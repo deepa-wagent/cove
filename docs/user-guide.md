@@ -6,6 +6,18 @@ Cove is a local-first AI chat application for Apple Silicon Macs running macOS 1
 
 This guide covers [Beta 29](releases/0.1.0-beta.29.md). If you are staying on Beta 28, see the [previous guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.28/docs/user-guide.md).
 
+## In the development build
+
+- Choose **Try Cove without a model** to change a sample budget or **Explore Mini Apps** to open your library. The example creates no chat. On this Mac suggests a model for your device and lets you choose a task. Local server setup also supports llama.cpp.
+- **Studio → Recent work** reopens saved canvases, memories, recent chats, paused debates and the working draft in this window. Personal Recent work also shows Mini App tasks and summaries you chose to save.
+- **Settings → General** includes Dune and Lagoon in light and dark editions. Under **Chat appearance → Answer size**, preview Small, Medium (default) or Large for chat and comparison replies. The choice is saved in this browser.
+- In a project, **Local chat only** restricts new chat requests and retries to managed models. Review the [scope and exceptions](adr/0116-enforce-project-chat-policy-at-admission.md) before using web imports, Debates or external apps.
+- **Use as context** selects a reply. **Send to** chooses the next recipients independently. Use **Sync scroll** to follow long replies together or focus a column. At 5,000 turns, **Full text** opens saved message bodies in a searchable view.
+- In a blind comparison, set **Task for this vote** before picking. Open **Studio → Arena → Compare by task** for pick rates and available time and price estimates. Save a combination to reuse in Compare.
+- **Studio → Insights → Local quality study** lets you measure a trial in one browser. It starts off. You can also start before first setup. Stop recording or delete results there. See [what counts](adr/0119-resume-work-and-measure-local-outcomes.md).
+- Import a package to see **Preview sample data** when supplied. In **App actions**, run `library.resume` when available and choose **Show on My apps**. Remove the snapshot from the app menu. In a Chat panel, choose **Send to another app**, select a receiving copy, edit the text and choose **Share text and open**. Save changes before switching panels.
+- In the Mac menu, choose **Backups → Back Up Now…** or **Restore Backup…**. Save drafts first. [Backup and recovery](adr/0118-back-up-and-restore-local-work.md) explains automatic upgrade copies, what stays out and how to restore.
+
 ## Install and upgrade
 
 **Back up every data directory before opening Beta 29.** The upgrade from Beta 27 or 28 moves the database from schema 37 to 38 for shared memories and local tasks. Beta 28 and earlier cannot open the upgraded database.
@@ -46,26 +58,25 @@ Choose **Chat**, **Workbench**, or **Debate** at the top of the workspace. On na
 
 ## Use a Mini App
 
-Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. Optional permissions start off. Enable only what this copy needs. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
+Choose **Mini Apps…** in the Launcher. Open **Import app**, then choose a ZIP-based `.coveapp` file or an app folder with a `manifest.json` and an HTML entry. Use an app from an author you trust. Review its requested access, name your copy and choose **Install app**. Each copy has a separate database on this Mac. New optional permissions start off. During installation or update, **Allow all** checks all requested permissions, including external AI if offered. Clear any you do not need or click the checked box again to clear all. Text generation follows the first active Chat model unless you choose an override in App settings. Cove shows each external prompt for approval.
 
 You can also drop one `.coveapp` file onto **My apps** to open the same review.
-Click a card to open it, or choose **Mac window** or **Use in Chat**.
+Click a card to open it. Use the window icon to open a separate Mac window or the speech bubble to use the app in Chat.
 Press `/` to search by name, description, group or publisher. Use the arrow keys to focus an app and press Enter to open it. Press Esc in the search field to clear the query.
 
 ![My apps showing a pinned app, filters and layout controls](images/my-apps-library.png)
 
 Choose **Grid view** to browse descriptions or **List view** to fit more apps on screen.
-Use **All apps**, **Pinned**, **Recent** or **Groups** to narrow your results.
-The counts follow your search. Pin an app directly from its card or row.
+Choose **All apps**, **Pinned**, **Recent** or a group in the sidebar. In narrow windows, select a group from **Groups** above the results.
+The counts follow your search. Pin an app from its card or the **•••** menu.
 Open its **•••** menu to rename, manage, open in a new tab or move the app
 to a group. Drag cards or choose **Earlier** or **Later** to reorder them.
-**Recent** always follows opening time. Choose **Groups → Reset app order**
-to return to pins first, then recent apps. The layout, groups, ordering and pins are
+**Recent** always follows opening time. To return to pins first, then recent apps, open **Manage groups** with the pencil beside **Groups** and choose **Reset app order**. The layout, groups, ordering and pins are
 saved in this browser profile.
 
 **Updates** checks public release metadata from hicove.io when you open a
 nonempty library and hourly while it stays open. Your app list stays on this
-Mac. You can turn automatic checks off or choose **Check now**. Review the
+Mac. You can turn automatic checks off or choose **Check now**. When several updates are available, search by app name or publisher. Expand an entry to review the
 version, feature and permission changes, then open the catalog to download
 the package. Check the source before importing.
 
@@ -76,13 +87,13 @@ backups and current package size. You can back up the database, export the
 app, restore a matching database or recover a previous version when available.
 Restoring a database clears optional permissions.
 
-When an app is open, its toolbar has **My apps**, **Use in Chat**, and **App settings**. Open **More app options** (•••) to see the version, open the app in another tab, or import another app.
+When an app is open, its toolbar has **My apps**, **Use in Chat**, **Open in Mac window** and **App settings**. Open **More app options** (•••) to see the version, open the app in another tab, or import another app.
 
 In browser Chat, type `@` and choose an installed copy to open it beside your conversation. In **Review App context**, you can attach the App guide or choose **Load records for review** if the App offers it. Select the records you want, attach them to the draft and click **Send** when ready. To run a manual action, open **App actions** in the panel. You can also open the App in its own tab.
 
 A compatible installed Mini App can ask to take up to four photos on your Mac. Review the recipient, timer and photo count. **Start** takes the sequence and sends all the original stills to that copy automatically. If offered, **Adjust first** opens a preview and shares your chosen portrait levels when you start. The App receives the real background even if the preview replaces it. **Cancel** or switch windows to discard the whole sequence before delivery. Spoken cues need a separate speech grant.
 
-To update, import the newer package, select the existing copy and choose **Back up & update**. If the installed copy is signed, its update must use the same signing key. The app's settings let you export its package and database, restore a matching database backup or recover the previous version with its data. Deleting a copy removes its local database and backups.
+To update, import the newer package, select the existing copy and choose **Back up & update**. Reopening the same package keeps the existing permissions. To change them, use **App settings**. If the installed copy is signed, its update must use the same signing key. The app's settings let you export its package and database, restore a matching database backup or recover the previous version with its data. Deleting a copy removes its local database and backups.
 
 To try a working example, import the Tiny Notes starter folder from `/Applications/Cove.app/Contents/Resources/mini-apps/examples/starter`. See the [browser App author guide](browser-app-authoring.md) to build your own.
 
@@ -102,7 +113,7 @@ Select **Use this image** to return the PNG. **Cancel** discards the request.
 
 ## Connect a phone
 
-Choose **Pair a Phone…** on the Mac. Select **Standard** to pair through the Cove website or **Local HTTPS** to pair offline using the certificate shown on your Mac. Choose **Show QR Code**, scan with your phone camera and compare the six digits. Choose a local chat model, check individual Mini Apps or use **Allow All** for every listed copy. Each selected copy starts with read access to its own records and photos. To let the phone make changes, enable **Add photos and edit records** for that copy. Enable **Delete records** separately if needed. Review the permissions before choosing **Allow Once**. Both modes need direct Wi-Fi connectivity. See [phone setup and certificate instructions](phone-access.md).
+Choose **Pair a Phone…** on the Mac. Select **Standard** to pair through the Cove website or **Local HTTPS** to pair offline using the certificate shown on your Mac. Choose **Show QR Code**, scan with your phone camera and compare the six digits. Choose a local chat model or **Off**. Check individual Mini Apps for read access to their own records and photos. Select **Add photos and edit records** to allow changes and reveal **Delete records**. **Allow All** checks every listed copy and every available permission, including deletion. It leaves the Chat model unchanged. Review the permissions before choosing **Allow Once**. Both modes need direct Wi-Fi connectivity. See [phone setup and certificate instructions](phone-access.md).
 
 Check **Phone camera** for a compatible Mini App to [review and share one photo or a burst of three](phone-access.md#photos-audio-and-shortcut-transfers) on your phone. Saving photos on your Mac requires **Add photos and edit records**. Export photos before deleting an installed copy. Mini App database backups exclude the photo files.
 

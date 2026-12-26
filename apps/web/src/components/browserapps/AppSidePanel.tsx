@@ -1,4 +1,4 @@
-import { Input } from "@/components/ui/input";
+import { SearchField } from "@/components/ui/search-field";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -24,7 +24,7 @@ import { AppIcon } from "./AppIcon";
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import "./browser-apps.css";
 
-export function AppSidePanel() {
+export function AppSidePanel({ localOnly }: { localOnly?: boolean } = {}) {
   const workspace = useAppWorkspace()!;
   const active = useWorkspaceActive();
   const panel = workspace.panel;
@@ -218,6 +218,7 @@ export function AppSidePanel() {
             key={current.id + ":" + current.generation + ":" + (panel.handoff ? panel.activation : "manual")}
             app={current}
             surface="panel"
+            localOnly={localOnly || panel.handoff?.localOnly}
             allowContextReview
             handoff={
               apps.data?.enabled &&
@@ -230,7 +231,9 @@ export function AppSidePanel() {
             }
             attach={panel.attach}
             suggestedText={apps.data?.enabled && !apps.isError && current.manifest.views?.accepts?.includes("text/plain") &&
-              panel.handoff?.instanceId === current.id && panel.handoff.releaseId === current.releaseId
+              panel.handoff?.instanceId === current.id && panel.handoff.releaseId === current.releaseId &&
+              (panel.handoff.generation === undefined || panel.handoff.generation === current.generation) &&
+              (panel.handoff.revision === undefined || panel.handoff.revision === current.revision)
                 ? panel.handoff.source : undefined}
             actions
             contextOpen={panel.review}
@@ -251,16 +254,14 @@ export function AppSidePanel() {
             <h3>A little room for your apps.</h3>
             <p>Open a workspace beside your conversation.</p>
           </div>
-          <label className="app-panel-search">
+          <div className="app-panel-search">
             <Search size={16} aria-hidden="true" />
-            <span className="sr-only">Find an app</span>
-            <Input
+            <SearchField label="Find an app" className="h-8 border-0 bg-transparent pl-0 focus-visible:ring-0"
               placeholder="Search your apps…"
-              type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onValueChange={setSearch}
             />
-          </label>
+          </div>
           <p className="app-panel-section-label">YOUR APPS</p>
           <div className="grid gap-1">
             {findApps(

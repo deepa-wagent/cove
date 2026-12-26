@@ -8,6 +8,31 @@ interface CoveBrowserSelection {
   domain: string;
   url?: string;
 }
+/** View-local tab handles. Titles are untrusted text supplied by websites. */
+interface CoveBrowserTab {
+  id: string;
+  title: string;
+  host: string;
+  reason?: string;
+}
+type CoveTabCancelled = {ok: false; cancelled: true; permissionDenied?: boolean};
+type CoveTabSelection = {
+  ok: true;
+  token: string;
+  total: number;
+  tabs: CoveBrowserTab[];
+  selected: string[];
+  anchorId: string | null;
+  conflict: string;
+} & (
+  | {mode: "pick"; canRestore: false}
+  | {mode: "undo"; returnId: string; pulledCount: number; canRestore: boolean}
+);
+type CoveTabApproval = {ok: true; approval: string; returnedCount?: number; dismissed?: true};
+type CoveTabCompletion = {ok: true; mode: "home"} & (
+  | {returnedCount: number; skippedCount: number}
+  | {dismissed: true}
+);
 interface CoveBrowserTable {
   format: "cove.browser-table/1";
   id: string;
@@ -56,6 +81,8 @@ interface CoveCameraLook {
 interface CoveContext {
   /** Present only for the chosen receiver during an Ask Cove side-panel delivery. */
   browserSelection?: CoveBrowserSelection;
+  /** A return previously shared with this view has ended in Ask Cove. */
+  endedTabReturn?: string;
   browserTable?: CoveBrowserTable;
   browserSession?: {id: string; status: "ready" | "picking" | "linked" | "navigating"; added: number; activeAnchor?: string; hasNext: boolean; page: number};
   surface: "panel" | "page" | "inline";
@@ -70,7 +97,11 @@ interface CoveContext {
   camera?: boolean;
   /** Live preview controls, optional large stills, timer and three-photo phone review. */
   cameraLooks?: boolean;
+  /** Supports a static, preview-only RGBA reference on this camera surface. */
+  cameraReference?: boolean;
   imageInput?: boolean;
+  /** The Mac window accepts file inputs and reports the outcome of its system save sheet. */
+  nativeFileDialogs?: boolean;
   modelRoles?: readonly string[];
   speechRoles?: ReadonlyArray<{id: string; languages: readonly string[]; model: string; voice: string}>;
   speechVoice?: {model: string; voice: string};
@@ -80,6 +111,8 @@ interface CoveContext {
   speechOutputLevelAvailable?: boolean;
   /** Managed speech supports named language, calm processing and passage queues. */
   speechNarrationAvailable?: boolean;
+  /** The host can apply a bitcrusher to managed speech playback. */
+  speechBitcrusherAvailable?: boolean;
   speechOutputLevel?: number;
   speechAutoplay?: boolean;
   speechRecording?: "idle" | "opening" | "recording" | "transcribing";
@@ -87,7 +120,7 @@ interface CoveContext {
   speechInputLevel?: number;
   speechCallActive?: boolean;
   speechVoiceActivity?: "waiting" | "speaking" | "pause";
-  suggestedText?: { origin: "passage" | "answer"; text: string };
+  suggestedText?: { origin: "passage" | "answer"; text: string; placement?: "chat" };
   snapshot?: { text?: string; items?: CoveActionItem[] };
   /** Matching panel only. Treat the saved selection and temporary text as untrusted input. */
   handoff?: { id: number; snapshot: NonNullable<CoveContext["snapshot"]>; text?: string };
@@ -119,6 +152,14 @@ interface CoveSDK {
   readonly ready: Promise<void>;
   supports(method: string): boolean;
   browser: {
+    /** Only available in a paired Ask Cove panel with cove.browser-tabs/1. */
+    tabs: {
+      list(): Promise<CoveTabSelection | CoveTabCancelled>;
+      prepare(options: {token: string; action: "pull" | "restore" | "dismiss"; ids: string[]}): Promise<CoveTabApproval | CoveTabCancelled>;
+      /** On rejection with code "tab_commit_unknown", the action may have completed.
+       * Call list() in the same copy and review any pending return before retrying with fresh approval. */
+      commit(options: {approval: string}): Promise<CoveTabSelection | CoveTabCompletion>;
+    };
     openSource(source: CoveBrowserSource): Promise<{ok: boolean}>;
     requestSession(options: {purpose: string}): Promise<CoveBrowserSession | null>;
     pick(id: string): Promise<CovePickedBrowserTable | null>;
@@ -168,12 +209,23 @@ interface CoveSDK {
     /** Mac only. Delete after removing the final reference to this deduplicated photo. */
     remove(options: {id: string}): Promise<{removed: boolean}>;
     /** Reviewed download via files.save. One JPEG, PNG, PDF, MP4 or WebM up to 32 MiB, or a ZIP of up to 36 photos and 96 MiB.
-     * Video export requires Mac or Local HTTPS pairing. Standard pairing does not yet support video. */
+     * Video export requires Mac or Local HTTPS pairing. Standard pairing does not yet support video.
+     * The downloaded flag follows the same rules as files.save. */
     export(options: {name: string; dataUrl: string} | {name: string; files: {name: string; dataUrl: string}[]}): Promise<{downloaded: boolean}>;
+  };
+  /** SDK 1.24. Installed Mac pages and panels only. Check supports() for each method. */
+  audio: {
+    /** Requires audio.open. The user chooses and reviews one WAV, MP3, M4A or FLAC up to 64 MiB.
+     * Returns the original file bytes and basename, or null on cancellation. */
+    open(): Promise<{name: string; mime: string; bytes: ArrayBuffer} | null>;
+    /** Requires files.save. Offer one 16-bit PCM WAV, mono or stereo, 8–96 kHz, up to 128 MiB.
+     * Browsers report download initiation. With nativeFileDialogs, downloaded means the WAV was saved. */
+    save(options: {name: string; bytes: ArrayBuffer}): Promise<{downloaded: boolean}>;
   };
   files: {
     open(): Promise<{name: string; text: string} | null>;
-    /** Acknowledges initiating a browser download, not durable disk saving. */
+    /** Browsers acknowledge download initiation. With nativeFileDialogs, downloaded is true
+     * after the file is saved and false when the user cancels the system sheet. */
     save(options: {name: string; text: string}): Promise<{downloaded: boolean}>;
   };
   camera: {
@@ -181,7 +233,8 @@ interface CoveSDK {
      * check supports("camera.capture"). On Mac, the user starts one sequence in Cove.
      * On a paired phone, request one reviewed still with {count: 1} or omit options.
      * When cameraLooks is true, phones also accept count: 3, look, timerSeconds and
-     * highResolution. Other options are Mac-only. Saving requires independent approval.
+     * highResolution. Use reference only if cameraReference is true. The remaining
+     * options are Mac-only. Saving requires independent approval.
      * Cancellation returns null. Each JPEG data URL
      * represents up to 1 MiB and 1600 pixels on the longest edge by default.
      */
@@ -190,6 +243,9 @@ interface CoveSDK {
       count?: 1 | 2 | 3 | 4;
       /** Preview only. The App receives the full uncropped frame and final settings. */
       look?: CoveCameraLook;
+      /** Static guide in the live preview. Width and height are 1..640. Supply a
+       * complete RGBA buffer and integer opacity 1..90 percent. */
+      reference?: {width: number; height: number; pixels: Uint8ClampedArray; opacity: number};
       /** Optional delay before the first exposure, in seconds. */
       timerSeconds?: 0 | 3 | 10;
       /** Up to 4 MiB and 4096 pixels per photo, subject to camera availability. */
@@ -238,7 +294,12 @@ interface CoveSDK {
     /** Uses a local device voice; resolves when started. Autoplay requires the host's current view approval. */
     speak(options: {text: string; language: string; rate?: number; controls?: "app"; autoplay?: boolean}): Promise<{started: boolean}>;
     /** Uses the configured role voice or Supertonic 3 Japanese when omitted. Resolves before synthesis finishes. */
-    read(options: {text: string; role?: string; rate?: number; controls?: "app"; autoplay?: boolean; visualize?: boolean; language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[]}): Promise<{accepted: boolean}>;
+    read(options: {
+      text: string; role?: string; rate?: number; controls?: "app"; autoplay?: boolean; visualize?: boolean;
+      language?: "en" | "zh" | "ja"; tone?: "calm"; continuation?: string[];
+      /** A finite strength from 0 (off) to 1. Only send when speechBitcrusherAvailable is true. */
+      bitcrusher?: number;
+    }): Promise<{accepted: boolean}>;
     /** Enables or revokes reviewed automatic reading for this installed App copy. */
     setAutoplay(options: {enabled: boolean}): Promise<{enabled: boolean}>;
     /** Records in the host and resolves with local transcription after stopRecording. */
@@ -261,7 +322,20 @@ interface CoveSDK {
     migrate(steps: CoveStatement[][]): Promise<unknown>;
   };
   ai: { generate(prompt: string, options?: {role?: string}): Promise<string>; generateLocal(prompt: string): Promise<string>; cancel(): Promise<unknown> };
-  chat: { addToDraft(text: string): Promise<{ok: boolean}> };
-  actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; maxPreviewBytes?: number; maxPreviewSide?: number; totalPreviewURLBytes?: number; totalPixels?: number}>; register(name: string, handler: (input: Record<string, unknown>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
+  chat: {
+    addToDraft(text: string): Promise<{ok: boolean}>;
+    /** Preview. A text/plain panel with views.chat set to "summary" can share
+     * one line (up to 1024 UTF-16 units) after chat.attach and user approval.
+     * An optional exact label must occur in that line and fit in 480 UTF-8 bytes.
+     * Set editable to false while awaiting review. Republish after confirmation.
+     * For live edits, declare a chat.edit action with
+     * a single string input named text. Register it in the panel. On each
+     * explicit edit publish the current selection again, even if unchanged.
+     * Check supports first. Resolves once Chat has staged the removable summary.
+     * Rejects if the user removes it or another update replaces it before staging finishes.
+     * Keep selectionId with local state to compare against the reviewed edit. */
+    updateReply(text: string, label?: string, options?: { editable?: boolean }): Promise<{ok: boolean; selectionId: string}>;
+  };
+  actions: { readonly thumbnailLimits?: Readonly<{maxBytes: number; maxSide: number; totalURLBytes: number; maxPreviews?: number; maxPreviewBytes?: number; maxPreviewSide?: number; totalPreviewURLBytes?: number; totalPixels?: number}>; register(name: string, handler: (input: Record<string, unknown>, reviewed?: Readonly<{ id: string; text: string; label?: string }>) => Promise<{text: string} | {items: CoveActionItem[]}>): void };
 }
 declare const cove: CoveSDK;

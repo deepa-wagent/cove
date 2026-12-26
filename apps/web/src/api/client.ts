@@ -17,8 +17,8 @@ function loadBrowserSession(): string | undefined {
       intent === "provider-setup"
         ? "#" + intent
         : "";
-    if (intent === "conversation" && isConversationId(conversationId)) {
-      action = "#conversation=" + conversationId;
+    if ((intent === "conversation" || intent === "extension-task") && isConversationId(conversationId)) {
+      action = "#" + intent + "=" + conversationId;
     }
     window.history.replaceState(
       window.history.state,
@@ -42,6 +42,16 @@ function storeBrowserSession(token: string | undefined) {
   } catch {
     // A tab without storage can still use the current launch.
   }
+}
+
+type SharingReview = (message: string, signal?: AbortSignal | null) => Promise<boolean>;
+let reviewSharing: SharingReview | undefined;
+
+export function registerSharingReview(handler: SharingReview) {
+  reviewSharing = handler;
+  return () => {
+    if (reviewSharing === handler) reviewSharing = undefined;
+  };
 }
 
 let sessionToken = loadBrowserSession();
@@ -176,6 +186,7 @@ export async function request<T>(
 }
 
 async function fetchJSON<T>(path: string, init: RequestInit): Promise<T> {
+  const sentToken = sessionToken;
   let response: Response;
   try {
     response = await fetchLocalService(path, init);
@@ -212,7 +223,10 @@ async function fetchJSON<T>(path: string, init: RequestInit): Promise<T> {
     const headers = new Headers(init.headers);
     if (response.status === 409 && envelope.error?.code === "review_required" &&
         token && !headers.has("X-Cove-Review")) {
-      if (!window.confirm(envelope.error.message)) {
+      const reviewer = reviewSharing;
+      if (!reviewer || sentToken !== sessionToken ||
+          !(await reviewer(envelope.error.message, init.signal)) ||
+          init.signal?.aborted || sentToken !== sessionToken || reviewer !== reviewSharing) {
         throw new LocalServiceError({ error: { ...envelope.error, code: "review_cancelled", message: "Sharing cancelled. Nothing was sent." } });
       }
       headers.set("X-Cove-Review", token);

@@ -38,7 +38,7 @@ export interface Manifest {
     fields?: { name: string; description: string }[];
   };
   accepts?: { type: string }[];
-  views?: { suggestFor?: string[]; accepts?: string[]; inline?: string; panel?: string; page?: string };
+  views?: { chat?: "view" | "summary"; suggestFor?: string[]; accepts?: string[]; inline?: string; panel?: string; page?: string };
 }
 export interface BrowserModelRole {
   id: string;
@@ -76,6 +76,7 @@ export interface BrowserApp {
   generation: number;
   revision: number;
   enabled: boolean;
+  chromeSetupAvailable?: boolean;
   grants: string[];
   cloudEnabled: boolean;
   speechAutoplay?: boolean;
@@ -92,6 +93,7 @@ export function resolveModelRole(app: BrowserApp, id: unknown): BrowserModelRole
   return role;
 }
 export interface ImportPreview {
+  examples?: { title: string; text: string }[];
   publisherKey?: string;
   id: string;
   manifest: Manifest;
@@ -99,6 +101,8 @@ export interface ImportPreview {
 }
 export type ActionResult = AppReference["result"];
 export interface LibraryStatus {
+  note?: string;
+  generation?: number;
   running: boolean;
   approval: boolean;
   failed: boolean;
@@ -131,12 +135,20 @@ async function suggestPanels(instruction: string, panels: string[][], signal?: A
   }
   matches.sort((a, b) => a.distance - b.distance);
   const best = matches[0];
-  return best ? matches.filter(match => match.distance <= best.distance + 0.06).map(match => match.panel) : [];
+  if (!best) return [];
+  // Compare across every inventory batch. Preserve equivalent strong outputs.
+  const peers = matches.filter(match => match.distance <= best.distance + 0.025);
+  if (peers.length > 2 || (peers.length > 1 && best.distance > 0.085)) return [];
+  return peers.map(match => match.panel);
 }
 
 export const browserApps = {
   suggestPanels,
   list: () => request<{ enabled: boolean; apps: BrowserApp[] }>(base),
+  note: (app: BrowserApp, text: string) =>
+    request(base + "/instances/" + app.id + "/library-note", {
+      method: "POST", body: JSON.stringify({ generation: app.generation, revision: app.revision, text }),
+    }),
   status: () => request<Record<string, LibraryStatus>>(base + "/status"),
   updates: () => request<Record<string, AppUpdate>>(base + "/updates", { method: "POST" }),
   storage: (id: string) => request<{ database: number; photos?: number; backups: number; package: number }>(
@@ -294,19 +306,25 @@ export const browserApps = {
   action: (
     app: BrowserApp,
     name: string,
-    values: { input: Record<string, unknown> } | { result: unknown },
+    values: { input: Record<string, unknown>; chatRevision?: number } | { result: unknown },
+    signal?: AbortSignal,
   ) =>
-    request<ActionResult>(
+    request<ActionResult & { dispatchId?: string; windowMs?: number }>(
       base + "/instances/" + app.id + "/actions/" + encodeURIComponent(name),
       {
         method: "POST",
+        signal,
         body: JSON.stringify({ generation: app.generation, ...values }),
       },
     ),
+  finishChatDispatch: (app: BrowserApp, posted: string) =>
+    request<void>(base + "/instances/" + app.id + "/actions/chat.edit", {
+      method: "POST", keepalive: true, body: JSON.stringify({ posted }),
+    }),
   context: (app: BrowserApp, result: ActionResult) =>
     request<AppReference>(base + "/instances/" + app.id + "/context", {
       method: "POST",
-      body: JSON.stringify({ generation: app.generation, result }),
+      body: JSON.stringify({ generation: app.generation, revision: app.revision, result }),
     }),
   task: <T>(app: BrowserApp, id: string) =>
     request<T>(

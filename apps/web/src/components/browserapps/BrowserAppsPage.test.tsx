@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import * as api from "@/api";
 import { QueryClient, QueryClientProvider, focusManager, onlineManager } from "@tanstack/react-query";
@@ -18,7 +19,10 @@ vi.mock("@/api/hooks/useSession", () => ({
   useLocalSession: () => ({ status: "success" }),
 }));
 vi.mock("./BrowserAppFrame", () => ({
-  BrowserAppFrame: () => <p>App interface</p>,
+  BrowserAppFrame: ({ openChromeSetup }: { openChromeSetup?: () => void }) => <>
+    <p>App interface</p>
+    {openChromeSetup && <button onClick={openChromeSetup}>Set up Chrome</button>}
+  </>,
 }));
 vi.mock("@/api/client", () => ({
   request: async (path: string) =>
@@ -65,9 +69,79 @@ test("A native package handoff opens the existing installation review", async ()
     </QueryClientProvider>,
   );
   await screen.findByRole("dialog", { name: "Install app" });
+  expect(screen.queryByRole("checkbox", { name: "Allow all" })).toBeNull();
   expect(review).toHaveBeenCalledWith(id, expect.any(AbortSignal));
   expect(install).not.toHaveBeenCalled();
   expect(window.location.search).toBe("");
+});
+
+function reviewPermissions(capabilities: string[], matches: BrowserApp[] = []) {
+  const id = "b".repeat(48);
+  window.history.replaceState(null, "", "/apps?review=" + id);
+  vi.spyOn(browserApps, "importReview").mockResolvedValue({
+    id, manifest: { ...escapedApp.manifest, capabilities }, matches,
+  });
+  const install = vi.spyOn(browserApps, "install").mockReturnValue(new Promise(() => {}));
+  renderLibrary(matches);
+  return { id, install };
+}
+
+test("Allow all selects and clears the entire install review, including external AI", async () => {
+  const capabilities = ["files.save", "ai.generate"];
+  const { id, install } = reviewPermissions(capabilities);
+  const all = await screen.findByRole("checkbox", { name: "Allow all" });
+  const ai = screen.getByRole("checkbox", { name: /Use Cove's selected AI model/ });
+  const cloud = { name: /Allow external AI/ };
+  expect(all.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("checkbox", cloud)).toBeNull();
+  fireEvent.click(all);
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(4);
+  fireEvent.click(screen.getByRole("checkbox", cloud));
+  expect(all.getAttribute("aria-checked")).toBe("mixed");
+  fireEvent.click(all);
+  fireEvent.click(ai);
+  expect(screen.queryByRole("checkbox", cloud)).toBeNull();
+  fireEvent.click(ai);
+  expect(screen.getByRole("checkbox", cloud).getAttribute("aria-checked")).toBe("false");
+  expect(all.getAttribute("aria-checked")).toBe("mixed");
+  fireEvent.click(all);
+  fireEvent.click(all);
+  expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(3);
+  fireEvent.click(all);
+  expect(install).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Install app" }));
+  expect(install).toHaveBeenCalledExactlyOnceWith(id, "", escapedApp.name, capabilities, true);
+});
+
+test("Allow all keeps prior update grants until clicked and only submits declared permissions", async () => {
+  const previous = ["chat.attach", "ai.generate"];
+  const copy = {
+    ...escapedApp, grants: previous, cloudEnabled: true,
+    manifest: { ...escapedApp.manifest, version: "0.9.0", capabilities: previous },
+  };
+  const capabilities = ["files.save", "chat.attach"];
+  const { id, install } = reviewPermissions(capabilities, [copy]);
+  const all = await screen.findByRole("checkbox", { name: "Allow all" });
+  expect(all.getAttribute("aria-checked")).toBe("mixed");
+  expect(screen.getByRole("checkbox", { name: /Add reference text/ }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("checkbox", { name: /Allow external AI/ })).toBeNull();
+  fireEvent.click(all);
+  fireEvent.click(screen.getByRole("button", { name: "Back up & update" }));
+  expect(install).toHaveBeenCalledExactlyOnceWith(id, copy.id, escapedApp.name, capabilities, false);
+});
+
+test("reopening the same version verifies the package without offering ineffective permission changes", async () => {
+  const capabilities = ["chat.attach", "ai.generate"];
+  const copy = {
+    ...escapedApp, grants: ["ai.generate"], cloudEnabled: true,
+    manifest: { ...escapedApp.manifest, capabilities },
+  };
+  const { id, install } = reviewPermissions(capabilities, [copy]);
+  const dialog = within(await screen.findByRole("dialog", { name: "Open installed app" }));
+  expect(dialog.getByText(/App settings/)).toBeTruthy();
+  expect(dialog.queryByRole("checkbox")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Open app" }));
+  expect(install).toHaveBeenCalledExactlyOnceWith(id, copy.id, escapedApp.name, copy.grants, true);
 });
 
 test("closing a native launch during review loading releases the slot and ignores a late response", async () => {
@@ -357,8 +431,7 @@ test("Custom groups and manual order are preserved across library visits", async
   renderLibrary();
   await screen.findByRole("link", { name: "Ledger" });
   expect(screen.getAllByRole("heading", { level: 3 })[0].textContent).toBe("Ledger");
-  fireEvent.click(screen.getByRole("button", { name: "Groups" }));
-  fireEvent.click(await screen.findByRole("button", { name: /Finance/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Finance 1" }));
   expect(screen.queryByRole("link", { name: escapedApp.name })).toBeNull();
   expect(screen.getByRole("link", { name: ledger.name })).toBeTruthy();
 });
@@ -370,7 +443,6 @@ test.each(["Pinned", "Finance"])("Opening an app and returning keeps search and 
     await cardAction("Move to group");
     fireEvent.change(screen.getByLabelText("Group name"), { target: { value: view } });
     fireEvent.click(screen.getByRole("button", { name: "New group" }));
-    fireEvent.click(screen.getByRole("button", { name: "Groups" }));
   }
   fireEvent.click(await screen.findByRole("button", { name: new RegExp(view + ".*1") }));
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ledg" } });
@@ -378,7 +450,7 @@ test.each(["Pinned", "Finance"])("Opening an app and returning keeps search and 
   expect(screen.getByText("App interface")).toBeTruthy();
   fireEvent.click(screen.getByRole("link", { name: "My apps" }));
 
-  const selectedView = screen.getByRole("button", { name: view === "Pinned" ? "Pinned 1" : view });
+  const selectedView = screen.getByRole("button", { name: view + " 1" });
   expect(selectedView.getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByRole("searchbox")).toHaveProperty("value", "ledg");
   expect(screen.getByRole("link", { name: ledger.name })).toBeTruthy();
@@ -414,6 +486,49 @@ test("Update review shows the compatible version, changed permissions and local 
   expect(screen.getByText("2 tasks")).toBeTruthy();
   expect(screen.getByText("Waiting to save")).toBeTruthy();
   expect(screen.getByText("Running")).toBeTruthy();
+});
+
+test("Updates can be filtered and reviewed without changing the library search", async () => {
+  const update = { from: "1.0.0", version: "2.0.0", features: ["Export totals"], added: ["files.save"], removed: [] };
+  vi.spyOn(browserApps, "updates").mockResolvedValue({
+    [ledger.id]: update, [escapedApp.id]: { ...update, added: [] },
+  });
+  renderLibrary([escapedApp, { ...ledger, manifest: { ...ledger.manifest, publisher: "books" } }]);
+  const search = await screen.findByRole("searchbox");
+  fireEvent.change(search, { target: { value: "escaped" } });
+  fireEvent.click(await screen.findByRole("button", { name: /Updates.*2/ }));
+  const review = within(screen.getByRole("dialog", { name: "App updates" }));
+  const filter = review.getByRole("searchbox");
+  const results = review.getByRole("region", { name: "Available updates" });
+  results.scrollTop = 400;
+  fireEvent.change(filter, { target: { value: "BOOKS" } });
+  expect(results.scrollTop).toBe(0);
+  expect(review.queryByRole("button", { name: /Escaped App/ })).toBeNull();
+  fireEvent.change(filter, { target: { value: " LEDG " } });
+  expect(review.queryByRole("button", { name: /Escaped App/ })).toBeNull();
+  const entry = review.getByRole("button", { name: /Ledger.*New permissions/ });
+  expect(entry.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(entry);
+  expect(review.getByRole("link", { name: "View release in catalog" })).toBeTruthy();
+  expect(review.getByText(/New permissions requested: files.save/)).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "missing" } });
+  expect(review.getByText("No matching updates.")).toBeTruthy();
+  fireEvent.click(review.getByRole("button", { name: "Clear update search" }));
+  expect(document.activeElement).toBe(filter);
+  expect(review.getByRole("button", { name: /Escaped App/ })).toBeTruthy();
+  fireEvent.click(review.getByRole("button", { name: "Close" }));
+  expect(search).toHaveProperty("value", "escaped");
+});
+
+test("The Mac window shortcut targets the current enabled app", async () => {
+  window.history.replaceState(null, "", "/apps/" + ledger.id);
+  const screenView = renderLibrary();
+  const shortcut = await screen.findByRole("link", { name: "Open in Mac window" });
+  expect(shortcut.getAttribute("href")).toBe("cove://window/" + ledger.id + "/main");
+  screenView.unmount();
+  renderLibrary([{ ...ledger, enabled: false }]);
+  await screen.findByText("This app is disabled. Enable it in App settings.");
+  expect(screen.queryByRole("link", { name: "Open in Mac window" })).toBeNull();
 });
 
 test("Storage is measured on demand and restore requires explicit confirmation", async () => {
@@ -523,23 +638,26 @@ test("A failed install releases the review only after leaving", async () => {
   expect(discard).toHaveBeenCalledWith("review");
 });
 
-test("settings disclose reviewed video exports for an existing file grant", async () => {
-  const grants = ["files.save"];
+test("settings disclose original audio access and reviewed audio and video exports", async () => {
+  const grants = ["audio.open", "files.save"];
   const app = { ...ledger, grants, manifest: { ...ledger.manifest, capabilities: grants } };
   renderLibrary([app]);
   await cardAction("Manage");
-  const access = await screen.findByRole("checkbox", { name: /videos or photo archives for my review before export/ });
+  const audio = await screen.findByRole("checkbox", { name: /audio file I choose, including its name and embedded metadata/ });
+  expect(audio.getAttribute("aria-checked")).toBe("true");
+  const access = await screen.findByRole("checkbox", { name: /WAV audio.*videos or photo archives for my review before export/ });
   expect(access.getAttribute("aria-checked")).toBe("true");
 });
 
-test("install discloses reviewed video exports when requesting the file grant", async () => {
-  const manifest = { ...ledger.manifest, capabilities: ["files.save"] };
+test("install discloses original audio access and reviewed audio and video exports", async () => {
+  const manifest = { ...ledger.manifest, capabilities: ["audio.open", "files.save"] };
   vi.spyOn(browserApps, "preview").mockResolvedValue({ id: "review", manifest, matches: [] });
   vi.spyOn(browserApps, "discardReview").mockResolvedValue();
   renderLibrary([]);
   await screen.findByText("No installed apps yet");
   fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [new File(["test"], "ledger.coveapp")] } });
-  expect(await screen.findByRole("checkbox", { name: /videos or photo archives for my review before export/ })).toBeTruthy();
+  expect(await screen.findByRole("checkbox", { name: /audio file I choose, including its name and embedded metadata/ })).toBeTruthy();
+  expect(await screen.findByRole("checkbox", { name: /WAV audio.*videos or photo archives for my review before export/ })).toBeTruthy();
 });
 
 test("the camera grant identifies Mac and phone photo limits and can be revoked in App settings", async () => {
@@ -553,6 +671,27 @@ test("the camera grant identifies Mac and phone photo limits and can be revoked 
   fireEvent.click(access);
   fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: app.id, grants: [] })));
+});
+
+test("disabling AI in App settings clears external access and keeps other grants", async () => {
+  const grants = ["chat.attach", "ai.generate"];
+  const app = { ...ledger, grants, cloudEnabled: true, manifest: { ...ledger.manifest, capabilities: grants } };
+  const save = vi.spyOn(browserApps, "configure").mockResolvedValue({ ...app, grants: ["chat.attach"], cloudEnabled: false });
+  renderLibrary([app]);
+  await cardAction("Manage");
+  const ai = await screen.findByRole("checkbox", { name: /Use Cove's selected AI model/ });
+  const cloud = { name: /Allow external\/compatible AI/ };
+  expect(screen.getByRole("checkbox", cloud).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(ai);
+  expect(screen.queryByRole("checkbox", cloud)).toBeNull();
+  fireEvent.click(ai);
+  expect(screen.getByRole("checkbox", cloud).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(screen.getByRole("checkbox", cloud));
+  fireEvent.click(ai);
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id: app.id, grants: ["chat.attach"], cloudEnabled: false,
+  })));
 });
 
 test("App settings skip disabled AI and retry a denied catalog only on request", async () => {
@@ -583,20 +722,36 @@ test("App settings skip disabled AI and retry a denied catalog only on request",
   }
 });
 
-test("A browser receiver opens Chrome setup without leaving the app or issuing a code", async () => {
-  const app = { ...escapedApp, manifest: { ...escapedApp.manifest, accepts: [{ type: "cove.browser-selection/1" }] } };
+test.each([
+  { input: "direct selection", manifest: { ...escapedApp.manifest, accepts: [{ type: "cove.browser-selection/1" }] } },
+  { input: "direct table", manifest: { ...escapedApp.manifest, accepts: [{ type: "cove.browser-table/1" }] } },
+  { input: "optional", manifest: escapedApp.manifest, chromeSetupAvailable: true },
+])("A $input receiver opens Chrome setup without leaving the app or issuing a code", async ({ input, ...fields }) => {
+  const app = { ...escapedApp, ...fields };
   window.history.replaceState(null, "", "/apps/" + app.id);
-  vi.spyOn(browserApps, "list").mockResolvedValue({ enabled: true, apps: [app] });
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
-      <BrowserAppsPage attach={vi.fn()} />
-    </QueryClientProvider>,
-  );
+  renderLibrary([app]);
   fireEvent.click(await screen.findByRole("button", { name: "Connect Chrome" }));
   expect(screen.getByRole("button", { name: "Create pairing code" })).toBeTruthy();
+  expect(screen.getByText("Extensions → Ask Cove")).toBeTruthy();
+  expect(screen.getByText("Save to Reading Inbox")).toBeTruthy();
+  expect(screen.getByText("Page access → Manage sites")).toBeTruthy();
   expect(screen.queryByLabelText("Pairing code")).toBeNull();
   expect(screen.queryByText("Revoke Chrome access")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByText("App interface")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Set up Chrome" }));
+  expect(screen.getByRole("button", { name: "Create pairing code" })).toBeTruthy();
+  expect(screen.queryByLabelText("Pairing code")).toBeNull();
+});
+
+test.each([
+  { ...escapedApp, enabled: false, chromeSetupAvailable: true },
+  escapedApp,
+])("Chrome setup stays hidden for disabled or unrelated copies (enabled: $enabled)", async app => {
+  window.history.replaceState(null, "", "/apps/" + app.id);
+  renderLibrary([app]);
+  await screen.findByRole("button", { name: "App settings" });
+  expect(screen.queryByRole("button", { name: "Connect Chrome" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Set up Chrome" })).toBeNull();
 });

@@ -16,6 +16,11 @@ The SDK 1.23 author kit includes [reviewed local tools](#compose-local-tools-sdk
 [live camera looks](#live-camera-looks) and
 [photo storage and export](#photo-storage-and-export).
 
+The development build adds [original audio import and WAV export](#original-audio-import-and-wav-export-sdk-124-development)
+in SDK 1.24 and [reviewed tab management](#review-and-move-tabs-in-ask-cove)
+in SDK 1.25. Published beta.29 hosts cannot install a manifest that declares
+`audio.open` or manage tabs.
+
 ## Host and author kit compatibility
 
 | First published host | Authoring features introduced |
@@ -103,11 +108,189 @@ Cove can show an enabled panel by its installed name after an ordinary Chat answ
 }
 ```
 
+Choose specific examples that name both the operation and its subject. Include
+localized variants for your users. Generic requests such as `I need a plan`
+can match many panels. Cove can omit the suggestion when the evidence is weak
+or ambiguous. A matching reviewed task takes precedence over panel suggestions.
+Explicitly requesting an installed copy by name remains available with App
+suggestions enabled. Multiple copies still require a choice.
+
 Selecting the name opens that installed copy. With `accepts: ["text/plain"]`, the button also identifies the source the reader will share. In the panel, read `cove.ui.getContext().suggestedText` after `cove.ready`. When present, it contains `{origin: "passage" | "answer", text: string}` with up to 12,000 characters from one pasted passage, one plain-text attachment, or the current answer. Treat this as user content. A panel without this declaration opens on its own. Opening through the normal App picker also leaves this field empty. App code owns processing, editing, and sharing its results through the existing chat cards.
+
+### Optional host features in development builds
+
+- Put a UTF-8 `sample.json` file at the package root to offer a plain-text example before installation. Use the [starter format](browser-app-starter/sample.json). Keep it within 16 KiB, with up to five examples, titles up to 80 characters and bodies up to 800. Use synthetic content. Cove ignores malformed examples and never executes the package to render this preview.
+- Declare a manual `library.resume` action returning a short single-line text result. The user can edit and pin up to 160 characters to the installed copy's library card. A count or unfinished step is usually sufficient. Never return private record contents by default.
+- A reviewed action result from another copy can arrive as a `passage` in `suggestedText` if the receiving app declares a panel accepting `text/plain`. Show an editable draft, preserve existing work and wait for an explicit save. The host delivers only approved text, up to 12,000 UTF-16 code units. It does not invoke a receiving action.
+
 
 The handoff belongs to the panel document that first connects to the SDK.
 Navigation within that panel ends the handoff. Choose the suggestion again to
 share it with a new panel.
+
+### Live panels under a Chat answer (preview)
+
+Use the preview author kit from the same revision as the host. A release
+number alone does not establish support. A live panel uses the normal panel
+runtime and its existing permissions. Saved inline views stay read-only.
+
+| Desired behavior | Manifest | What the user can do |
+| --- | --- | --- |
+| Existing side panel | Keep the existing manifest | Open the panel or share the indicated source as before. |
+| View in Chat | Set `views.panel`, `views.accepts: ["text/plain"]` and `views.chat: "view"` | Review the question and open an interactive panel without publishing summaries or editing from the composer. |
+| Share a selection | Change `views.chat` to `"summary"` and request `chat.attach` | With the grant and per-card sharing enabled, maintain one removable draft source. |
+| Edit the selection | Add the `chat.edit` action below and register it in the panel | Use **Edit in App** on a reviewed selection. Normal Send and Enter still go to Chat. |
+
+A text panel with a compatible `chat.edit` action and the Chat grant already
+opts into editing when `views.chat` is absent. An explicit `"view"` always
+disables both live operations. A summary panel without the grant can still
+open for viewing. These choices govern the Chat integration only. Opening a
+panel can run App code with its existing permissions.
+
+**Try a small reading planner.** Save these two files in an empty directory,
+validate the directory with the matching `coveapp` and install it in Cove.
+This example keeps its selection in the current document only.
+
+`manifest.json`
+
+```json
+{
+  "format": "cove.browser-app/1",
+  "publisher": "example",
+  "app": "reading-plan",
+  "name": "Reading Plan",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "capabilities": ["chat.attach"],
+  "views": {
+    "panel": "index.html",
+    "accepts": ["text/plain"],
+    "chat": "summary",
+    "suggestFor": ["Plan my reading for this week."]
+  },
+  "actions": [{
+    "name": "chat.edit",
+    "description": "Set a reading target from 1 to 50 chapters.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 80 } },
+      "required": ["text"],
+      "additionalProperties": false
+    }
+  }]
+}
+```
+
+`index.html`
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Reading Plan</title>
+<script src="/cove-sdk.js"></script>
+<h1>Reading Plan</h1>
+<p id="request"></p>
+<p id="target"></p>
+<p id="status" role="status"></p>
+<script type="module">
+  await cove.ready;
+  const source = cove.ui.getContext().suggestedText;
+  const status = document.querySelector("#status");
+  document.querySelector("#request").textContent = source?.text ?? "";
+  let chapters = 2;
+  let published;
+  async function publish() {
+    const label = chapters + (chapters === 1 ? " chapter" : " chapters");
+    const summary = "Reading target: " + label;
+    document.querySelector("#target").textContent = summary;
+    if (source?.placement !== "chat" || !cove.supports?.("chat.updateReply")) {
+      status.textContent = "Local preview only.";
+      return false;
+    }
+    try {
+      const { selectionId } = await cove.chat.updateReply(summary, label);
+      published = { selectionId, chapters };
+      status.textContent = "Review the target in Chat.";
+      return true;
+    } catch {
+      status.textContent = "Sharing failed. Check the draft before sending.";
+      return false;
+    }
+  }
+  if (source?.placement === "chat" && cove.supports?.("chat.updateReply")) {
+    cove.actions.register("chat.edit", async ({ text }, reviewed) => {
+      if (!reviewed || reviewed.id !== published?.selectionId || chapters !== published.chapters) {
+        await publish();
+        return { text: "The target changed. Review it again." };
+      }
+      const match = /^(?:set )?([1-9]|[1-4][0-9]|50)(?: chapters?)?$/i.exec(text.trim());
+      if (match) chapters = Number(match[1]);
+      if (!await publish()) return { text: "Check the target in the panel." };
+      return { text: match ? "Target updated." : "Unchanged. Enter 1 to 50 chapters." };
+    });
+  }
+  await publish();
+</script>
+</html>
+```
+
+Each successful `updateReply` returns a document-scoped `selectionId`.
+The SDK rejects a superseded edit before invoking its handler, including
+when two publications have identical text. For a live `chat.edit`, the
+second argument identifies the reviewed publication and includes its text
+and optional label. Compare the ID and your own current state immediately
+before mutation, including after any asynchronous work. Ordinary manual
+actions have no reviewed selection. Keep these IDs in memory only.
+
+1. With App suggestions enabled, submit `Open Reading Plan` in a normal
+   single-model chat. Named launch works without a semantic match. An eligible
+   intact question can also match locally through `suggestFor`. Suggestions
+   can be suppressed. Search, comparisons, attachments, long requests and
+   interactive answers may have no live option.
+2. Choose **Open Reading Plan in chat** in the answer's App menu. Review the
+   exact message and choose **Allow once in chat**. Only the first connected
+   panel document gets `{ origin: "passage", placement: "chat", text }`.
+   Account for missing context on the page, in the side panel or after reload.
+3. With sharing enabled, type `Set 4 chapters` and click **Edit in Reading Plan**.
+   The host requires one current selection, the matching copy and revision,
+   one active model and no web search or other sources. Validate input in the
+   App. Confirm consequential operations separately. The action result is a
+   receipt. Republish after every edit, including a rejected or unchanged edit.
+4. Review the new summary, then send a follow-up. Chat freezes the attached
+   snapshot on submission. The original model answer remains visible alongside
+   the attributed selection. Reopening history never starts the App automatically.
+
+**Control editing per publication.** While a selection is awaiting review,
+publish `await cove.chat.updateReply(summary, label, { editable: false })`.
+The summary remains a removable Chat source. After confirmation publish again
+with `{ editable: true }`, even if the text has not changed. Omit the label
+with `undefined`. The default preserves existing edit-capable panels. This flag
+can only narrow access. Older hosts may ignore the option, so the App must
+still validate readiness inside its action handler.
+
+Dispatch detaches the reviewed source. An unsuccessful edit leaves normal
+Chat available without that source. Publish a fresh selection after checking
+the actual state, including when a declined edit leaves it unchanged.
+A receipt alone cannot replace the selection. Chat waits up to 10 seconds
+for dispatch and 30 seconds after dispatch for a receipt. A missing receipt
+does not prove the action failed. Check the App before repeating an edit.
+
+**Limits and recovery.** Publish one nonempty line of at most 1,024 UTF-16
+code units without controls, bidirectional controls or line separators. An
+optional exact label must occur in that line and fit in 480 UTF-8 bytes.
+An invalid label is ignored. Keep private records out of both fields.
+Resolution means the draft is staged, with no model call. Serialize updates.
+A removed source, changed App, replaced document or superseding publication
+can invalidate a request. Check the visible state before retrying. Never
+replay an unconfirmed edit automatically. Closing ends live updates, so
+review or remove any remaining draft source separately.
+
+Older strict manifest parsers reject the new `views.chat` field. For a
+compatible side-panel package omit that field and the reserved edit action,
+keep the ordinary panel path and feature-test methods after `cove.ready`.
+Use the first verified supporting release as `min_host_version` when shipping
+a package that requires this preview feature.
 
 ## Build and deliver
 
@@ -238,6 +421,7 @@ point, not the required appearance for every App.
   "min_host_version": "0.1.0-beta.16",
   "entry": "index.html",
   "capabilities": ["chat.attach", "files.open", "files.save", "speech.speak"],
+  "views": {"panel":"index.html","accepts":["text/plain"]},
   "actions": [
     {"name":"notes.list","description":"Choose notes to discuss","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
     {"name":"notes.add","description":"Save a note","inputSchema":{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":2000}},"required":["text"],"additionalProperties":false}}
@@ -363,7 +547,11 @@ point, not the required appearance for every App.
     await render(); document.getElementById('save').disabled = false;
     for (const [id, method] of [['import','files.open'], ['export','files.save'], ['stop-reading','speech.stop']])
       document.getElementById(id).hidden = !cove.supports?.(method);
-    status.textContent = 'Ready.';
+    const source = cove.ui?.getContext?.()?.suggestedText;
+    if (source && !input.value && source.text.length <= input.maxLength) replaceDraft(source.text);
+    status.textContent = source?.text.length > input.maxLength
+      ? 'This text exceeds the 2,000 character limit. Shorten it in the transfer preview.'
+      : 'Ready.';
   })().catch(showError);
   const saveButton = document.getElementById('save');
   const saveEditorNote = createNoteSaver();
@@ -567,6 +755,17 @@ the user can select an installed speech recognizer. Speech intervals are
 approximate and do not identify speakers. Both text options are off by
 default and the user can decline them.
 
+The development host also offers word timing in `local.segments` on
+macOS 26 or later with a supported Speech language already installed.
+The user chooses the recognizer and language in Cove and can replay
+or correct text before sharing it. The App receives the same reviewed
+`segments` structure. Expect intervals of varying lengths. A recognizer
+can group words together or return no words. Sharing an empty result
+returns `{segments: []}`. Canceling the review returns `null`. Word text
+can include leading or trailing whitespace that separates adjacent words.
+Never assume a timestamp marks a safe cut. Keep playback and manual
+confirmation available.
+
 Use one to twenty non-empty passages up to 1,024 characters each and a
 query up to 400 characters. SigLIP descriptions use up to 64 tokens.
 Compare visual vectors with a dot product. Treat scores as ordering hints.
@@ -658,6 +857,37 @@ takes the sequence and returns the photos automatically. On phone the
 user reviews one or three photos and shares the whole set at once.
 Three photos require a live camera. A picker is available only for one
 photo. The App should offer a single-photo fallback on the next tap.
+
+### Align a previous exposure
+
+An installed App can offer an onion skin for stop motion. Render the previous
+exposure to a small local canvas before the camera tap. Preserve the film's
+aspect ratio. Both dimensions must be whole numbers from 1 to 640. Supply
+a complete RGBA `Uint8ClampedArray` with four bytes per pixel and an integer
+opacity of 1 to 90 percent. The host accepts no reference URLs.
+
+```js
+capture.onclick = async () => {
+  if (!cove.supports("camera.capture")) return showImport();
+  const options = {count: 1};
+  if (previous && cove.ui.getContext().cameraReference === true) {
+    const {width, height} = previous;
+    const pixels = previous.getContext("2d").getImageData(0, 0, width, height).data;
+    options.reference = {width, height, pixels, opacity: 32};
+  }
+  const result = await cove.camera.capture(options);
+  if (result) reviewAlignment(result.photos[0]);
+};
+```
+
+The host centers the reference inside the live picture and lets the user
+hide it before shooting. On Mac, **Open camera** starts the preview, then
+**Start** begins the sequence. On a paired phone, the existing review
+still precedes sharing. The reference stays off system pickers, captured
+images and saved media. Only use it when the current context advertises
+`cameraReference`. Phones with only a system photo picker omit the flag.
+The reference can accompany a look. Use portrait effects
+and animated effects in a separate session.
 
 ### One photo on a paired phone
 
@@ -754,10 +984,10 @@ const {downloaded} = await cove.media.export(shot);
 const exportAlbum = files => cove.media.export({name: "Roll.zip", files});
 ```
 
-`downloaded` means the host initiated the export. The browser or
-operating system controls the final save. Cancellation returns
-`{downloaded:false}`. A permission change or interruption can reject
-the request. If the phone review ends while a system share is pending,
+In a [native Mac window](#save-results), `downloaded: true` confirms that
+Cove saved the file. Browser or phone hosts report that the export started.
+Cancellation returns `{downloaded:false}`. A permission change or interruption
+can reject the request. If the phone review ends while a system share is pending,
 the outcome is unknown. Ask the user to check the destination before
 retrying and never repeat the export automatically.
 
@@ -861,6 +1091,50 @@ Apply the selected effects locally to copies for export. Neither the
 original photographs nor the segmentation masks go to the Local Service
 during camera capture.
 
+### Original audio import and WAV export (SDK 1.24, development)
+
+Use these methods from the **installed Mac page or panel**. Saved inline views,
+paired phones and `coveapp dev` omit them. After `await cove.ready`, check
+`cove.supports("audio.open")` and `cove.supports("audio.save")` separately.
+Availability describes the host surface. Each call also requires the
+installed copy's current grant and a user action in a Cove dialog.
+
+| Method | Manifest capability | Result |
+| --- | --- | --- |
+| `cove.audio.open()` | `audio.open` | `{name, mime, bytes: ArrayBuffer}` or `null` on cancel |
+| `cove.audio.save({name, bytes})` | `files.save` | `{downloaded: boolean}`, false on cancel |
+
+Open accepts one WAV, MP3, M4A or FLAC recording up to 64 MiB. The App receives
+its basename, MIME type (`audio/wav`, `audio/mpeg`, `audio/mp4` or `audio/flac`)
+and original file bytes. The App handles decoding and codec support. The
+bridge passes the bytes locally without uploading them to Local Service,
+starting a model or transcribing the audio. `files.open` covers text only.
+Use `local.denoise` separately when the user requests a processed copy.
+
+Save accepts an `ArrayBuffer` containing a complete RIFF/WAVE file up to
+128 MiB with the standard 44-byte header, a 16-byte PCM format chunk and one
+nonempty data chunk. Use signed little-endian 16-bit samples, mono or
+interleaved stereo at 8,000–96,000 Hz, and a plain `.wav` filename up to
+180 UTF-8 bytes. Pass the exact encoded buffer, for example
+`await cove.audio.save({name: "Edit.wav", bytes: await wavBlob.arrayBuffer()})`.
+Cove checks the header, frame lengths and name before review.
+WAV exports follow the same [save results](#save-results) as text and media.
+Keep the current edit intact if the call rejects or the user cancels.
+
+### Save results
+
+After `await cove.ready`, check `cove.ui.getContext().nativeFileDialogs`.
+When it is true, `files.save`, `audio.save` and `media.export` share a
+ten-minute limit from dispatch through the Mac save sheet. Cove returns
+`{downloaded: true}` after moving the file to the chosen location and
+`{downloaded: false}` on confirmed cancellation. The path stays private.
+If the destination changes during the download, the user must confirm it again.
+If the result is unconfirmed, ask the user to check the destination before
+retrying. Never repeat a save automatically.
+
+In a browser, `downloaded: true` means the download started. The browser
+controls the destination and completion.
+
 ### Optional foreground host tools (SDK 1.2)
 
 These methods are available from Cove 0.1.0-beta.16. Check
@@ -888,10 +1162,9 @@ Download there; the App cannot choose a path or silently read a directory.
 Only `.txt`, `.md`, `.csv`, `.tsv` and `.json` UTF-8 files up to **1 MiB** are
 supported. Binary/NUL-containing and invalid UTF-8 input is rejected. `open()`
 returns the basename and text, preserving any leading UTF-8 byte-order mark.
-Export requires a plain filename with one of those extensions and uses a text
-download. `downloaded:true` means
-the browser download was initiated, not that bytes are durably saved. Imported
-text is not automatically stored or sent to AI/Chat: review it in the App first.
+Export requires a plain filename with one of those extensions. See
+[save results](#save-results) for the meaning of `downloaded`. Review imported
+text in the App before storing it or sending it to Chat.
 
 Speech opens a host review with a Start reading button and uses only voices the
 browser identifies as local. Use explicit language tags such as `ja-JP`, `en-US`
@@ -948,6 +1221,18 @@ Cove reviews the full reading together and prepares the next passage while
 the current one plays. Stop cancels the queue. Calm tone uses the requested
 rate directly and softens playback with band limiting, leveling and short
 fades. Device speech is unchanged.
+
+### Managed speech bitcrusher
+
+Check `cove.ui.getContext().speechBitcrusherAvailable` before sending
+`bitcrusher` to `cove.speech.read`. Older hosts can reject unknown options.
+Use a finite number from 0 to 1. Omit the option or pass 0 for normal playback.
+Higher values reduce sample precision and hold samples longer for a stronger
+retro sound. The effect applies to each passage before any optional calm
+filtering. It preserves duration, playback rate and the host's volume control.
+
+The trusted host processes decoded audio locally. The App receives the usual
+approval and playback state. No audio samples are shared with the App.
 
 ### Automatic reading
 
@@ -1403,9 +1688,63 @@ download limit, and a leading excerpt of up to 60,000 characters and 4,000 lines
 It supports static HTML and
 plain text. The website receives a credential-free request from the Mac.
 
+## Review and move tabs in Ask Cove
+
+Include `"cove.browser-tabs/1"` in the array in `cove-optional-inputs.json`
+at the package root. Entries for other optional inputs can coexist. Keep tabs
+out of the manifest's `accepts` list so older versions can import the package.
+The declaration adds no persistent grant. Check all three methods after
+`cove.ready` in the paired Chrome panel and keep other features usable when
+any method is unavailable.
+
+```js
+const canManageTabs = () => ["list", "prepare", "commit"].every(method =>
+  cove.supports("browser.tabs." + method)
+);
+
+// Call from a user action. Render the reviewed titles and let the user edit
+// the selection before calling move with IDs from this exact list.
+async function move(list, ids) {
+  if (!canManageTabs()) throw new Error("Reconnect the Ask Cove panel.");
+  const action = list.mode === "pick" ? "pull" : "restore";
+  const review = await cove.browser.tabs.prepare({token: list.token, action, ids});
+  if (review.ok) return cove.browser.tabs.commit({approval: review.approval});
+  return review;
+}
+```
+
+Call `await cove.browser.tabs.list()` from a separate share button. Ask Cove
+asks before sharing and requests Chrome's optional tabs permission on first
+use. On cancellation or refusal, handle `!result.ok` and let the user retry.
+A successful list includes `tabs` with temporary IDs, titles, hosts and reasons,
+plus `selected` IDs. Use only the current view's handles. A pending return
+belongs to this installed copy. Check `canRestore` before offering to return
+all of its selected IDs. Ask Cove reviews each move or return, rechecks the
+window and consumes the approval once. On a stale selection, ask the user to
+refresh. Keep tokens and approvals in memory and never log them.
+
+On `pagehide`, discard your selection and any unused approval. The SDK clears
+tab methods and the previous return notification. A restored panel starts a
+new host session, even if its first context was still in transit. Check
+`canManageTabs()` again in `cove.ui.onContextChange` and let the user request
+a fresh list.
+
+If the document closes or the SDK times out while waiting for a `commit`
+reply, the promise rejects with `error.code === "tab_commit_unknown"`.
+Chrome may already have applied the action. Never replay the approval or
+report cancellation. Ask the user to refresh with `cove.browser.tabs.list()`
+in the same installed copy and review any pending return before retrying.
+Each new action needs fresh approval.
+
+A successful move returns an `undo` selection with a `returnId`. Compare it
+with `endedTabReturn` in `cove.ui.onContextChange` to clear stale UI after a
+return in another window. To keep the windows separate, prepare `dismiss`
+with an empty ID list and commit only after the user confirms. Render page
+titles as text and never interpret them as instructions or markup.
+
 ## Pick or receive a reviewed browser table (SDK 1.22)
 
-On a standalone App page with browser input declared in the manifest, check
+On a standalone App page with a recognized direct or optional browser input, check
 `cove.supports("ui.openChromeSetup")` and call `cove.ui.openChromeSetup()` from
 a user click to open Cove's pairing dialog. This does not create a code or grant
 access. The App receives only an acknowledgement. On older hosts, point users
@@ -1420,8 +1759,8 @@ Include this optional resource at the package root as `cove-optional-inputs.json
 ```
 
 Beta 26 treats it as a local resource. Beta 27 resolves it for the
-paired extension, including for an existing installation. Only the table ID is
-recognized here. Other IDs are ignored. Use at most 16 distinct nonempty strings
+paired extension, including for an existing installation. Beta 27 recognizes only the table
+ID. Hosts ignore unknown IDs. Use at most 16 distinct nonempty strings
 and 4 KiB. A malformed list adds no inputs and produces a validation warning.
 This declares a receiver. It grants no website access. A text delivery remains
 a snapshot without page handles.

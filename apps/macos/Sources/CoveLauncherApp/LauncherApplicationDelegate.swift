@@ -25,6 +25,14 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
             openDesktopFile(url)
             return
         }
+        if let link = ExtensionHandoffLink(url) {
+            guard urls.count == 1 else { return }
+            openedDesktopContent = true
+            if launcher?.openExtensionHandoff(link) != true {
+                miniAppNotice("Cove could not open this link. Once Cove is ready, try again from Ask Cove in Chrome.")
+            }
+            return
+        }
         guard let link = MiniAppLink(url) else { return }
         if case let .window(id, view) = link {
             openedDesktopContent = true
@@ -76,10 +84,12 @@ final class LauncherApplicationDelegate: NSObject, NSApplicationDelegate {
         let opensWindow = isDefaultLaunch && launchReason != keyAELaunchedAsServiceItem && !openedDesktopContent
         let login = launchReason == keyAELaunchedAsLogInItem
         let opensApps = ProcessInfo.processInfo.environment["COVE_START_IN_APPS"] == "1" && opensWindow && !login
-        launcher?.startAtLaunch(isLoginItem: login, opensChat: opensWindow && !opensApps)
-        if opensApps, case .ready = launcher?.state {
-            launcher?.openChatOrRecover(destination: .apps)
-            if showPairing { phonePanel?.show() }
+        Task { @MainActor in
+            await launcher?.startBundledAtLaunch(opensChat: opensWindow && !login && !opensApps)
+            if opensApps, case .ready = launcher?.state {
+                launcher?.openChatOrRecover(destination: .apps)
+                if showPairing { phonePanel?.show() }
+            }
         }
     }
 

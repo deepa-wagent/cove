@@ -8,6 +8,7 @@ import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { richCandidate } from "@/lib/chat/rich-candidate";
 import { isLetterRequest, nextDraft } from "./reply-suggestions";
 import { splitReasoning } from "@/lib/chat/reasoning";
+import { savedSelections } from "./CurrentReply";
 import { HistoryArticle } from "./HistoryArticle";
 import { ArenaContext } from "../studio/ArenaState";
 import { ContinueCard } from "../studio/ContinueCard";
@@ -20,7 +21,7 @@ import { useContext, useMemo, useRef, useState, useEffect, type ReactNode } from
 import { SpeechDock } from "./LocalSpeech";
 import { ReplyLight } from "../studio/ReplyLight";
 import { Steering } from "../studio/Steering";
-import { useStudio } from "../studio/StudioContext";
+import { useActiveChat, useStudio } from "../studio/StudioContext";
 import { EditPromptDialog } from "./EditPromptDialog";
 import {
   ChatExperienceContext,
@@ -42,8 +43,8 @@ import { messagesStyles } from "@/styles/messages";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
-import { ChatSetup, type ChatSetupActions } from "./ChatSetup";
-import { ConversationWelcome, SuggestedPrompts } from "@/components/chat/ConversationWelcome";
+import type { ChatSetupActions } from "./ChatSetup";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { generationFailureMessage } from "@/components/chat/generation-status";
 import { SelectedTextToApp } from "./SelectedTextToApp";
 import { MessageMeta } from "@/components/chat/MessageMeta";
@@ -87,6 +88,12 @@ function StreamPosition({ stream, onFrame }: {
   }, [frame]);
   return null;
 }
+
+// A plain history should not download onboarding, illustrated starter
+// cards, or the sample chat.
+const ChatSetup = lazyPanel("chat setup", async () => (await import("./ChatSetup")).ChatSetup);
+const ConversationWelcome = lazyPanel("welcome", async () => (await import("./ConversationWelcome")).ConversationWelcome);
+const SuggestedPrompts = lazyPanel("starter prompts", async () => (await import("./ConversationWelcome")).SuggestedPrompts);
 
 export function ConversationPanel({
   history,
@@ -199,6 +206,8 @@ export function ConversationPanel({
   const draftPresence = useDraftPresence(draft);
   const { visualReplies, followUpSuggestions } = useChatAppearance();
   const comparisonTabs = useComparisonTabs(view?.id, navigation);
+  const workspace = useActiveChat();
+  const [changingRecipients, setChangingRecipients] = useState(false);
   const {
     allGenerationBatches, turns, turnByKey, messagesByID, batchesByID, detachedFailures,
     setShowAllFor, longHistory, windowed, lastBatch, lastAnswer, prompt, appSuggestion, userPrompts,
@@ -207,6 +216,7 @@ export function ConversationPanel({
   } = useConversationPresentation({
     view, generationBatches, generationBatch, history, quickPanel, isSending, navigationBusy,
   });
+  const selections = useMemo(() => savedSelections(allGenerationBatches, turnByKey), [allGenerationBatches, turnByKey]);
   const verify = useCommittedEvent((id:string,kind:"model"|"gateway")=>onVerifyAgain?.(id,kind));
   const continueCard = useCommittedEvent((...args:Parameters<CardContinue>)=>interactive?.onContinue(...args));
   const destination = activeModelSet.map(t=>`${profiles.find(p=>p.id===t.providerId)?.name??t.providerId} / ${t.modelId}`).join(", ");
@@ -576,6 +586,10 @@ export function ConversationPanel({
       generation.verification?.status !== "pending" &&
       !generation.configuration_snapshot.mini_app && !batch.web_search &&
       !batch.attachments?.some((source) => source.app_context);
+    const question = batch?.submitted_prompt;
+    const savedSelection = message.role === "assistant" && batch ? selections.get(batch.id) : undefined;
+    const liveSelection = attachmentDraft?.attachments.find(item =>
+      item.snapshot && !item.error && item.selection?.messageId === message.id)?.selection;
     const canSuggest = canEnhance && followUpSuggestions &&
       showComposer && message.id === lastAnswer?.id && batch?.id === lastBatch?.id &&
       !batch?.context_skipped && !isSending && !generationActive && !liveTurn &&
@@ -595,6 +609,16 @@ export function ConversationPanel({
         singleModel={activeModelSet.length===1} destination={destination}
         onContinue={cardGenerationId && !view.archived && lastBatch?.selected_answer?.generation_id===cardGenerationId && interactive?.onContinue ? continueCard : undefined}
         appSource={appSourceByBatch.get(message.generation_batch_id ?? batch?.id ?? "")}
+        savedSelection={savedSelection}
+        liveSelection={liveSelection}
+        localOnly={retryLocalOnly}
+        stageReply={message.id === lastAnswer?.id && activeModelSet.length === 1
+          ? attachmentDraft?.stageReply : undefined}
+        sharePrompt={canEnhance && !savedSelection && showComposer && question && message.id === lastAnswer?.id &&
+          batch?.id === lastBatch?.id && !batch?.attachments?.length && !batch?.context_skipped &&
+          !view.archived && !view.debate_id && !isSending && !navigationBusy && !contextChangePending &&
+          question === userPrompts.get(batch?.user_message_id ?? "") && !question.includes("cove://open/")
+            ? question : undefined}
         editable={!!onEditPrompt && !!userBatch && isTerminalBatch(userBatch)}
         hasDraft={!!userBatch && (draftPresence === "text" || !!attachmentDraft?.attachments.length)}
         setEditError={setEditError} setEditing={setEditing} />
@@ -674,7 +698,8 @@ export function ConversationPanel({
                 />
               )}
             {longHistory && (
-              <HistoryModeButton windowed={windowed} pending={history?.pending}
+              <HistoryModeButton key={view.id} windowed={windowed} pending={history?.pending}
+                transcriptId={(view.history_total ?? turns.length) >= 5000 ? view.id : undefined}
                 toggle={() => {
                   if (!windowed) historyRef.current?.beforeCompact();
                   if (history) history.toggle();
@@ -875,6 +900,19 @@ export function ConversationPanel({
                 tabs={comparisonTabs}
                 contentRef={contentRef}
                 focusMode={focusMode}
+                recipients={activeModelSet}
+                changeRecipients={workspace && mainComposer && showComposer && connectionReady
+                  ? async targets => {
+                      setChangingRecipients(true);
+                      try {
+                        return await workspace.handleApplyModelSet(targets);
+                      } finally {
+                        setChangingRecipients(false);
+                      }
+                    }
+                  : undefined}
+                changingRecipients={changingRecipients}
+                localOnly={retryLocalOnly}
                 copy={copy}
                 busy={isSending || navigationBusy || generationActive}
                 onSkip={onSkipContext}
@@ -907,7 +945,8 @@ export function ConversationPanel({
                 onCancel={onCancel}
                 isSending={isSending}
                 navigationBusy={navigationBusy}
-                catalogLoading={providerStatus !== "ready"}
+                catalogLoading={providerStatus !== "ready" || changingRecipients}
+                changingRecipients={changingRecipients}
                 onChooseModel={activeModelSet.length > 1 && onCompare ? onCompare : onChooseModel}
                 privateMode={privateMode}
                 composerRef={composerRef}
@@ -918,6 +957,8 @@ export function ConversationPanel({
               <div className={welcomeStyles.suggestionSlot}>
                 {showStarters && (
                   <SuggestedPrompts
+                    key={view.id}
+                    onLocalText={workspace && attachmentDraft ? onDraftChange : undefined}
                     copy={copy}
                     visualDSL={interactive?.enabled && !webSearch?.enabled}
                     onCompare={onCompare}

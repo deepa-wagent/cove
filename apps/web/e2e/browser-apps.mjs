@@ -1,3 +1,4 @@
+import { runLivePanel } from "./live-chat-panel.mjs";
 import previews from "./fixtures/record-previews.json" with { type: "json" };
 import { chooseFrontOption } from "./controls.mjs";
 import {
@@ -33,7 +34,7 @@ export async function runBrowserAppsAcceptance({
       name: "Browser Notes",
       version,
       entry: "index.html",
-      capabilities: ["chat.attach", "files.open", "files.save", "speech.speak"],
+      capabilities: ["chat.attach", "files.open", "audio.open", "files.save", "speech.speak"],
       assistant: {
         guide: "agent.md",
         contextAction: "notes.list",
@@ -86,7 +87,7 @@ export async function runBrowserAppsAcceptance({
       preview: preview.id,
       target,
       name: "Browser Notes",
-      grants: ["chat.attach", "files.open", "files.save", "speech.speak"],
+      grants: ["chat.attach", "files.open", "audio.open", "files.save", "speech.speak"],
     });
   }
   async function app(
@@ -147,7 +148,7 @@ export async function runBrowserAppsAcceptance({
     );
   const first = await install("1.0.0");
   await loadPage("Page.navigate", { url: origin + "/apps" });
-  const librarySearch = 'input[type="search"][aria-label="Find an installed app"]';
+  const librarySearch = 'input[role="searchbox"][aria-label="Find an installed app"]';
   await until(`!!document.querySelector(${JSON.stringify(librarySearch)})`);
   const tabKey = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
   for (let step = 0; step < 20; step++) {
@@ -172,15 +173,15 @@ export async function runBrowserAppsAcceptance({
   );
   await click(".browser-app-card .browser-app-open");
   await waitApp("document.getElementById('state').textContent==='Ready'");
-  for (const [width, height] of [[390, 844], [1440, 900]]) {
+  for (const [width, height] of [[390, 844], [1767, 953], [1440, 900]]) {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     const geometry = await callBrowserFunction(cdp, () => {
       const page = document.querySelector(".browser-apps-detail");
       const frame = page.querySelector("iframe").getBoundingClientRect();
       const bounds = page.getBoundingClientRect();
-      return { top: frame.top - bounds.top, bottom: bounds.bottom - frame.bottom, overflow: page.scrollWidth - page.clientWidth };
+      return { width: frame.width, top: frame.top - bounds.top, bottom: bounds.bottom - frame.bottom, overflow: page.scrollWidth - page.clientWidth };
     });
-    assert(geometry.top <= 52 && geometry.bottom >= 0 && geometry.bottom <= 16 && geometry.overflow <= 1,
+    assert(geometry.width >= width - 40 && geometry.top <= 52 && geometry.bottom >= 0 && geometry.bottom <= 16 && geometry.overflow <= 1,
       "App content should fit below a single toolbar at " + width + "px: " + JSON.stringify(geometry));
     console.log("App toolbar at " + width + "px: " + geometry.top + "px before the frame.");
     await snapshot("browser-app-toolbar-" + width);
@@ -233,6 +234,29 @@ export async function runBrowserAppsAcceptance({
     await waitForBrowserState(
       () => readFile(join(fileDirectory, "exported.csv")).then(bytes => bytes.equals(fileBytes)).catch(() => false),
       "App download did not match the imported CSV bytes",
+    );
+
+    // One stereo frame at 8 kHz. Exercise the actual sandbox bridge in both directions.
+    const wav = Buffer.from("524946462800000057415645666d74201000000001000200401f0000007d0000040010006461746104000000ff7f0080", "hex");
+    const recording = join(fileDirectory, "original.wav");
+    await writeFile(recording, wav);
+    assert.equal(await app("cove.supports('audio.open') && cove.supports('audio.save')"), true);
+    await app("window.recording=undefined; cove.audio.open().then(value=>window.recording=value); true");
+    const picker = 'input[aria-label="Audio file for App"]';
+    await until("!!document.querySelector('" + picker + "')");
+    await snapshot("browser-app-audio-import");
+    const page = await cdp("DOM.getDocument", {});
+    const input = await cdp("DOM.querySelector", {nodeId:page.root.nodeId, selector:picker});
+    await cdp("DOM.setFileInputFiles", {nodeId:input.nodeId, files:[recording]});
+    await waitApp("window.recording?.name==='original.wav' && window.recording?.mime==='audio/wav'");
+    await app("window.hostReply=undefined; cove.audio.save({name:'copy.wav',bytes:window.recording.bytes}).then(value=>window.hostReply=value); true");
+    await until("document.querySelector('[role=dialog]')?.textContent.includes('Save a WAV file?')");
+    await snapshot("browser-app-audio-export");
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent==='Download file').click()");
+    await waitApp("window.hostReply?.downloaded===true");
+    await waitForBrowserState(
+      () => readFile(join(fileDirectory, "copy.wav")).then(bytes => bytes.equals(wav)).catch(() => false),
+      "Reviewed audio import and export changed the WAV bytes",
     );
 
     // Hold a real file read across a settings revision; the next dialog must
@@ -833,7 +857,7 @@ export async function runBrowserAppsAcceptance({
       await click('[aria-label="Close app panel"]');
     }
     await evaluate(
-      "[...document.querySelectorAll('.answer-tools-main button')].find(button=>button.textContent==='Use for next turn')?.click()",
+      "[...document.querySelectorAll('.answer-tools-main button')].find(button=>button.textContent==='Use as context')?.click()",
     );
     await fillInput(
       "#generation-input",
@@ -918,6 +942,8 @@ export async function runBrowserAppsAcceptance({
   await waitApp("!window.beforeSuggestionReload && window.cove?.ready.then(() => true)");
   assert.equal(await app("cove.ui.getContext().suggestedText"), undefined);
   await click('[aria-label="Close app panel"]');
+
+  await runLivePanel({ api, cdp, origin, headers, click, evaluate, until, fillInput, loadPage, requests });
 
   const broken = await install("1.0.0", "", true);
   await loadPage("Page.navigate", { url: origin + "/apps/" + broken.id });

@@ -97,6 +97,15 @@ manual model, then the automatic language preferences. Requests without a langua
 their existing selection rules. Calm tone applies the requested absolute
 rate, gentle filtering, leveling and short gain fades.
 
+## Optional bitcrusher for managed playback
+
+Hosts advertising `speechBitcrusherAvailable` accept a per-reading
+`bitcrusher` strength between 0 and 1. A missing or zero strength leaves
+playback unchanged. The trusted web host processes each decoded passage
+before the existing playback graph, including optional calm filtering and
+output metering. Samples stay in the trusted host. This adds no stored
+preference, permission, synthesis parameter or change to device voices.
+
 ## Foreground automatic reading, 2026-12-06
 
 An installed App can request one host approval for automatic reading. Cove
@@ -144,3 +153,19 @@ Chat reuses the bounded public reader from [ADR 0042](0042-add-public-webpage-so
 The service rechecks the installed copy's grant and revision before returning the
 title, final URL and readable text. This path creates no Chat source token or
 conversation record. Cancellation and frame disposal abort pending retrieval.
+
+## Original recording import and WAV export
+
+SDK 1.24 extends foreground file review to original audio on installed Mac
+pages and panels. A separate `audio.open` capability keeps existing text-only
+grants scoped to text. The host selects one file, checks its size and container
+and shares the original bytes only with the requesting App document.
+`audio.save` reuses the reviewed `files.save` grant for PCM WAV downloads.
+The host validates the requested name, header and complete frames before
+offering the download. [Authoring limits](../browser-app-authoring.md#original-audio-import-and-wav-export-sdk-124-development)
+bound the two operations separately to allow compressed input to expand.
+
+The browser bridge uses structured-cloned ArrayBuffers. Go checks only
+authorization, including the copy revision. The host rechecks after reading
+a selection and before starting a download. Neither operation starts local
+inference or changes the microphone, managed speech or denoising contracts.

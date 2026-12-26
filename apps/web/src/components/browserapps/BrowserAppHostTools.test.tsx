@@ -52,6 +52,9 @@ test("media export keeps file contents in the workspace until reviewed", async (
       data:{namespace:"cove-spike",documentId:"current",...event}}));
   });
   emit({type:"sdk-ready"});
+  expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+    type:"host-context", value:expect.not.objectContaining({nativeFileDialogs:true}),
+  }), location.origin);
   const req = {type:"request",id:"media.export",method:"media.export",params:{name:"proof.pdf",dataUrl}};
   emit({...req, documentId:"stale"});
   expect(authorize).not.toHaveBeenCalled();
@@ -64,6 +67,216 @@ test("media export keeps file contents in the workspace until reviewed", async (
   expect(download).toHaveBeenCalledOnce();
   expect(authorize).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(authorize.mock.calls)).not.toContain(dataUrl);
+});
+test.each([
+  {method:"files.save", params:{name:"notes.txt", text:"notes"}, saved:true},
+  {method:"media.export", params:{name:"proof.pdf", dataUrl:"data:application/pdf;base64," + btoa("%PDF-1.7\n")}, saved:false},
+])("Mac $method waits for the save panel before reporting a download", async ({method, params, saved}) => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:reviewed"; static revokeObjectURL = revoke; });
+    const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    let finish!: (saved: boolean) => void;
+    const postMessage = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+    const frame = view.container.querySelector("iframe")!.contentWindow!;
+    const reply = vi.spyOn(frame, "postMessage");
+    const emit = (event: object) => act(() => {
+      window.dispatchEvent(new MessageEvent("message", {source:frame, origin:location.origin,
+        data:{namespace:"cove-spike", documentId:"current", ...event}}));
+    });
+    emit({type:"sdk-ready"});
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+      type:"host-context", value:expect.objectContaining({nativeFileDialogs:true}),
+    }), location.origin);
+    emit({type:"request", id:method, method, params});
+    const button = await view.findByRole("button", {name:"Download file"});
+    expect(postMessage).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(postMessage).toHaveBeenCalledWith({
+      action:"save-download", url:"blob:reviewed", name:params.name, expiresAt:expect.any(Number),
+    }));
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(view.getByRole("button", {name:"Cancel"}).hasAttribute("disabled")).toBe(true);
+    expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}), expect.anything());
+    expect(revoke).not.toHaveBeenCalled();
+    await act(async () => finish(saved));
+    await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:method, value:{downloaded:saved}}), location.origin));
+    expect(revoke).toHaveBeenCalledWith("blob:reviewed");
+    expect(postMessage).toHaveBeenCalledOnce();
+    expect(anchor).not.toHaveBeenCalled();
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+test.each(["delayed", "expired", "legacy", "oversized", "clock rollback"])("Mac save includes transport and authorization time: %s", async scenario => {
+  vi.useFakeTimers();
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    const admitted = deferred<{ok:boolean}>();
+    vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true}).mockReturnValueOnce(admitted.promise);
+    const postMessage = vi.fn().mockResolvedValue(true);
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:save"; static revokeObjectURL = vi.fn(); });
+    const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+    const frame = view.container.querySelector("iframe")!.contentWindow!;
+    const reply = vi.spyOn(frame, "postMessage");
+    const emit = (data: object) => act(() => {
+      window.dispatchEvent(new MessageEvent("message", {source:frame, origin:location.origin,
+        data:{namespace:"cove-spike", documentId:"current", ...data}}));
+    });
+    emit({type:"sdk-ready"});
+    const start = Date.now();
+    const saveExpiresAt = scenario === "legacy" ? undefined : start +
+      (scenario === "oversized" ? 900_000 : scenario === "expired" ? 30_000 : 596_000);
+    emit({type:"request", id:"save", method:"files.save", params:{name:"notes.txt", text:"notes"}, saveExpiresAt});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(35_000);
+      if (scenario === "clock rollback") vi.setSystemTime(start - 60_000);
+      admitted.resolve({ok:true});
+    });
+    if (scenario === "expired") {
+      expect(view.queryByRole("dialog")).toBeNull();
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:"save", error:expect.stringContaining("save request expired")}), location.origin);
+      return;
+    }
+    await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action:"save-download", expiresAt:scenario === "clock rollback"
+        ? Date.now() + 561_000 : start + (scenario === "delayed" ? 596_000 : 600_000),
+    }));
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+test("a Mac review cannot silently fall back to unconfirmed browser download success", async () => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+    const create = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = vi.fn(); });
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage:vi.fn()}}});
+    const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+    const reply = request(view, "files.save", {name:"notes.txt", text:"notes"});
+    const button = await view.findByRole("button", {name:"Download file"});
+    vi.stubGlobal("webkit", undefined);
+    fireEvent.click(button);
+    await view.findByText("The Mac save dialog is unavailable. Try again.");
+    expect(create).not.toHaveBeenCalled();
+    expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}), expect.anything());
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+test("a failed Mac save releases its blob and can be retried in the same review", async () => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    const authorize = vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+    const create = vi.fn().mockReturnValueOnce("blob:first").mockReturnValueOnce("blob:retry");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = revoke; });
+    const postMessage = vi.fn().mockRejectedValueOnce(new Error("Write failed")).mockResolvedValueOnce(true);
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
+    const reply = request(view, "files.save", {name:"notes.txt", text:"notes"});
+    const button = await view.findByRole("button", {name:"Download file"});
+    fireEvent.click(button);
+    await view.findByText("Could not save this file on your Mac. Try again.");
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:first");
+    expect(reply).not.toHaveBeenCalledWith(expect.objectContaining({type:"response"}), expect.anything());
+    fireEvent.click(button);
+    await waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+      id:"files.save", value:{downloaded:true},
+    }), location.origin));
+    expect(postMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({action:"save-download", url:"blob:retry"}));
+    expect(revoke).toHaveBeenNthCalledWith(2, "blob:retry");
+    expect(authorize).toHaveBeenCalledTimes(3);
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+test.each(["unapproved", "late approval", "late success", "late cancellation", "late failure", "missing reply", "pagehide"])("Mac export deadline and cleanup on %s", async reason => {
+  vi.useFakeTimers();
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
+    const revoke = vi.fn();
+    const url = "blob:long-save";
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => url; static revokeObjectURL = revoke; });
+    const sheet = deferred<boolean>();
+    const postMessage = vi.fn().mockResolvedValue(true).mockReturnValueOnce(sheet.promise);
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    const view = render(<HostTools app={app} />);
+    const done = vi.fn();
+    const expiresAt = Date.now() + 600_000;
+    await act(async () => {
+      void handle("media.export", {name:"proof.pdf", dataUrl:"data:application/pdf;base64," + btoa("%PDF-1.7\n")})
+        .then(done, error => done(error.message));
+    });
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    if (reason === "unapproved" || reason === "late approval") {
+      if (reason === "late approval") {
+        // A suspended page may process the click before its overdue timer.
+        vi.setSystemTime(expiresAt);
+        await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+      } else await advance(600_000);
+      expect(done).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("save request expired"));
+      expect(view.queryByRole("dialog")).toBeNull();
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(revoke).not.toHaveBeenCalled();
+      return;
+    }
+    await advance(3_000);
+    await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({action:"save-download", url, name:"proof.pdf", expiresAt});
+    await advance(95_000);
+    expect(done).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+    expect(view.getByRole("dialog")).toBeTruthy();
+    if (reason === "pagehide") {
+      await act(async () => { window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted:true})); });
+    } else {
+      await advance(expiresAt - Date.now() + 500);
+      expect(done).not.toHaveBeenCalled();
+      expect(revoke).not.toHaveBeenCalled();
+      if (reason.startsWith("late ")) {
+        await act(async () => {
+          if (reason === "late failure") sheet.reject(new Error("Write failed"));
+          else sheet.resolve(reason === "late success");
+        });
+        await advance(600_000);
+        expect(done).toHaveBeenCalledExactlyOnceWith(reason === "late failure"
+          ? expect.stringContaining("save request expired") : {downloaded:reason === "late success"});
+        expect(postMessage).toHaveBeenCalledOnce();
+        expect(revoke).toHaveBeenCalledExactlyOnceWith(url);
+        expect(view.queryByRole("dialog")).toBeNull();
+        return;
+      }
+      await advance(9_499);
+      expect(done).not.toHaveBeenCalled();
+      await advance(1);
+    }
+    expect(done).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason === "pagehide" ? "cancelled" : "Check the destination"));
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(postMessage).toHaveBeenNthCalledWith(2, {action:"cancel-download", url});
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(url);
+    await act(async () => sheet.resolve(true));
+    await advance(600_000);
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(done).toHaveBeenCalledOnce();
+  } finally {
+    history.replaceState(null, "", original);
+  }
 });
 test("closed frames cancel dialogs and inline snapshots cannot invoke host tools", async () => {
   const authorize=vi.spyOn(browserApps,"rpc").mockResolvedValue({ok:true});
@@ -102,6 +315,21 @@ function mockDeviceSpeech() {
   return synth;
 }
 
+test.each([
+  ["page", true], ["panel", true], ["inline", true], ["page", false],
+] as const)("the %s surface advertises the bitcrusher only with managed speech (AudioContext %s)", (surface, audio) => {
+  vi.stubGlobal("AudioContext", audio ? class {} : undefined);
+  const view = render(<BrowserAppFrame app={app} surface={surface} attach={vi.fn()} />);
+  const source = view.container.querySelector("iframe")!.contentWindow!;
+  const send = vi.spyOn(source, "postMessage");
+  act(() => window.dispatchEvent(new MessageEvent("message", {
+    source, origin: window.location.origin, data: {namespace: "cove-spike", type: "sdk-ready"},
+  })));
+  const context = send.mock.calls.find(([event]) => event.type === "host-context")![0].value;
+  expect(context.methods.includes("speech.read")).toBe(audio && surface !== "inline");
+  expect(context.speechBitcrusherAvailable).toBe(context.methods.includes("speech.read") ? true : undefined);
+});
+
 test("managed reading requires approval and stops pending synthesis from the App button", async () => {
   vi.spyOn(browserApps, "rpc").mockResolvedValue({ok:true});
   const resume = vi.fn().mockResolvedValue(undefined);
@@ -113,7 +341,7 @@ test("managed reading requires approval and stops pending synthesis from the App
     return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   });
   const view = render(<BrowserAppFrame app={app} attach={vi.fn()} />);
-  const response = request(view, "speech.read", {text:"\u6771\u4eac", rate:0.8, controls:"app"});
+  const response = request(view, "speech.read", {text:"\u6771\u4eac", rate:0.8, controls:"app", bitcrusher: .6});
   const start = await view.findByRole("button", {name:"Start reading"});
   expect(load).not.toHaveBeenCalled();
   fireEvent.click(start);
@@ -200,8 +428,9 @@ function HostTools({app: current, onPlayback}: {
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return {promise, resolve};
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return {promise, resolve, reject};
 }
 
 function stubRecordingActivation(isActive = true) {
@@ -278,6 +507,47 @@ test("revoking during an in-flight approval leaves automatic reading disabled", 
   await act(async () => { approval.resolve({enabled: true}); });
   await expect(disabled).resolves.toEqual({enabled: false});
   expect(save.mock.calls.map(([, enable]) => enable)).toEqual([true, false]);
+});
+
+test.each([undefined, 0, .64])("managed playback processes every passage locally at bitcrusher strength %s", async bitcrusher => {
+  vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
+  const load = vi.spyOn(browserApps, "readSpeech").mockResolvedValue({
+    bytes: new ArrayBuffer(8), volume: .8, playbackRate: 1, speechVoice: undefined,
+  });
+  const source = new Float32Array([.02, 0, 0, 0, 0, 0]);
+  const played: Float32Array[] = [];
+  vi.stubGlobal("AudioContext", class {
+    resume = async () => {};
+    close = async () => {};
+    decodeAudioData = async () => {
+      const samples = source.slice();
+      return {sampleRate: 48000, numberOfChannels: 1, getChannelData: () => samples};
+    };
+    createGain = () => ({gain: {value: 0}, connect: vi.fn(), disconnect: vi.fn()});
+    createBufferSource = () => ({
+      buffer: null as AudioBuffer | null, onended: null as (() => void) | null,
+      connect: (node: AudioNode) => node, disconnect: vi.fn(),
+      start() {
+        played.push(this.buffer!.getChannelData(0));
+        queueMicrotask(() => this.onended?.());
+      },
+    });
+  });
+  const playback = vi.fn();
+  render(<HostTools app={{...app, speechAutoplay: true}} onPlayback={playback} />);
+  await act(async () => {
+    await expect(handle("speech.read", {text: "First", continuation: ["Second"], language: "en", autoplay: true, bitcrusher}))
+      .resolves.toEqual({accepted: true});
+  });
+  await waitFor(() => expect(playback).toHaveBeenLastCalledWith("idle", undefined));
+  expect(load.mock.calls.map(args => args.slice(1))).toEqual(["First", "Second"].map(text =>
+    [text, 1, expect.any(AbortSignal), undefined, true, "en", false]));
+  expect(played).toHaveLength(2);
+  for (const samples of played) {
+    expect(samples).toHaveLength(source.length);
+    if (bitcrusher) expect(samples[1]).toBeGreaterThan(0);
+    else expect(samples).toEqual(source);
+  }
 });
 
 test("automatic managed audio that cannot resume reports failure and releases playback", async () => {
@@ -579,10 +849,11 @@ const readyModels = [
   {id: "text", name: "Text only", role: "chat"},
 ].map(model => ({...model, state: "installed", runtime_ready: true})) as LocalModelStatus[];
 
-async function openImageReviewFromAction(method: "images.generate" | "images.recognize", installed = readyModels) {
+async function openReviewFromAction(method: "images.generate" | "images.recognize" | "files.save", installed = readyModels) {
   vi.useFakeTimers();
   const action = {name: "illustrate", description: "Illustrate a note", inputSchema: {type: "object", properties: {}}} as const;
-  const copy = {...imageApp, manifest: {...imageApp.manifest, actions: [action]}};
+  const source = method === "files.save" ? {...app, revision:4} : imageApp;
+  const copy = {...source, manifest: {...source.manifest, actions: [action]}};
   const validate = vi.spyOn(browserApps, "action").mockResolvedValue({});
   vi.spyOn(browserApps, "rpc").mockResolvedValue({ok: true});
   vi.spyOn(models, "getLocalModels").mockResolvedValue(installed);
@@ -599,16 +870,44 @@ async function openImageReviewFromAction(method: "images.generate" | "images.rec
   const invoke = sent.mock.calls.find(([message]) => message.type === "invoke")?.[0];
   expect(invoke).toBeDefined();
   await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
-  await emit({type: "request", id: "image", method, params: {prompt: "A boat"}});
+  if (method === "files.save") {
+    await emit({type: "request", id: "save", method, params: {name: "boat.txt", text: "A boat"}});
+  } else {
+    await emit({type: "request", id: "image", method, params: {prompt: "A boat"}});
+  }
   expect(view.getByRole("dialog")).toBeTruthy();
   await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
   expect(view.queryByText(/Action interrupted/)).toBeNull();
   return {view, emit, sent, validate, invokeId: invoke.id};
 }
 
+test("a Mac save pauses the action through host review and the sheet, then resumes its remaining time", async () => {
+  const original = location.href;
+  history.replaceState(null, "", "/apps/tools/main?surface=app-window");
+  try {
+    const sheet = deferred<boolean>();
+    const postMessage = vi.fn().mockReturnValue(sheet.promise);
+    vi.stubGlobal("webkit", {messageHandlers:{coveMiniAppWindow:{postMessage}}});
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:action"; static revokeObjectURL = vi.fn(); });
+    const {view, sent} = await openReviewFromAction("files.save");
+    await act(async () => { fireEvent.click(view.getByRole("button", {name:"Download file"})); });
+    expect(postMessage).toHaveBeenCalledOnce();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(view.queryByText(/Action interrupted/)).toBeNull();
+    await act(async () => sheet.resolve(false));
+    expect(sent).toHaveBeenCalledWith(expect.objectContaining({id:"save", value:{downloaded:false}}), location.origin);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
+    expect(view.queryByText(/Action interrupted/)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(view.getByText(/Action interrupted/)).toBeTruthy();
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+
 test.each([undefined, 16, 32])("an action shares the native image size (%s) past its ordinary deadline", async sprite_size => {
   vi.spyOn(browserApps, "generateImage").mockResolvedValue({png_base64: "test"});
-  const {view, emit, sent, validate, invokeId} = await openImageReviewFromAction("images.generate", readyModels.map(model => ({...model, sprite_size})));
+  const {view, emit, sent, validate, invokeId} = await openReviewFromAction("images.generate", readyModels.map(model => ({...model, sprite_size})));
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Generate preview"})); });
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Use this image"})); });
   expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: expect.objectContaining({width: sprite_size ?? 512, height: sprite_size ?? 512})}), expect.anything());
@@ -617,7 +916,7 @@ test.each([undefined, 16, 32])("an action shares the native image size (%s) past
 });
 
 test("cancelling image review returns null and restores only the remaining action time", async () => {
-  const {view, sent} = await openImageReviewFromAction("images.recognize");
+  const {view, sent} = await openReviewFromAction("images.recognize");
   await act(async () => { fireEvent.click(view.getByRole("button", {name: "Cancel"})); });
   expect(sent).toHaveBeenCalledWith(expect.objectContaining({id: "image", value: null}), expect.anything());
   await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
@@ -627,7 +926,7 @@ test("cancelling image review returns null and restores only the remaining actio
 });
 
 test("closing the App document ends the pending action and image review together", async () => {
-  const {view, emit, validate, invokeId} = await openImageReviewFromAction("images.generate");
+  const {view, emit, validate, invokeId} = await openReviewFromAction("images.generate");
   await emit({type: "sdk-pagehide"});
   expect(view.queryByRole("dialog")).toBeNull();
   expect(view.getByText(/App closed; inspect saved data/)).toBeTruthy();

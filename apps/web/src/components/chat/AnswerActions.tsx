@@ -1,6 +1,6 @@
+import { isReplyReference, replyFilename } from "@/hooks/chat/use-attachment-draft";
 import { LoadingStatus } from "@/components/ui/loading-status";
 import { useStudio } from "../studio/StudioContext";
-import { SuggestedAppAction } from "./SuggestedAppAction";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
 import { englishConversationCopy as copy } from "@/messages";
@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type UIEventHandler,
 } from "react";
 import type { ProviderSnapshot } from "@cove/api-contract";
 import { SelectionTaskButton } from "@/components/tasks/TaskSelection";
@@ -29,6 +30,9 @@ import { highlightKey, quoteReference, type HighlightRef } from "@/lib/chat/answ
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
 
 import { useSourceNavigation } from "./SourceDocuments";
+const SuggestedAppAction = lazy(async () => ({
+  default: (await import("./SuggestedAppAction")).SuggestedAppAction,
+}));
 const Reader = lazy(() => import("../studio/Reader"));
 const BrowserAppReplyViews=lazy(()=>import("@/components/browserapps/BrowserAppReplyViews").then(module=>({default:module.BrowserAppReplyViews})));
 
@@ -55,21 +59,27 @@ export const AnswerToolsContext = createContext<
 export function AnswerActions({
   source,
   suggestion,
+  onOpenLive,
   actions,
+  syncScroll,
   copyMode = "text",
   children,
 }: {
   source: AnswerSource;
   suggestion?: AppSuggestionInput;
+  onOpenLive?: React.ComponentProps<typeof SuggestedAppAction>["onOpenLive"];
   actions?: ReactNode;
+  syncScroll?: UIEventHandler<HTMLDivElement>;
   copyMode?: "text" | "interactive" | "app";
   children: ReactNode;
 }) {
   const sources=useSourceNavigation();
   const appReferences = (sources.forMessage?.(source.messageId) ?? []).flatMap(({ document, batchId }) => {
     if (!document.app_context) return [];
+    const selectionCandidate = document.name === replyFilename;
+    if (selectionCandidate && isReplyReference(document.app_context)) return [];
     return document.deferred && batchId
-      ? [{ ...document.app_context, savedSource: { batchId, documentId: document.id } }]
+      ? [{ ...document.app_context, savedSource: { batchId, documentId: document.id, selectionCandidate } }]
       : [document.app_context];
   });
   const tools = useContext(AnswerToolsContext);
@@ -140,6 +150,12 @@ export function AnswerActions({
       <div
         ref={root}
         data-answer-source={source.messageId}
+        data-comparison-scroll={syncScroll ? "" : undefined}
+        className={syncScroll ? "relative @min-[620px]/comparison:max-h-[42dvh] @min-[620px]/comparison:overflow-y-auto @min-[620px]/comparison:pr-2" : undefined}
+        onScroll={syncScroll}
+        tabIndex={syncScroll ? 0 : undefined}
+        aria-label={syncScroll ? "Synchronized reply · " + source.snapshot?.model_id : undefined}
+        role={syncScroll ? "region" : undefined}
         onPointerUp={captureSelection}
         onKeyUp={captureSelection}
       >
@@ -186,7 +202,11 @@ export function AnswerActions({
               </Button>
             </>
           )}
-          {suggestion && !tools?.busy && <SuggestedAppAction messageId={source.messageId} input={suggestion} />}
+          {suggestion && !tools?.busy && (
+            <Suspense fallback={null}>
+              <SuggestedAppAction messageId={source.messageId} input={suggestion} onOpenLive={onOpenLive} />
+            </Suspense>
+          )}
           {actions}
         </div>
       )}

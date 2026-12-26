@@ -554,11 +554,13 @@ export interface LocalRecall {
 }
 
 export interface LocalModelStatus {
+  suggested_writer?: boolean;
   id: string; name: string; role: "embedding" | "chat" | "tts" | "text_to_image" | "transcription" | "ocr" | "background_removal" | "tool" | "rerank";
   sprite_size?: number;
   projector?: { filename: string; sha256: string; bytes: number };
   revision: string; sha256: string;
   bytes: number; filename: string; source_url: string; state: "not_installed" | "downloading" | "installed" | "failed";
+  word_timing?: string[];
   downloaded_bytes: number; error?: string; runtime_ready: boolean; runtime_version: string;
 }
 export interface LocalImageResult { png_base64: string }
@@ -726,6 +728,7 @@ export interface ProjectSource {
 }
 export interface Project {
   id: string;
+  local_only?: boolean;
   name: string;
   description: string;
   instructions: string;

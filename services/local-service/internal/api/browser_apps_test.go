@@ -19,6 +19,68 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
+func TestBrowserAppChromeSetupInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name, optional string
+		disabled, want bool
+	}{
+		{"tabs", `["cove.browser-tabs/1"]`, false, true},
+		{"table", `["future.input/1","cove.browser-table/1"]`, false, true},
+		{"disabled", `["cove.browser-tabs/1"]`, true, false},
+		{"unknown", `["cove.browser-tabs/2"]`, false, false},
+		{"malformed", `["cove.browser-tabs/1",null]`, false, false},
+		{"absent", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := persistence.OpenBrowserApps(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			rt := appruntime.New(store, nil, nil, nil)
+			files := map[string][]byte{
+				"manifest.json": []byte(`{"format":"cove.browser-app/1","publisher":"example","app":"receiver","name":"Receiver","version":"1.0.0","entry":"index.html"}`),
+				"index.html":    []byte("<title>Receiver</title>"),
+			}
+			if tc.optional != "" {
+				files["cove-optional-inputs.json"] = []byte(tc.optional)
+			}
+			pkg, err := appruntime.FromFiles(files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview, err := rt.Preview("owner", pkg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app, err := rt.Install(t.Context(), "owner", preview.ID, "", "Receiver", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.disabled {
+				if _, err := rt.Configure(app.ID, app.Revision, app.Name, false, nil, false, "", "", nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w := httptest.NewRecorder()
+			NewServer(Config{BrowserApps: rt}).browserApps(w, httptest.NewRequest("GET", "/api/browser-apps", nil))
+			var result struct {
+				Apps []struct {
+					appruntime.Installed
+					ChromeSetupAvailable bool `json:"chromeSetupAvailable"`
+				}
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Apps) != 1 {
+				t.Fatalf("missing installed copy: %v", err)
+			}
+			item := result.Apps[0]
+			if item.ID != app.ID || item.ChromeSetupAvailable != tc.want || len(item.Manifest.Accepts) != 0 || len(item.Grants) != 0 {
+				t.Fatalf("unexpected Chrome setup eligibility or changed declarations for %s", tc.name)
+			}
+		})
+	}
+}
+
 func TestBrowserAppProductionBoundaries(t *testing.T) {
 	store, err := persistence.OpenBrowserApps(t.TempDir())
 	if err != nil {
@@ -32,6 +94,9 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	defer core.Close()
 	runtime := appruntime.New(store, nil, nil, nil)
 	manifest := appruntime.Manifest{Format: appruntime.Format, Publisher: "test", App: "notes", Version: "1.0.0", Name: "Notes", Entry: "index.html", Capabilities: []string{"chat.attach", "camera.capture"}, Assistant: &appruntime.Assistant{Guide: "agent.md"}, Views: &appruntime.Views{Inline: "inline.html"}}
+	manifest.Actions = []appruntime.Action{{Name: "chat.edit", Description: "Apply the reviewed edit.", InputSchema: appruntime.InputSchema{
+		Type: "object", Properties: map[string]appruntime.InputProperty{"text": {Type: "string"}}, Required: []string{"text"},
+	}}}
 	raw, _ := json.Marshal(manifest)
 	pkg, err := appruntime.FromFiles(map[string][]byte{"manifest.json": raw, "index.html": []byte("<title>Notes</title>"), "agent.md": []byte("A local notebook."), "inline.html": []byte("<title>Saved notes</title>"), "other.html": []byte("<title>Undeclared entry</title>"), "music/theme.mp3": []byte("test audio")})
 	if err != nil {
@@ -56,7 +121,7 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 		return w
 	}
 	for _, origin := range []string{"null", "http://127.0.0.1:47124"} {
-		for _, path := range []string{"/api/browser-apps/updates", "/api/browser-apps/instances/" + app.ID + "/activity"} {
+		for _, path := range []string{"/api/browser-apps/updates", "/api/browser-apps/instances/" + app.ID + "/library-note", "/api/browser-apps/instances/" + app.ID + "/activity"} {
 			if response := call("POST", path, origin, "{}"); response.Code != 403 {
 				t.Fatalf("bad library origin admitted: %d", response.Code)
 			}
@@ -81,6 +146,20 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if w := call("POST", prefix, host, `{"operation":"recover","generation":2,"releaseId":"`+app.ReleaseID+`"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "refresh_required") {
 		t.Fatalf("stale version recovery: %d %s", w.Code, w.Body)
 	}
+	for _, invalid := range []string{`{"generation":1,"revision":2,"text":"Stale"}`, `{"generation":2,"revision":1,"text":"Stale"}`, `{"generation":1,"revision":1,"text":"Line\nBreak"}`} {
+		if w := call("POST", prefix+"/library-note", host, invalid); w.Code < 400 {
+			t.Fatal("bad library note accepted")
+		}
+	}
+	if w := call("POST", prefix+"/library-note", host, `{"generation":1,"revision":1,"text":"One draft"}`); w.Code != 200 {
+		t.Fatalf("note rejected %d", w.Code)
+	}
+	if w := call("GET", "/api/browser-apps/status", host, ""); !strings.Contains(w.Body.String(), "One draft") {
+		t.Fatal("missing note")
+	}
+	if w := call("GET", "/api/browser-apps", host, ""); strings.Contains(w.Body.String(), "One draft") {
+		t.Fatal("note exposed outside host library")
+	}
 	if w := call("POST", prefix+"/activity", host, `{"frame":"win","generation":1,"state":"ready"}`); w.Code != 200 {
 		t.Fatalf("frame lease rejected: %d", w.Code)
 	}
@@ -97,6 +176,16 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	if contextDenied := call("POST", "/api/browser-apps/instances/"+app.ID+"/context", "http://127.0.0.1:47123", `{"generation":1,"result":{"text":"Selected record"}}`); contextDenied.Code != 400 {
 		t.Fatal("context without chat.attach grant admitted")
 	}
+	edit := func(revision uint64) *httptest.ResponseRecorder {
+		data, _ := json.Marshal(map[string]any{"generation": app.Generation, "chatRevision": revision, "input": map[string]string{"text": "add a chapter"}})
+		return call("POST", prefix+"/actions/chat.edit", host, string(data))
+	}
+	if edit(app.Revision).Code != http.StatusBadRequest {
+		t.Fatal("reviewed edit without chat.attach was admitted")
+	}
+	if w := call("POST", prefix+"/actions/chat.edit", host, "{\"generation\":1,\"input\":{\"text\":\"add a chapter\"}}"); w.Code != http.StatusOK {
+		t.Fatal("ordinary manual action incorrectly required chat.attach")
+	}
 	review, err := runtime.Preview(token, pkg)
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +193,52 @@ func TestBrowserAppProductionBoundaries(t *testing.T) {
 	updated, err := runtime.Configure(app.ID, app.Revision, "Notes", true, manifest.Capabilities, false, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if edit(app.Revision).Code != http.StatusConflict {
+		t.Fatal("reviewed edit ignored settings revision")
+	}
+	accepted := edit(updated.Revision)
+	var dispatch struct {
+		DispatchID string
+		WindowMS   int64
+	}
+	if accepted.Code != http.StatusOK || json.Unmarshal(accepted.Body.Bytes(), &dispatch) != nil || dispatch.DispatchID == "" || dispatch.WindowMS <= 0 {
+		t.Fatal("reviewed edit did not reserve delivery")
+	}
+	// Even a stale restore must queue behind the reviewed handoff. Use a
+	// stale generation so that the restore leaves this copy unchanged.
+	restore := make(chan int, 1)
+	go func() {
+		restore <- call("POST", prefix+"/database?generation=2&releaseId="+app.ReleaseID, host, string(snapshot)).Code
+	}()
+	select {
+	case code := <-restore:
+		t.Fatalf("database restore bypassed dispatch: %d", code)
+	case <-time.After(50 * time.Millisecond):
+	}
+	ack, _ := json.Marshal(map[string]string{"posted": dispatch.DispatchID})
+	if call("POST", prefix+"/actions/chat.edit", host, string(ack)).Code != http.StatusNoContent {
+		t.Fatal("delivery acknowledgement failed")
+	}
+	select {
+	case code := <-restore:
+		if code != http.StatusConflict {
+			t.Fatalf("stale restore after dispatch: %d", code)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("database restore still waiting after dispatch acknowledgement")
+	}
+	before := updated.Revision
+	updated, err = runtime.Configure(app.ID, before, "Notebook", true, manifest.Capabilities, false, "", "", nil)
+	if err != nil || updated.Revision == before {
+		t.Fatalf("settings change after delivery failed: %v", err)
+	}
+	receipt, _ := json.Marshal(map[string]any{"generation": app.Generation, "chatRevision": before, "result": map[string]string{"text": "Saved"}})
+	if call("POST", prefix+"/actions/chat.edit", host, string(receipt)).Code != http.StatusOK {
+		t.Fatal("settings changed after delivery prevented the receipt")
+	}
+	if w := call("POST", prefix+"/context", host, "{\"generation\":1,\"revision\":0,\"result\":{\"text\":\"List\"}}"); w.Code != http.StatusConflict {
+		t.Fatal("stale Chat context accepted")
 	}
 	// Only admission crosses HTTP. The trusted browser retains options and photos.
 	admission := map[string]any{"method": "camera.capture", "generation": updated.Generation, "revision": updated.Revision}

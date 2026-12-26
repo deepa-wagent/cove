@@ -1,6 +1,6 @@
 import { FileInput } from "@/components/ui/file-input";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { AppWindow, Link, Paperclip, Plus, X } from "lucide-react";
+import { AppWindow, Paperclip, Plus, X } from "lucide-react";
 import type { AttachmentDraft as AttachmentDraftState } from "@/hooks/chat/use-attachment-draft";
 import type { AttachmentSnapshot } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
@@ -8,11 +8,17 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { Tooltip } from "@/components/ui/tooltip";
 import { DocumentPreview } from "@/components/chat/SourceDocuments";
-import { ScreenshotAnalysisDialog } from "@/components/chat/ScreenshotAnalysisDialog";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { cn } from "@/lib/utils";
 import { englishConversationCopy as copy } from "@/messages";
 
-export type AttachmentAction = { open: () => void; disabled: boolean; button: ReactNode };
+export type AttachmentAction = { open: () => void; disabled: boolean; button?: ReactNode };
+
+const ScreenshotAnalysisDialog = lazyPanel(
+  "screenshot analysis",
+  async () => (await import("./ScreenshotAnalysisDialog")).ScreenshotAnalysisDialog,
+  props => props.onClose(),
+);
 
 export function AttachmentDraft({
   localOnly = false,
@@ -80,31 +86,6 @@ export function AttachmentDraft({
       </Button>
     </Tooltip>
   );
-  const webpageButton = !quickPanel && (
-    <Tooltip
-      suppressRestoredFocus
-      content={
-        <>
-          <span className="block font-medium">{copy.readWebpage}</span>
-          <span className="mt-0.5 block text-[11px] text-muted-foreground">
-            Attach a saved copy of a public webpage.
-          </span>
-        </>
-      }
-    >
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="rounded-lg text-muted-foreground"
-        disabled={webpageDisabled}
-        onClick={openWebpage}
-      >
-        <Link aria-hidden="true" className="size-4" />
-        <span className="sr-only">{copy.readWebpage}</span>
-      </Button>
-    </Tooltip>
-  );
   const appContexts = state.attachments.filter(
     (item) => item.snapshot?.app_context,
   );
@@ -139,7 +120,7 @@ export function AttachmentDraft({
           {appContexts.map((item) => {
             const reference = item.snapshot!.app_context!;
             const count = reference.result.items?.length ?? 0;
-            const summary =
+            const summary = item.selection ? item.selection.text :
               count > 0
                 ? `${count} selected ${count === 1 ? "record" : "records"}`
                 : reference.result.text?.trim()
@@ -167,7 +148,7 @@ export function AttachmentDraft({
                       <span className="block max-w-[14rem] truncate text-[13px] font-medium leading-5">
                         {reference.name}
                       </span>
-                      <span className="block text-[11px] leading-4 text-muted-foreground">
+                      <span className="block max-w-[min(24rem,52vw)] truncate text-[11px] leading-4 text-muted-foreground">
                         {summary}
                       </span>
                     </span>
@@ -308,7 +289,7 @@ export function AttachmentDraft({
       />
       {children(
         { open: openFiles, disabled: attachDisabled, button: attachButton },
-        { open: openWebpage, disabled: webpageDisabled, button: webpageButton },
+        { open: openWebpage, disabled: webpageDisabled },
       )}
       {quickPanel && screenshot && (
         <ScreenshotAnalysisDialog key={analysisKey} imagePNG={screenshot} onClose={() => setAnalysisKey(undefined)} />
