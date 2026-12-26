@@ -121,6 +121,18 @@ test("the preview kit includes every local image in its author guide", async t =
   }
 });
 
+test("the exported guide links to the starter's sample data", async t => {
+  const output = await mkdtemp(join(tmpdir(), "cove-starter-kit-"));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const kit = await exportAuthorKit({ output });
+  const path = "examples/starter/sample.json";
+  const guide = await readFile(join(output, "browser-authoring.md"), "utf8");
+  assert.ok(guide.includes("](" + path + ")"));
+  const sample = await readFile(join(output, path));
+  assert.equal(digest(sample), kit.files[path]);
+  assert.ok(JSON.parse(sample).examples.length > 0);
+});
+
 test("the exported browser table guide links to a complete Page List example", async t => {
   const output = await mkdtemp(join(tmpdir(), "cove-page-list-"));
   t.after(() => rm(output, { recursive: true, force: true }));
