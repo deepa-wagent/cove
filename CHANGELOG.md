@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Standard and Local HTTPS pairing share a versioned phone runtime with reviewed MP4 and WebM exports. Mini Apps can check each format with `cove.media.supportsExport` in the development SDK.
+
 ## 0.1.0-beta.30 - 2026-12-26
 
 ### Before upgrading
