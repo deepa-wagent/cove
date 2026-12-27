@@ -53,3 +53,22 @@ test("an invalid bundle never updates the embedded runtime", t => {
   assert.throws(() => syncPhoneRuntime({ bundle, target }), /seven/);
   assert.equal(syncPhoneRuntime({ target, check: true }), version);
 });
+
+test("import rejects linked manifests and never follows a linked output", t => {
+  const { bundle, target } = fixture(t);
+  const version = syncPhoneRuntime({ bundle, target });
+  const manifest = join(bundle, "phone-runtime.json");
+  rmSync(manifest);
+  symlinkSync(join(target, "phone-runtime.json"), manifest);
+  assert.throws(() => syncPhoneRuntime({ bundle, target }), { code: "ELOOP" });
+  assert.equal(syncPhoneRuntime({ target, check: true }), version);
+
+  rmSync(manifest);
+  cpSync(join(target, "phone-runtime.json"), manifest);
+  const policy = join(target, "policy_generated.go");
+  rmSync(policy);
+  symlinkSync(manifest, policy);
+  const original = readFileSync(manifest);
+  assert.throws(() => syncPhoneRuntime({ bundle, target }), /regular phone runtime/);
+  assert.deepEqual(readFileSync(manifest), original);
+});

@@ -1,7 +1,9 @@
 // Verify a pinned runtime offline or import a reviewed CoveWeb bundle.
 // Read data only. No build script from the supplied directory runs here.
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,10 +11,19 @@ const root = dirname(fileURLToPath(import.meta.url));
 const names = ["app.html", "apps.js", "index.html", "markdown.js", "phone.css", "phone.js", "tasks.js"];
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
+// Check the same file we read, even if the directory entry changes during import.
+function readRegularFile(path, encoding) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error("Expected a regular phone runtime file");
+    return readFileSync(fd, encoding);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function readRuntime(source, directory) {
-  const pin = join(source, "phone-runtime.json");
-  if (!lstatSync(pin).isFile()) throw new Error("Expected a regular phone runtime manifest");
-  const manifest = readFileSync(pin, "utf8");
+  const manifest = readRegularFile(join(source, "phone-runtime.json"), "utf8");
   const { format, phonePolicy, appPolicy, version } = JSON.parse(manifest);
   if (format !== "cove.phone-runtime/1" ||
       ![phonePolicy, appPolicy].every(policy => typeof policy === "string" && /^[ -~]+$/.test(policy)))
@@ -24,7 +35,7 @@ function readRuntime(source, directory) {
   if (entries.length !== names.length ||
       entries.some(entry => !entry.isFile() || !names.includes(entry.name)))
     throw new Error("Expected exactly seven regular phone assets");
-  const assets = names.map(name => [name, readFileSync(join(directory, name))]);
+  const assets = names.map(name => [name, readRegularFile(join(directory, name))]);
   const files = Object.fromEntries(assets.map(([name, bytes]) => [name, hash(bytes)]));
   const runtime = { format, phonePolicy, appPolicy, files };
   if (hash(JSON.stringify(runtime)) !== version ||
@@ -55,16 +66,17 @@ export function syncPhoneRuntime({ bundle, target = root, check = false } = {}) 
   if (check) {
     if (bundle && readRuntime(target, directory).version !== runtime.version)
       throw new Error("Embedded phone runtime differs from the supplied bundle");
-    if (readFileSync(policy, "utf8") !== runtime.go)
+    if (readRegularFile(policy, "utf8") !== runtime.go)
       throw new Error("Generated phone policies differ from the pinned runtime");
   } else {
     mkdirSync(directory, { recursive: true });
     if (!lstatSync(directory).isDirectory() || readdirSync(directory, { withFileTypes: true })
         .some(entry => !entry.isFile() || !names.includes(entry.name)))
       throw new Error("Unexpected entry in the embedded phone asset directory");
-    for (const [name, bytes] of runtime.assets) writeFileSync(join(directory, name), bytes);
-    writeFileSync(policy, runtime.go);
-    writeFileSync(pin, runtime.manifest);
+    const options = { flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW };
+    for (const [name, bytes] of runtime.assets) writeFileSync(join(directory, name), bytes, options);
+    writeFileSync(policy, runtime.go, options);
+    writeFileSync(pin, runtime.manifest, options);
   }
   return runtime.version;
 }
