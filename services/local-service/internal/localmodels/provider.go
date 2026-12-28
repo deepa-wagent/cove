@@ -41,9 +41,6 @@ func (manager *Manager) Metadata() []provider.ModelMetadata {
 			owner = "Hugging Face"
 			description = "Describe a PNG image or answer short questions about its visible contents in English."
 			capabilities = append(capabilities, "image_input")
-		case Qwen3AbliteratedID:
-			owner = "mlabonne / Qwen"
-			description = "Experimental abliterated model with reduced refusals. Non-thinking mode. Facts and code may be wrong."
 		case Qwen35TwoBID, Qwen35FourBID:
 			description = "Summarize notes and rewrite short passages in multiple languages. Text only, with thinking disabled."
 		case LFM2ID:
@@ -63,6 +60,10 @@ func (manager *Manager) Metadata() []provider.ModelMetadata {
 		case Gemma3ID, Gemma3FourBID:
 			owner = "Google"
 			description = "Experimental local text-only model for short writing and summarization. Facts and code may be wrong."
+		}
+		if model.abliteratedBy != "" {
+			owner = model.abliteratedBy + " / Qwen"
+			description = "Experimental abliterated model with thinking disabled. It may refuse fewer requests and can give unsafe or inaccurate answers."
 		}
 		result = append(result, provider.ModelMetadata{ID: model.ID, Name: model.Name + " · local", Owner: owner, Description: description, ContextLength: &contextLength, MaxOutputTokens: &output, Capabilities: capabilities})
 	}

@@ -2,6 +2,7 @@
 
 | File | Content and source |
 | --- | --- |
+| [`local-model-memory.png`](local-model-memory.png) | Development build in a temporary Chrome profile. The 8 GB Mac memory filter narrows four Q4_K_M Abliterated models to two 4B downloads. |
 | [`chat-answer-size.png`](chat-answer-size.png) | Development build, 2026-12-26, 1440 × 900. Chat appearance in a temporary Chrome profile with the default answer size and a live preview. |
 | [`chat-next-turn.png`](chat-next-turn.png) | The same build at 1440 × 900. Two scripted replies from a loopback Provider show the independent context and recipient controls. |
 | [`chat-next-turn-mobile.png`](chat-next-turn-mobile.png) | Focus at 390 × 844. The synthetic fixture shows the first answer while the second is selected for the next turn. |

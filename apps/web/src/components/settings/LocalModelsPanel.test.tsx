@@ -13,6 +13,13 @@ import { localModelCatalog } from "@/lib/local-model-catalog";
 
 setupControlTests();
 
+const abliteratedVariants = [
+  ["qwen3-4b-abliterated-chat", "Qwen3 4B Abliterated Q4_K_M", 2497280544, "2.50 GB", 8],
+  ["huihui-qwen35-4b-abliterated-chat", "Huihui Qwen3.5 4B Abliterated Q4_K_M", 2707514688, "2.71 GB", 8],
+  ["qwen3-8b-abliterated-chat", "Qwen3 8B Abliterated Q4_K_M", 5027784288, "5.03 GB", 16],
+  ["huihui-qwen35-9b-abliterated-chat", "Huihui Qwen3.5 9B Abliterated Q4_K_M", 5627045248, "5.63 GB", 16],
+] as const;
+
 afterEach(() => { cleanup(); replaceBrowserSession(""); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 test("Cove Intent is visible before any search and shares one opt-in installation across views", async () => {
@@ -28,6 +35,7 @@ test("Cove Intent is visible before any search and shares one opt-in installatio
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><LocalModelsPanel manage /></QueryClientProvider>);
   const card = () => within(screen.getByRole("article", { name: "Cove Intent" }));
+  expect(card().getByText("Suggested Mac memory · 8 GB+")).toBeTruthy();
   expect(await card().findByRole("button", { name: "Install Cove Intent" })).toBeTruthy();
   expect(card().getByText(/Optional · ~156 KB/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Discover" }));
@@ -50,16 +58,24 @@ test("Cove Intent is visible before any search and shares one opt-in installatio
 test("larger integrated chat models appear by default and respect file-size filters", async () => {
   const user = userEvent.setup();
   render(<LocalModelsPanel />);
+  const abliterated = abliteratedVariants.map(([, name]) => name);
   const larger = [
     "Qwen3.5 2B", "LFM2 2.6B", "Ministral 3 3B Instruct",
     "Qwen3.5 4B", "Gemma 3 4B IT", "Phi-4 Mini Instruct", "SmolLM3 3B",
   ];
-  for (const name of ["Qwen2.5 1.5B Instruct", "Qwen2.5 Coder 1.5B Instruct", "Gemma 3 1B IT", ...larger]) {
+  for (const name of ["Qwen2.5 1.5B Instruct", "Qwen2.5 Coder 1.5B Instruct", "Gemma 3 1B IT", ...larger, ...abliterated]) {
     expect(screen.getByText(name)).toBeTruthy();
   }
+  expect(screen.getByText(/Model downloads up to 6 GB/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Filters" }));
+  await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 3 GB");
+  for (const name of abliterated.slice(0, 2)) expect(screen.getByText(name)).toBeTruthy();
+  for (const name of abliterated.slice(2)) expect(screen.queryByText(name)).toBeNull();
+  await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 2.5 GB");
+  expect(screen.getByText(abliterated[0])).toBeTruthy();
+  expect(screen.queryByText(abliterated[1])).toBeNull();
   await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 1.5 GB");
-  for (const name of larger) expect(screen.queryByText(name)).toBeNull();
+  for (const name of [...larger, ...abliterated]) expect(screen.queryByText(name)).toBeNull();
   expect(screen.getByText("Qwen2.5 1.5B Instruct")).toBeTruthy();
   await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 1 GB");
   expect(screen.getByText("Gemma 3 1B IT")).toBeTruthy();
@@ -69,7 +85,136 @@ test("larger integrated chat models appear by default and respect file-size filt
   expect(screen.queryByText("Gemma 3 1B IT")).toBeNull();
   await user.click(screen.getAllByRole("button", { name: "Reset filters" })[0]);
   expect(screen.getByText("Qwen2.5 Coder 1.5B Instruct")).toBeTruthy();
-  expect(screen.getByRole("combobox", { name: "Model file size" }).textContent).toBe("Up to 2.5 GB");
+  expect(screen.getByRole("combobox", { name: "Model file size" }).textContent).toBe("Up to 6 GB");
+  expect(screen.getByText(abliterated[3])).toBeTruthy();
+});
+
+test("Discover shows suggested Mac memory separately from download size on the four larger variants", () => {
+  render(<LocalModelsPanel />);
+  expect(screen.getAllByText(/Suggested Mac memory/)).toHaveLength(screen.getAllByRole("article").length);
+  for (const [, name, , size, gb] of abliteratedVariants) {
+    const card = within(screen.getByText(name).closest("article")!);
+    expect(card.getByText(`~${size}`)).toBeTruthy();
+    expect(card.getByText(`Suggested Mac memory · ${gb} GB+`).matches(`.model-memory[data-gb="${gb}"]`)).toBe(true);
+  }
+});
+
+test("Mac memory filters models locally, keeps counts and survives tab changes until reset", async () => {
+  const user = userEvent.setup();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.spyOn(localSuggestions, "intentModel").mockResolvedValue({ installed: false, revision: 0 });
+  const inventory = vi.spyOn(localModels, "getLocalModels").mockResolvedValue([{
+    id: "pixel-party-xl", name: "Pixel Party XL", role: "text_to_image", sprite_size: 128,
+    state: "installed", bytes: 7105319326, downloaded_bytes: 7105319326, runtime_ready: true,
+    revision: "fixture", sha256: "a".repeat(64), runtime_version: "fixture",
+    filename: "fixture.safetensors", source_url: "https://example.test/model",
+  }]);
+  render(<QueryClientProvider client={new QueryClient()}><LocalModelsPanel manage entry={{ tab: "discover" }} /></QueryClientProvider>);
+  const filters = screen.getByRole("button", { name: "Filters" });
+  await user.click(filters);
+  const memory = screen.getByRole("combobox", { name: "Mac memory" });
+  expect(memory.textContent).toBe("Any memory");
+  await chooseOption(user, memory, "8 GB");
+  expect(screen.getByText("Qwen3 4B Abliterated Q4_K_M")).toBeTruthy();
+  expect(screen.queryByText("Qwen3 8B Abliterated Q4_K_M")).toBeNull();
+  expect(screen.queryByText("SD-Turbo")).toBeNull();
+  const small = localModelCatalog.filter(model => model.recommendedMemoryGB <= 8);
+  expect(screen.getByText(`${small.length} of ${localModelCatalog.length} models`)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Available in Cove" }).textContent)
+    .toBe(`Available in Cove${small.filter(model => model.availability === "ready").length}`);
+  await user.click(filters);
+  expect(screen.getByText("8 GB Mac")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Installed" }));
+  const pixel = (await screen.findByRole("heading", { name: "Pixel Party XL" })).closest("article")!;
+  expect(within(pixel).getByText("Suggested Mac memory · 24 GB+")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Discover" }));
+  expect(screen.getByText("8 GB Mac")).toBeTruthy();
+  await user.click(filters);
+  await chooseOption(user, memory, "16 GB+");
+  expect(screen.getByText("Qwen3 4B Abliterated Q4_K_M")).toBeTruthy();
+  expect(screen.getByText("Qwen3 8B Abliterated Q4_K_M")).toBeTruthy();
+  expect(screen.getByText("SD-Turbo")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  expect(memory.textContent).toBe("Any memory");
+  expect(inventory).toHaveBeenCalledTimes(1);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("Installed and Discover share one retry after a failed status request", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(localSuggestions, "intentModel").mockResolvedValue({ installed: false, revision: 0 });
+  const [id, name, bytes, size] = abliteratedVariants[0];
+  const inventory = vi.spyOn(localModels, "getLocalModels")
+    .mockRejectedValueOnce(new Error("Temporary service failure"))
+    .mockResolvedValue([{
+      id, name, bytes, role: "chat", runtime_ready: true, state: "not_installed", downloaded_bytes: 0,
+      revision: "fixture", sha256: "a".repeat(64), runtime_version: "fixture",
+      filename: "fixture.gguf", source_url: "https://example.test/model",
+    }]);
+  render(<QueryClientProvider client={new QueryClient()}><LocalModelsPanel manage /></QueryClientProvider>);
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  const retry = () => screen.getByRole("button", { name: "Retry loading models" });
+  expect(retry()).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Discover" }));
+  await user.type(screen.getByRole("searchbox"), "Abliterated");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(inventory).toHaveBeenCalledTimes(1);
+  await user.click(retry());
+  expect(await screen.findByRole("button", { name: `Download and install · ${size}` })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("Abliterated");
+  await user.click(screen.getByRole("button", { name: "Installed" }));
+  expect(screen.getByText("More local models")).toBeTruthy();
+  expect(inventory).toHaveBeenCalledTimes(2);
+});
+
+test("resetting memory and file size before a search reveals all Abliterated variants", async () => {
+  const user = userEvent.setup();
+  render(<LocalModelsPanel />);
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  await chooseOption(user, screen.getByRole("combobox", { name: "Mac memory" }), "8 GB");
+  const search = screen.getByRole("searchbox");
+  await user.type(search, "Abliterated");
+  expect(screen.getAllByRole("article")).toHaveLength(3);
+  await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 2.5 GB");
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  expect((search as HTMLInputElement).value).toBe("");
+  await user.type(search, "Abliterated");
+  expect(screen.getAllByRole("article")).toHaveLength(5);
+  await user.type(search, " Q4_K_M");
+  expect(screen.getAllByRole("article")).toHaveLength(4);
+});
+
+test.each(abliteratedVariants)("Discover installs %s and waits for explicit use", async (id, name, bytes, size, memory) => {
+  replaceBrowserSession("fixture");
+  const user = userEvent.setup();
+  const onUseChat = vi.fn().mockResolvedValue(true);
+  let installed = false;
+  vi.spyOn(localSuggestions, "intentModel").mockResolvedValue({ installed: false, revision: 0 });
+  vi.spyOn(localModels, "getLocalModels").mockImplementation(async () => [{
+    id, name, role: "chat", runtime_ready: true,
+    state: installed ? "installed" : "not_installed", bytes, downloaded_bytes: installed ? bytes : 0,
+    revision: "fixture", sha256: "a".repeat(64), runtime_version: "fixture",
+    filename: "fixture.gguf", source_url: "https://example.test/model",
+  }]);
+  const install = vi.spyOn(localModels, "installLocalModel").mockImplementation(async () => { installed = true; });
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><LocalModelsPanel manage entry={{ tab: "discover" }} onUseChat={onUseChat} /></QueryClientProvider>);
+  await user.type(screen.getByRole("searchbox"), "uncensored");
+  const card = within(screen.getByText(name).closest("article")!);
+  expect(card.getByText(`~${size}`)).toBeTruthy();
+  expect(install).not.toHaveBeenCalled();
+  await user.click(await card.findByRole("button", { name: `Download and install · ${size}` }));
+  expect(install).toHaveBeenCalledWith(id);
+  const use = await card.findByRole("button", { name: "Use in this chat" });
+  expect(onUseChat).not.toHaveBeenCalled();
+  await user.click(use);
+  expect(onUseChat).toHaveBeenCalledWith(id);
+  await user.click(screen.getByRole("button", { name: "Installed" }));
+  const installedCard = (await screen.findByRole("heading", { name })).closest("article")!;
+  expect(within(installedCard).getByText(`Suggested Mac memory · ${memory} GB+`)).toBeTruthy();
 });
 
 test("task, language, size, and search filters combine and can be reset", async () => {
@@ -89,9 +234,9 @@ test("task, language, size, and search filters combine and can be reset", async 
   expect(screen.getAllByRole("article")).toHaveLength(localModelCatalog.filter(model=>model.availability==="ready").length+6);
   expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
   await user.type(screen.getByRole("searchbox"), "QWEN gguf");
-  expect(screen.getAllByRole("article")).toHaveLength(10);
+  expect(screen.getAllByRole("article")).toHaveLength(14);
   await user.click(screen.getByRole("button", { name: "Available in Cove" }));
-  expect(screen.getAllByRole("article")).toHaveLength(8);
+  expect(screen.getAllByRole("article")).toHaveLength(12);
   expect(screen.getByText("Qwen2.5 0.5B Instruct")).toBeTruthy();
   await user.clear(screen.getByRole("searchbox"));
   await user.click(screen.getByRole("button", { name: "All models" }));
@@ -116,7 +261,7 @@ test("discovery stays offline and distinguishes source files from installed capa
   expect(files.getAttribute("target")).toBe("_blank");
   expect(files.getAttribute("rel")).toContain("noreferrer");
   await chooseOption(user, screen.getByRole("combobox", { name: "Task" }), "Write offline");
-  expect(screen.getAllByRole("article")).toHaveLength(14);
+  expect(screen.getAllByRole("article")).toHaveLength(18);
   expect(fetch).not.toHaveBeenCalled();
 });
 

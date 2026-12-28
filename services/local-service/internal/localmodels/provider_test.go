@@ -56,6 +56,7 @@ func TestInstalledChatModelsHaveIndependentCatalogEntries(t *testing.T) {
 		t.Fatal("installing a second chat model replaced the first")
 	}
 	additional := []string{
+		Qwen3FourBAbliteratedID, Qwen3EightBAbliteratedID, HuihuiQwen35FourBAbliteratedID, HuihuiQwen35NineBAbliteratedID,
 		Qwen15BID, QwenCoder15BID, Gemma3ID, Qwen35TwoBID, LFM2ID, Ministral3ID,
 		Qwen35FourBID, Gemma3FourBID, Phi4MiniID, SmolLM3ID,
 	}
@@ -67,6 +68,8 @@ func TestInstalledChatModelsHaveIndependentCatalogEntries(t *testing.T) {
 		t.Fatal("the catalog did not retain all installed chat targets")
 	}
 	owners := map[string]string{
+		Qwen3AbliteratedID: "mlabonne / Qwen", Qwen3FourBAbliteratedID: "mlabonne / Qwen", Qwen3EightBAbliteratedID: "mlabonne / Qwen",
+		HuihuiQwen35FourBAbliteratedID: "huihui-ai / Qwen", HuihuiQwen35NineBAbliteratedID: "huihui-ai / Qwen",
 		Gemma3ID: "Google", Gemma3FourBID: "Google", Qwen35TwoBID: "Qwen", Qwen35FourBID: "Qwen",
 		LFM2ID: "Liquid AI", Ministral3ID: "Mistral AI", Phi4MiniID: "Microsoft", SmolLM3ID: "Hugging Face",
 	}

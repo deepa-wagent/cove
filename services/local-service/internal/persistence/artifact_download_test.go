@@ -12,6 +12,24 @@ import (
 	"testing"
 )
 
+func TestLargeModelFileDownloadLimits(t *testing.T) {
+	files := ModelFiles{Root: t.TempDir()}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("fixture")))
+	stopped := errors.New("test fetch")
+	fetch := func(offset int64) (io.ReadCloser, bool, error) {
+		if offset != 0 {
+			t.Fatalf("unexpected resume offset: %d", offset)
+		}
+		return nil, false, stopped
+	}
+	if err := files.Download(t.Context(), "large-chat", digest, 8<<30, fetch, nil); !errors.Is(err, stopped) {
+		t.Fatalf("large pinned GGUF did not reach the fetcher: %v", err)
+	}
+	if err := files.Download(t.Context(), "large-chat", digest, (8<<30)+1, fetch, nil); !errors.Is(err, errModelIdentity) {
+		t.Fatalf("oversized GGUF bypassed the direct artifact limit: %v", err)
+	}
+}
+
 func TestLargeDirectBundleReachesResumableFetch(t *testing.T) {
 	files := ModelBundles{Root: t.TempDir()}
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("fixture")))

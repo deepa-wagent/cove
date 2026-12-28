@@ -20,7 +20,7 @@ test("Explore-only GGUF cards lead to local setup without guessing IDs, testing 
       <ProviderSettings profiles={[]} onTest={testServer} onSave={vi.fn()} onDelete={vi.fn()} onDeleteKey={vi.fn()} />
     </section>
     <section data-settings-section="local-models">
-      {choices.map(model => <LocalModelDiscoveryCard key={model.id} model={model} manage={false} />)}
+      {choices.map(model => <LocalModelDiscoveryCard key={model.id} model={model} />)}
     </section>
   </SettingsDialogContent>);
   const connect = () => screen.getByRole("button", { name: `Connect a local server for ${target.name}` });

@@ -174,17 +174,37 @@ macOS may request permission when Cove first reads an existing Provider Key or w
 
 ## Install and use small local models
 
-Open **Settings > On this Mac > Discover** to explore the local model catalog by task, including retrieval, reranking, writing, code, translation, OCR, transcription, speech synthesis, audio preparation, image generation, image recognition, and text classification. **Ready to use in Cove** separates integrated models from **Explore other models**, whose entries require separate integration. Choose a task, search text, or **Cove integration**; **Filters** adds language, file-size limits, and sorting by the smallest files first within each group. Explore-only results appear six at a time; **Show more models** reveals the next group. Switching between Installed and Discover preserves filters while Settings stays open. **Files and requirements** expands limitations, selected files, runtime, model license, publisher, conversion source, source revision, and external source links. Management and removal remain in Installed.
+Open **Settings → On this Mac → Discover** to explore the local model catalog by task, language or name. Choose **Available in Cove** for models you can install here. **Explore only** lists external models in groups of six. **Files and requirements** shows limitations, files, runtime, license, publisher and sources. Manage or remove downloads in **Installed**.
+
+Under **Filters → Mac memory**, choose the total memory shown in **Apple menu → About This Mac**. An **8 GB** selection shows models recommended for an 8 GB Mac. **16 GB+** also includes the 8 GB choices. These estimates assume one model running at a time. Other apps and larger inputs can increase memory pressure. Choose **Any memory** to remove this filter. The recommendations never block installation.
+
+Combine memory with the file size and language filters, or sort each group by the smallest files first. Switching between Installed and Discover preserves filters while Settings stays open.
 
 For local speech recognition, choose **Transcribe speech** in Discover. Install Whisper Tiny INT8 (103.6 MB), Whisper Base INT8 (160.6 MB), Whisper Small INT8 (375.5 MB), Whisper Medium Q5_0 (539.2 MB), or SenseVoice Small (239.5 MB). In **Tools > Transcribe audio**, select the model and choose a recording up to five minutes and 16 MiB. Supported browsers also offer **Record audio**. Review the transcript, then choose **Copy text** or **Add to draft**.
 
-Use the 10 MB size limit to find tiny utilities such as language detection, portrait matting, or image classification. Larger limits expose Chinese OCR, bidirectional English/Chinese translation, Chinese speech synthesis, multilingual search, and additional small chat families. Sizes count the selected files rather than total installed memory or runtime disk space. See [catalog source notes](local-model-catalog.md).
+Discover shows downloads up to 6 GB by default. In **Filters → Model file size**, choose **Up to 2.5 GB** to narrow the list or **Up to 10 MB** to find tiny utilities such as language detection, portrait matting, or image classification. Sizes cover the selected files. The runtime and working memory require additional space. See [catalog source notes](local-model-catalog.md).
 
 Install **BGE Small Chinese v1.5** (about 26.5 MB), then open **Search local documents**. Add text, code, or text-based PDF files, select up to four documents, and enter a query. Open a result to inspect its original line or page sections. Choose the results to attach and click **Use selected results in chat**. Only these selected sections enter the submitted prompt; selecting a remote Provider sends them to that Provider. Similarity scores rank results and do not establish answer accuracy.
 
 After validating retrieval, install **Qwen2.5 0.5B Instruct** (about 491 MB) and select its **On this Mac** target in the workspace model picker. It uses ordinary chat, streaming, history, and Stop controls without a Provider Key. These two models run offline after installation on Apple Silicon Macs with macOS 13.3 or later. The small chat model is experimental and can invent facts, omit citations, or produce incorrect code. Its suggested use is short rewriting and extraction from supplied material, with outputs checked against the original. Its context limit is 4,096 tokens and output limit is 1,024 tokens; oversized input fails. It cannot use Web Research tools.
 
-For an alternative experimental chat target, install **Qwen3 0.6B Abliterated Q5_K_M** (444.4 MB) and choose **Use in this chat** on its own card. Qwen3 runs in non-thinking mode with the same context/output limits and offline controls. Its reduced refusals do not improve factual or coding accuracy. See [ADR-0054](adr/0054-add-qwen3-abliterated-local-chat.md).
+In **Discover**, choose **Reset filters** if it appears. This clears the search and all filters, including **Mac memory** and **Model file size**. Search for `Abliterated` to see all five variants or `Abliterated Q4_K_M` for the four larger models. Select **Download and install**, then choose **Use in this chat** on the model card.
+
+To narrow the four larger models to the two 4B variants, set **Mac memory** to **8 GB**. See [the filtered results](images/local-model-memory.png).
+
+These experimental text-only models run with thinking disabled. They may refuse fewer requests than the original models. Check factual claims and test generated code independently.
+
+| Model | Quantization | Download | Suggested Mac memory |
+| --- | --- | ---: | ---: |
+| Qwen3 0.6B Abliterated | Q5_K_M | 444.4 MB | 8 GB+ |
+| Qwen3 4B Abliterated | Q4_K_M | 2.50 GB | 8 GB+ |
+| Huihui Qwen3.5 4B Abliterated | Q4_K_M | 2.71 GB | 8 GB+ |
+| Qwen3 8B Abliterated | Q4_K_M | 5.03 GB | 16 GB+ |
+| Huihui Qwen3.5 9B Abliterated | Q4_K_M | 5.63 GB | 16 GB+ |
+
+On an 8 GB Mac, close memory-intensive apps before trying a 4B model.
+
+All five share the 4,096-token context and 1,024-token output limits. See [ADR-0054](adr/0054-add-qwen3-abliterated-local-chat.md) and [ADR-0125](adr/0125-add-larger-abliterated-chat-models.md).
 
 To create a picture, filter **Discover** by **Generate images**. Install **SD-Turbo** for general prompts or **LCM DreamShaper v7** for illustrations. Choose **Generate an image**, enter a description in English, and click **Generate image**. Choose **Save PNG** to keep the 512 × 512 result before closing the preview. Both run on Apple Silicon with macOS 15 or later.
 
@@ -192,7 +212,9 @@ For game sprites, choose **mini-pixel-art M-P1** for 16 x 16 items, **UbaNova-32
 
 For local image recognition, filter by **Work with images**, then install **SmolVLM2 500M** for short English descriptions or **InternVL3 1B** for Chinese and English questions. Select **Use in this chat**, attach a PNG, and ask about its contents. Installation includes the matching vision projector. These chat models require Apple Silicon with macOS 13.3 or later.
 
-Discover also installs **Qwen2.5 1.5B Instruct** and **Qwen2.5 Coder 1.5B Instruct** (about 1.12 GB each), plus **Gemma 3 1B IT** (about 806 MB). All three use Q4_K_M weights with the same local context/output limits, streaming, history, and Stop controls. Gemma 3 1B accepts text only and retains the custom Gemma model license. Review and independently test generated code. Discover shows downloads up to 2.5 GB by default and includes smaller size filters. All twelve text-only chat models can remain installed and selected independently. Installing does not switch the current chat target, and removing one model does not replace another model's weights or saved answers. See [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md).
+Discover also installs **Qwen2.5 1.5B Instruct** and **Qwen2.5 Coder 1.5B Instruct** (about 1.12 GB each), plus **Gemma 3 1B IT** (about 806 MB). All three use Q4_K_M weights with the same local context/output limits, streaming, history, and Stop controls. Gemma 3 1B accepts text only and retains the custom Gemma model license. Review and independently test generated code. See [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md).
+
+You can install and select each of the 16 text-only chat models independently. Installing a model leaves your current chat selection unchanged. Removing a model preserves saved answers and other installed models.
 
 For a larger text model, open **Settings → On this Mac → Discover** and search for a model name. Install the one you want, then choose **Use in this chat**.
 

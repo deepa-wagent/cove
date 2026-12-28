@@ -7,15 +7,16 @@ import { coveIntentModel, modelWeightLabel, type LocalModel } from "@/lib/local-
 import { localModelsCopy as copy } from "@/messages/local-models";
 import { localModelsStyles as styles } from "@/styles/local-models";
 import { isLocalFileTool, localFileTools, type LocalFileSelection } from "@/lib/local-file-tools";
-import { LocalModelControl } from "./LocalModelControl";
+import { LocalModelActions, type LocalModelInventory } from "./LocalModelControl";
+import { LocalModelMemory } from "./LocalModelMemory";
 import { IntentModelControls } from "./IntentModelSettings";
 import { useSettingsNavigation } from "./settings-navigation";
 
 const purposeIcons = { search: FileSearch, rerank: ListFilter, voice: AudioLines, speak: Volume2, write: Sparkles, code: Code2, translate: Languages, ocr: ScanText, vision: ImageIcon, image_generation: Sparkles, background_removal: Scissors, classify: Tags, audio: Waves };
 
-export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch, onUseSpeech, onUseFile }: {
+export function LocalModelDiscoveryCard({ model, inventory, onUseChat, onUseSearch, onUseSpeech, onUseFile }: {
   model: LocalModel;
-  manage: boolean;
+  inventory?: LocalModelInventory;
   onUseChat?: (modelId: string) => Promise<boolean | undefined>;
   onUseSearch?: (id: string) => void;
   onUseSpeech?: (modelId:string)=>void;
@@ -59,6 +60,7 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
       <span className={styles.weight}>{size}</span>
     </header>}
     <div className={ready ? "flex flex-1 flex-col" : "min-w-0 pl-11"}>
+    <LocalModelMemory gb={model.recommendedMemoryGB} />
     <p className={styles.example}>{model.example}</p>
     <div className={styles.metadata}><span>{model.languageLabel}</span><span>{ready ? model.format : copy.availabilities.explore}</span></div>
     {ready && <p className={styles.limitation}>{model.limitation}</p>}
@@ -68,11 +70,11 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
       </Button>
     )}
     {useError && <p role="alert" className="mt-3 text-sm text-destructive">{useError}</p>}
-    {manage && ready && <div className="mt-auto">
+    {inventory && ready && <div className="mt-auto">
       {model.id === coveIntentModel.id ? (
         <div className="pt-4"><IntentModelControls compact /></div>
       ) : (
-        <LocalModelControl id={model.id} compact onUse={fileTool ? () => onUseFile?.({ tool: fileTool, initialModel: model.id }) : model.purpose==="speak"?()=>onUseSpeech?.(model.id):model.purpose === "search" ? () => onUseSearch?.(model.id) : model.role === "Chat model" && onUseChat ? () => void useChat() : undefined} useLabel={fileTool ? localFileTools[fileTool].title : model.purpose==="speak"?"Speech settings":model.purpose === "search" ? "Open document search" : "Use in this chat"} useDisabled={using} />
+        <LocalModelActions inventory={inventory} id={model.id} compact onUse={fileTool ? () => onUseFile?.({ tool: fileTool, initialModel: model.id }) : model.purpose==="speak"?()=>onUseSpeech?.(model.id):model.purpose === "search" ? () => onUseSearch?.(model.id) : model.role === "Chat model" && onUseChat ? () => void useChat() : undefined} useLabel={fileTool ? localFileTools[fileTool].title : model.purpose==="speak"?"Speech settings":model.purpose === "search" ? "Open document search" : "Use in this chat"} useDisabled={using} />
       )}
     </div>}
     <Disclosure className={styles.details}>
