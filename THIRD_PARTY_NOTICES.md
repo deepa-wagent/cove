@@ -22,6 +22,8 @@ Model weights are downloaded separately rather than included in the app. The man
 
 The optional Qwen3 0.6B Abliterated Q5_K_M GGUF is published by [mlabonne](https://huggingface.co/mlabonne/Qwen3-0.6B-abliterated-GGUF), derived from Qwen3 0.6B, and declares Apache-2.0. It is downloaded separately with its own pinned revision and SHA-256.
 
+For the larger Abliterated models, bartowski converted mlabonne's [Qwen3 4B](https://huggingface.co/mlabonne/Qwen3-4B-abliterated) and [Qwen3 8B](https://huggingface.co/mlabonne/Qwen3-8B-abliterated) to Q4_K_M GGUF. mradermacher converted huihui-ai's [Qwen3.5 4B](https://huggingface.co/huihui-ai/Huihui-Qwen3.5-4B-abliterated) and [Qwen3.5 9B](https://huggingface.co/huihui-ai/Huihui-Qwen3.5-9B-abliterated) to the same format. All four model cards declare Apache-2.0. The [model catalog](docs/local-model-catalog.md) links to each pinned conversion.
+
 Cove continues the supplied Secure Chat / TBD codebase. Historical architecture decisions retain references to the TeamPulse architecture that informed the original Launcher design.
 
 ## Local speech

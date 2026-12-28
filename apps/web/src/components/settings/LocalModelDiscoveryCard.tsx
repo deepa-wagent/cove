@@ -8,6 +8,7 @@ import { localModelsCopy as copy } from "@/messages/local-models";
 import { localModelsStyles as styles } from "@/styles/local-models";
 import { isLocalFileTool, localFileTools, type LocalFileSelection } from "@/lib/local-file-tools";
 import { LocalModelControl } from "./LocalModelControl";
+import { LocalModelMemory } from "./LocalModelMemory";
 import { IntentModelControls } from "./IntentModelSettings";
 import { useSettingsNavigation } from "./settings-navigation";
 
@@ -59,6 +60,7 @@ export function LocalModelDiscoveryCard({ model, manage, onUseChat, onUseSearch,
       <span className={styles.weight}>{size}</span>
     </header>}
     <div className={ready ? "flex flex-1 flex-col" : "min-w-0 pl-11"}>
+    <LocalModelMemory gb={model.recommendedMemoryGB} />
     <p className={styles.example}>{model.example}</p>
     <div className={styles.metadata}><span>{model.languageLabel}</span><span>{ready ? model.format : copy.availabilities.explore}</span></div>
     {ready && <p className={styles.limitation}>{model.limitation}</p>}

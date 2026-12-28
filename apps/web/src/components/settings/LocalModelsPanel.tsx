@@ -4,12 +4,13 @@ import type { PreparedWebSource } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
 import { useLocalModels } from "@/api/hooks/useLocalModels";
 import { LocalModelControl } from "./LocalModelControl";
+import { LocalModelMemory } from "./LocalModelMemory";
 import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
 import { LocalFileToolsDialog } from "./LocalFileToolsDialog";
 import { isLocalFileTool, localFileTools, type LocalFileSelection } from "@/lib/local-file-tools";
 import { LocalModelDiscovery } from "./LocalModelDiscovery";
 import { SpeechSettingsPanel } from "./SpeechSettingsPanel";
-import { coveIntentModel, localModelCatalog, modelWeightLabel } from "@/lib/local-model-catalog";
+import { coveIntentModel, installedOnlyMemoryGB, localModelCatalog, modelWeightLabel } from "@/lib/local-model-catalog";
 import { useIntentModel } from "@/api/hooks/useIntentModel";
 import { IntentModelControls } from "./IntentModelSettings";
 
@@ -47,6 +48,7 @@ function ManagedLocalModelsPanel(props: PanelProps) {
           {intent?.installed ? `Installed · Revision ${intent.revision}` : `Optional · ${modelWeightLabel(coveIntentModel)}`}
         </span>
       </div>
+      <LocalModelMemory gb={coveIntentModel.recommendedMemoryGB} />
       <IntentModelControls />
     </article>
     <InstalledCapabilities {...props} intentInstalled={!!intent?.installed} onUseSpeech={useSpeech} onDiscover={()=>selectTab("discover")}/>
@@ -65,6 +67,7 @@ function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech,in
   {models.isError&&<p role="alert">Installed capabilities could not be loaded.</p>}
   {!models.isLoading&&!models.isError&&!installed.length&&!intentInstalled&&<div className="grid justify-items-start gap-3 rounded-xl border border-dashed border-border p-5"><h4 className="font-medium">More local models</h4><p className="text-sm text-muted-foreground">Download a model to create images, ask about a picture, read aloud, or chat offline.</p><Button onClick={onDiscover}>Discover local capabilities</Button></div>}
   {installed.map(model => {
+    const entry = localModelCatalog.find(item => item.id === model.id);
     const search = model.role === "embedding" || model.id === "bge-small-zh";
     const tool = isLocalFileTool(model.role) ? model.role : undefined;
     return <article key={model.id} className="rounded-xl border border-border p-4">
@@ -72,7 +75,8 @@ function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech,in
         <h4 className="font-semibold">{model.id === "bge-small-zh" ? "Search your documents" : model.name}</h4>
         <span className="text-xs text-muted-foreground">{model.role === "chat" ? "Chat model" : model.role === "tts" ? "Speech tool" : model.role === "text_to_image" ? "Image generator" : "Tool"} · On this Mac</span>
       </div>
-      <p className="mt-2 text-sm text-muted-foreground">{model.id === "bge-small-zh" ? "Find and preview original passages in selected documents. Search uses BGE Small Chinese." : localModelCatalog.find(item => item.id === model.id)?.limitation ?? "Experimental local model. Verify all outputs."}</p>
+      <LocalModelMemory gb={entry?.recommendedMemoryGB ?? installedOnlyMemoryGB.get(model.id)} />
+      <p className="mt-2 text-sm text-muted-foreground">{model.id === "bge-small-zh" ? "Find and preview original passages in selected documents. Search uses BGE Small Chinese." : entry?.limitation ?? "Experimental local model. Verify all outputs."}</p>
       <LocalModelControl id={model.id} onUse={tool ? () => setFileTool({ tool, initialModel: model.id }) : model.role === "tts" ? () => onUseSpeech(model.id) : search ? () => setDocuments(model.id) : model.role === "chat" && onUseChat ? () => void useChat(model.id) : undefined}
         useLabel={tool ? localFileTools[tool].title : model.role === "tts" ? "Speech settings" : search ? "Open document search" : "Use in this chat"} useDisabled={using} />
     </article>;

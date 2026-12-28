@@ -41,7 +41,7 @@ type installedBundle struct {
 var bundleIdentity = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,80}$`)
 var bundleHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-const maxDirectBundleArtifactBytes = 8 << 30
+const maxDirectArtifactBytes = 8 << 30
 
 func (files ModelBundles) Path(bundle ModelBundle) string {
 	return filepath.Join(files.Root, bundle.ID, bundle.SHA256)
@@ -52,7 +52,7 @@ func bundleArtifactLimit(bundle ModelBundle) int64 {
 	if bundle.ArchiveRoot != "" {
 		return 1 << 30
 	}
-	return maxDirectBundleArtifactBytes
+	return maxDirectArtifactBytes
 }
 func validateBundle(bundle ModelBundle) error {
 	if !bundleIdentity.MatchString(bundle.ID) || !bundleHash.MatchString(bundle.SHA256) || len(bundle.Artifacts) == 0 {

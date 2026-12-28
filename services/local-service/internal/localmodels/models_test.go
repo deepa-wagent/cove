@@ -22,6 +22,64 @@ func (transport downloadTransport) RoundTrip(request *http.Request) (*http.Respo
 	return transport(request)
 }
 
+func TestLargeAbliteratedChatDownloads(t *testing.T) {
+	for id, size := range map[string]int64{
+		Qwen3FourBAbliteratedID: 2497280544, HuihuiQwen35FourBAbliteratedID: 2707514688,
+		Qwen3EightBAbliteratedID: 5027784288, HuihuiQwen35NineBAbliteratedID: 5627045248,
+	} {
+		t.Run(id, func(t *testing.T) {
+			m, err := Lookup(id)
+			if err != nil || m.Role != "chat" || m.Projector != nil || !m.disableThinking || m.abliteratedBy == "" {
+				t.Fatal("expected a text-only abliterated chat model with thinking disabled")
+			}
+			if m.Bytes != size || len(m.Revision) != 40 || len(m.SHA256) != 64 ||
+				!strings.HasSuffix(m.Filename, "Q4_K_M.gguf") || !strings.HasPrefix(m.URL, "https://huggingface.co/") ||
+				!strings.HasSuffix(m.URL, "/resolve/"+m.Revision+"/"+m.Filename) {
+				t.Fatal("expected one pinned Q4_K_M download")
+			}
+			if !platformSupported() {
+				return
+			}
+			manager := New(t.TempDir(), os.Args[0])
+			defer manager.Close()
+			var ranges []string
+			manager.client.Transport = downloadTransport(func(request *http.Request) (*http.Response, error) {
+				deadline, ok := request.Context().Deadline()
+				if !ok || time.Until(deadline) < time.Hour || request.URL.String() != m.URL {
+					t.Error("large model request lost its extended deadline or pinned source")
+				}
+				ranges = append(ranges, request.Header.Get("Range"))
+				if len(ranges) == 1 {
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("GGUF"))}, nil
+				}
+				return nil, errors.New("fixture download interrupted")
+			})
+			for range 2 {
+				if err := manager.Install(id); err != nil {
+					t.Fatal(err)
+				}
+				manager.mu.Lock()
+				job := manager.jobs[id]
+				manager.mu.Unlock()
+				select {
+				case <-job.done:
+				case <-time.After(3 * time.Second):
+					t.Fatal("fixture download did not settle")
+				}
+				if job.status.State != "failed" || job.status.Downloaded != 4 || manager.Installed(id) {
+					t.Fatal("interrupted download must retain only the partial file")
+				}
+			}
+			if len(ranges) != 2 || ranges[0] != "" || ranges[1] != "bytes=4-" {
+				t.Fatalf("expected a fresh download followed by a resume, got %q", ranges)
+			}
+			if manager.client.Timeout != 10*time.Minute {
+				t.Fatal("large model changed the shared download timeout")
+			}
+		})
+	}
+}
+
 func TestCanceledInferenceNeverAcquiresAvailableLease(t *testing.T) {
 	manager := New(t.TempDir(), "unused")
 	defer manager.Close()

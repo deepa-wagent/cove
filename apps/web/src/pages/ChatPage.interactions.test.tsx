@@ -1665,6 +1665,10 @@ test("local model discovery is reachable from settings without starting generati
 
 test.each(["Installed", "Discover"].flatMap(view => [
   [view, "qwen3-abliterated-chat", "Qwen3 0.6B Abliterated Q5_K_M"],
+  [view, "qwen3-4b-abliterated-chat", "Qwen3 4B Abliterated Q4_K_M"],
+  [view, "huihui-qwen35-4b-abliterated-chat", "Huihui Qwen3.5 4B Abliterated Q4_K_M"],
+  [view, "qwen3-8b-abliterated-chat", "Qwen3 8B Abliterated Q4_K_M"],
+  [view, "huihui-qwen35-9b-abliterated-chat", "Huihui Qwen3.5 9B Abliterated Q4_K_M"],
   [view, "qwen25-1-5b-chat", "Qwen2.5 1.5B Instruct"],
   [view, "qwen25-coder-1-5b-chat", "Qwen2.5 Coder 1.5B Instruct"],
   [view, "gemma3-1b-chat", "Gemma 3 1B IT"],

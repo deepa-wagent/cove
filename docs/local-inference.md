@@ -1,6 +1,6 @@
 # Local inference and retrieval acceptance
 
-On this Mac offers BGE Small Chinese v1.5 Q8_0 for local document search and twelve offline text-only chat models. The [model catalog](local-model-catalog.md) lists their downloads, sources and licenses.
+On this Mac offers BGE Small Chinese v1.5 Q8_0 for local document search and sixteen offline text-only chat models. The [model catalog](local-model-catalog.md) lists their downloads, sources and licenses.
 
 Model downloads use pinned Hugging Face revisions and SHA-256 verification. The registry is in `services/local-service/internal/localmodels/models.go`; runtime archive integrity is pinned in `scripts/prepare-inference-runtime.mjs`. See [ADR-0048](adr/0048-add-managed-local-inference-and-document-retrieval.md), [ADR-0054](adr/0054-add-qwen3-abliterated-local-chat.md), and [ADR-0069](adr/0069-add-qwen15b-and-gemma-local-chat.md) for lifecycle, storage, and compatibility decisions.
 
@@ -81,12 +81,27 @@ export COVE_TEST_LOCAL_INFERENCE=1
 export COVE_DATA_DIR="$(mktemp -d /private/tmp/cove-inference-acceptance.XXXXXX)"
 export COVE_INFERENCE_RUNTIME="$PWD/.artifacts/inference/llama-server"
 scripts/go -C services/local-service test ./internal/retrieval -run TestRealLocalRetrievalAcceptance -v -count=1
-scripts/go -C services/local-service test ./internal/localmodels -run TestRealOfflineChatAcceptance -v -count=1
+scripts/go -C services/local-service test ./internal/localmodels -run TestRealOfflineChatAcceptance -v -count=1 -timeout 2h15m
 ```
 
 To exercise another model with the same offline-chat gate, set `COVE_TEST_CHAT_MODEL` to `qwen3-abliterated-chat`, `qwen25-1-5b-chat`, `qwen25-coder-1-5b-chat`, `gemma3-1b-chat`, `qwen35-2b-chat`, `lfm2-2-6b-chat`, `ministral3-3b-chat`, `qwen35-4b-chat`, `gemma3-4b-chat`, `phi4-mini-chat`, or `smollm3-3b-chat` for the second test command. The default remains Qwen2.5 0.5B. Each selected model is downloaded only when its verified weights are absent from the temporary data directory.
 
 The fixtures and assertions live in the corresponding `acceptance_test.go` files and `internal/retrieval/testdata/chinese-retrieval.json`. Keep this data directory separate from everyday Cove data. No Provider credentials are needed for these tests.
+
+### Larger abliterated models
+
+For the four [Q4_K_M targets](adr/0125-add-larger-abliterated-chat-models.md),
+set `COVE_TEST_CHAT_MODEL` to `qwen3-4b-abliterated-chat`,
+`huihui-qwen35-4b-abliterated-chat`, `qwen3-8b-abliterated-chat` or
+`huihui-qwen35-9b-abliterated-chat` before running the chat test.
+Allow up to two hours for the download. The ten-minute inference check
+starts after installation.
+
+On 2026-12-28, Hugging Face metadata and download headers agreed on the
+four revisions, sizes and digests. Range reads confirmed the GGUF
+architectures, the embedded `enable_thinking` option and access to the
+last 4 KiB of each file. These checks do not establish native inference
+quality or measure refusal rates.
 
 ## Recovery and result controls
 

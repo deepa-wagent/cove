@@ -2,6 +2,8 @@
 
 Accepted on 2026-12-02. [ADR 0083](0083-add-local-pixel-models.md) extends the runtime and PNG dimensions for pixel-art models.
 
+[ADR 0125](0125-add-larger-abliterated-chat-models.md) raises the Discover file-size ceiling to 6 GB.
+
 This extends the managed model registry in [ADR 0048](0048-add-managed-local-inference-and-document-retrieval.md) and supersedes the file-size ceiling in [ADR 0069](0069-add-qwen15b-and-gemma-local-chat.md) and the blanket exclusion of bundled local models from PNG input in [ADR 0078](0078-import-screen-regions-into-quick-panel.md).
 
 | Model | Local use | Verified download |

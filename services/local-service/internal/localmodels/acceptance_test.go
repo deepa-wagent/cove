@@ -36,8 +36,6 @@ func TestRealOfflineChatAcceptance(t *testing.T) {
 	if !localmodels.IsChatModel(modelID) {
 		t.Fatal("acceptance requires a registered local chat model")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
 	manager := localmodels.New(root, os.Getenv("COVE_INFERENCE_RUNTIME"))
 	defer manager.Close()
 	started := time.Now()
@@ -45,8 +43,8 @@ func TestRealOfflineChatAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	for !manager.Installed(modelID) {
-		if ctx.Err() != nil {
-			t.Fatal(ctx.Err())
+		if err := t.Context().Err(); err != nil {
+			t.Fatal(err)
 		}
 		for _, status := range manager.Statuses() {
 			if status.ID == modelID && status.State == "failed" {
@@ -56,6 +54,8 @@ func TestRealOfflineChatAcceptance(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	downloadMS := time.Since(started).Milliseconds()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer cancel()
 	router := localmodels.RoutedProvider{Local: manager, Remote: provider.NewHTTPAdapter(nil)}
 	profile := manager.Profile()
 	profile.Model = modelID

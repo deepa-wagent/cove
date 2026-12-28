@@ -10,7 +10,7 @@ export const localModelsStyles = {
   search: cn("relative [&_input]:h-10 [&_input]:rounded-xl [&_input]:pl-9 [&_input]:pr-10 [&_input]:text-sm [&_input::-webkit-search-cancel-button]:appearance-none"),
   searchIcon: cn("pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"),
   clearSearch: cn("absolute right-1 top-1"),
-  filters: cn("grid grid-cols-3 gap-2 rounded-xl border border-border bg-muted/20 p-3 [&>div]:min-w-0 max-[440px]:grid-cols-2 max-[440px]:[&>div:last-child]:col-span-2"),
+  filters: cn("grid grid-cols-1 gap-2 rounded-xl border border-border bg-muted/20 p-3 [&>div]:min-w-0 @min-[18rem]/filters:grid-cols-2 @min-[38rem]/filters:grid-cols-4"),
   selectTrigger: cn("h-9 w-full min-w-0 rounded-lg text-xs"),
   integrationRow: cn("flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3"),
   integrationTabs: cn("flex flex-wrap items-center gap-1 rounded-xl bg-muted/50 p-1 [&_button[aria-pressed=true]]:bg-card [&_button[aria-pressed=true]]:text-primary [&_button[aria-pressed=true]]:shadow-sm max-[440px]:[&_button]:px-2 max-[440px]:[&_button]:text-xs"),

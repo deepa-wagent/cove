@@ -9,12 +9,14 @@ export type LocalModel = {
   purpose: LocalModelPurpose;
   role: "Tool" | "Chat model";
   availability: LocalModelAvailability;
+  keywords?: string[];
   benefit: string;
   example: string;
   limitation: string;
   languages: LocalModelLanguage[];
   languageLabel: string;
   weightMB: number;
+  recommendedMemoryGB: number;
   format: string;
   runtime: string;
   license: string;

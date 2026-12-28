@@ -1,8 +1,17 @@
+function fileSizeLimit(mb: number) {
+  return mb >= 1000 ? `${mb / 1000} GB` : `${mb} MB`;
+}
+
+export function modelFileSize(mb: number) {
+  if (mb >= 1000) return `${(mb / 1000).toFixed(2)} GB`;
+  return mb < 1 ? `${Math.round(mb * 1000)} KB` : `${mb.toFixed(1)} MB`;
+}
+
 export const localModelsCopy = {
   navigation: "On this Mac",
   eyebrow: "Small models, useful jobs",
   title: "What would you like to do locally?",
-  catalogSummary: (models: number, tasks: number) => `${models} models · ${tasks} tasks · Model downloads up to 2.5 GB`,
+  catalogSummary: (models: number, tasks: number, maxWeightMB: number) => `${models} models · ${tasks} tasks · Model downloads up to ${fileSizeLimit(maxWeightMB)}`,
   description: "Find a useful job for a small model: search documents, translate, read images, work with audio, and more.",
   discoveryTitle: "Choose a task, then a model",
   discoveryNotice: "Explore-only entries link to source files and require separate integration. They do not run in Cove yet.",
@@ -16,7 +25,10 @@ export const localModelsCopy = {
   purpose: "Task",
   purposes: { all: "All uses", search: "Find documents", rerank: "Improve search", voice: "Transcribe speech", speak: "Speak text", write: "Write offline", code: "Work with code", translate: "Translate", ocr: "Read image text", vision: "Work with images", image_generation: "Generate images", background_removal: "Remove backgrounds", classify: "Classify text", audio: "Prepare audio" },
   size: "Model file size",
-  sizes: { all: "Up to 2.5 GB", largeChat: "Up to 1.5 GB", tiny: "Up to 10 MB", small: "Up to 50 MB", medium: "Up to 100 MB", large: "Up to 250 MB", compact: "Up to 500 MB", larger: "Up to 1 GB" },
+  sizeLimit: (mb: number) => `Up to ${fileSizeLimit(mb)}`,
+  memory: "Mac memory",
+  anyMemory: "Any memory",
+  memoryHint: "Choose your Mac’s total memory to see models with that recommendation or lower. Estimates assume one model running at a time.",
   language: "Language",
   languages: { all: "All languages", zh: "Chinese", en: "English", ja: "Japanese", multilingual: "Multilingual", independent: "Language-independent" },
   availability: "Cove integration",
@@ -25,7 +37,7 @@ export const localModelsCopy = {
   exploreHint: "Requires separate integration; not runnable in Cove yet",
   reset: "Reset filters",
   empty: "No models match these filters.",
-  emptyHint: "Try a different task, a larger size limit, or fewer search words.",
+  emptyHint: "Try a different task, a higher memory or file size limit, or fewer search words.",
   details: "Files and requirements",
   files: "View files",
   model: "About this model",
