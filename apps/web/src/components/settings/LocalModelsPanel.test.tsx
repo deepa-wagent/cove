@@ -141,6 +141,34 @@ test("Mac memory filters models locally, keeps counts and survives tab changes u
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test("Installed and Discover share one retry after a failed status request", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(localSuggestions, "intentModel").mockResolvedValue({ installed: false, revision: 0 });
+  const [id, name, bytes, size] = abliteratedVariants[0];
+  const inventory = vi.spyOn(localModels, "getLocalModels")
+    .mockRejectedValueOnce(new Error("Temporary service failure"))
+    .mockResolvedValue([{
+      id, name, bytes, role: "chat", runtime_ready: true, state: "not_installed", downloaded_bytes: 0,
+      revision: "fixture", sha256: "a".repeat(64), runtime_version: "fixture",
+      filename: "fixture.gguf", source_url: "https://example.test/model",
+    }]);
+  render(<QueryClientProvider client={new QueryClient()}><LocalModelsPanel manage /></QueryClientProvider>);
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  const retry = () => screen.getByRole("button", { name: "Retry loading models" });
+  expect(retry()).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Discover" }));
+  await user.type(screen.getByRole("searchbox"), "Abliterated");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(inventory).toHaveBeenCalledTimes(1);
+  await user.click(retry());
+  expect(await screen.findByRole("button", { name: `Download and install · ${size}` })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("Abliterated");
+  await user.click(screen.getByRole("button", { name: "Installed" }));
+  expect(screen.getByText("More local models")).toBeTruthy();
+  expect(inventory).toHaveBeenCalledTimes(2);
+});
+
 test("resetting memory and file size before a search reveals all Abliterated variants", async () => {
   const user = userEvent.setup();
   render(<LocalModelsPanel />);

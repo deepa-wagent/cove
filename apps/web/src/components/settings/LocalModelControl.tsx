@@ -21,6 +21,9 @@ type ControlProps = {
 
 export function LocalModelControl(props: ControlProps) {
   const inventory = useLocalModels();
+  if (inventory.isError && !inventory.data?.some(model => model.id === props.id)) {
+    return <p className="mt-4 text-sm text-destructive">Local model status could not be loaded.</p>;
+  }
   return <LocalModelActions {...props} inventory={inventory} />;
 }
 
@@ -35,7 +38,7 @@ export function LocalModelActions({
   const speech=useLocalSpeech();
   const navigate=useSettingsNavigation();
   const model=inventory.data?.find(item=>item.id===id);
-  if (!model) return inventory.isError ? <p className="mt-4 text-sm text-destructive">Local model status could not be loaded.</p> : null;
+  if (!model) return null;
   const size = modelFileSize(model.bytes / 1e6);
   const imageModel = model.role === "text_to_image";
   const removal = model.role === "embedding" ? "Remove this search model and the indexes it built? Your original documents and saved chat sources are kept."

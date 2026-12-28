@@ -39,6 +39,15 @@ function ManagedLocalModelsPanel(props: PanelProps) {
   <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><h3 className="text-xl font-semibold">On this Mac</h3>
   <div className="flex gap-1 rounded-xl bg-muted/50 p-1" role="group" aria-label="Local capability views">{(["installed","discover","speech"] as const).map(value=><Button key={value} size="sm" variant={tab===value?"secondary":"ghost"} aria-pressed={tab===value} onClick={()=>selectTab(value)}>{value==="installed"?"Installed":value==="discover"?"Discover":"Speech"}</Button>)}</div>
   <p className="w-full text-xs leading-relaxed text-muted-foreground">Choose which models to download and run on this Mac.</p></header>
+  {tab !== "speech" && models.isLoading && <p role="status">Loading local models…</p>}
+  {tab !== "speech" && models.isError && (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p role="alert" className="text-sm text-destructive">Local model status could not be loaded.</p>
+      <Button size="sm" variant="outline" disabled={models.isFetching} onClick={() => void models.refetch()}>
+        Retry loading models
+      </Button>
+    </div>
+  )}
   {tab === "installed" && <>
     <article aria-label={coveIntentModel.name} className="grid gap-3 rounded-xl border border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -70,8 +79,6 @@ function InstalledCapabilities({ models, onUseChat, onUseSources, onDiscover, on
  async function useChat(modelId:string){setUsing(true);setError("");try{if(!await onUseChat?.(modelId))setError("The local chat target is not ready yet. Try again after its catalog loads.");}catch{setError("The local chat model could not be selected. Try again.");}finally{setUsing(false);}}
  const installed=models.data?.filter(model=>model.state==="installed" || model.state==="downloading" || model.state==="failed")??[];
  return <>
-  {models.isLoading&&<p role="status">Loading installed capabilities…</p>}
-  {models.isError&&<p role="alert">Installed capabilities could not be loaded.</p>}
   {!models.isLoading&&!models.isError&&!installed.length&&!intentInstalled&&<div className="grid justify-items-start gap-3 rounded-xl border border-dashed border-border p-5"><h4 className="font-medium">More local models</h4><p className="text-sm text-muted-foreground">Download a model to create images, ask about a picture, read aloud, or chat offline.</p><Button onClick={onDiscover}>Discover local capabilities</Button></div>}
   {installed.map(model => {
     const entry = localModelCatalog.find(item => item.id === model.id);
