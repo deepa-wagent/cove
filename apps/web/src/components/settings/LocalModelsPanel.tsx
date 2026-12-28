@@ -3,7 +3,7 @@ import { Lightbulb } from "lucide-react";
 import type { PreparedWebSource } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
 import { useLocalModels } from "@/api/hooks/useLocalModels";
-import { LocalModelControl } from "./LocalModelControl";
+import { LocalModelActions, type LocalModelInventory } from "./LocalModelControl";
 import { LocalModelMemory } from "./LocalModelMemory";
 import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
 import { LocalFileToolsDialog } from "./LocalFileToolsDialog";
@@ -22,6 +22,8 @@ export function LocalModelsPanel(props: PanelProps) {
 
 function ManagedLocalModelsPanel(props: PanelProps) {
  const { model: intent } = useIntentModel();
+ // Keep one status subscription while filters hide or restore model cards.
+ const models = useLocalModels();
  const [tab,setTab]=useState<LocalEntry["tab"]>(props.entry?.tab??"installed");
  const [discovered,setDiscovered]=useState(props.entry?.tab==="discover");
  const [speechVisited,setSpeechVisited]=useState(props.entry?.tab==="speech");
@@ -51,14 +53,19 @@ function ManagedLocalModelsPanel(props: PanelProps) {
       <LocalModelMemory gb={coveIntentModel.recommendedMemoryGB} />
       <IntentModelControls />
     </article>
-    <InstalledCapabilities {...props} intentInstalled={!!intent?.installed} onUseSpeech={useSpeech} onDiscover={()=>selectTab("discover")}/>
+    <InstalledCapabilities {...props} models={models} intentInstalled={!!intent?.installed} onUseSpeech={useSpeech} onDiscover={()=>selectTab("discover")}/>
   </>}
-  {discovered&&<div hidden={tab!=="discover"}><LocalModelDiscovery {...props} onUseSpeech={useSpeech} request={request}/></div>}
+  {discovered&&<div hidden={tab!=="discover"}><LocalModelDiscovery {...props} inventory={models} onUseSpeech={useSpeech} request={request}/></div>}
   {speechVisited&&<div hidden={tab!=="speech"}><SpeechSettingsPanel active={tab==="speech"} initialModelId={speechModel} selectionRevision={speechSelectionRevision} onDiscover={discoverSpeech}/></div>}
  </section>;
 }
-function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech,intentInstalled}:PanelProps&{intentInstalled:boolean;onDiscover:()=>void;onUseSpeech:(id:string)=>void}){
- const models=useLocalModels();const [documents,setDocuments]=useState<string>();const [using,setUsing]=useState(false);const [error,setError]=useState("");
+function InstalledCapabilities({ models, onUseChat, onUseSources, onDiscover, onUseSpeech, intentInstalled }: PanelProps & {
+  models: LocalModelInventory;
+  intentInstalled: boolean;
+  onDiscover: () => void;
+  onUseSpeech: (id: string) => void;
+}) {
+ const [documents,setDocuments]=useState<string>();const [using,setUsing]=useState(false);const [error,setError]=useState("");
  const [fileTool, setFileTool] = useState<LocalFileSelection>();
  async function useChat(modelId:string){setUsing(true);setError("");try{if(!await onUseChat?.(modelId))setError("The local chat target is not ready yet. Try again after its catalog loads.");}catch{setError("The local chat model could not be selected. Try again.");}finally{setUsing(false);}}
  const installed=models.data?.filter(model=>model.state==="installed" || model.state==="downloading" || model.state==="failed")??[];
@@ -77,7 +84,7 @@ function InstalledCapabilities({onUseChat,onUseSources,onDiscover,onUseSpeech,in
       </div>
       <LocalModelMemory gb={entry?.recommendedMemoryGB ?? installedOnlyMemoryGB.get(model.id)} />
       <p className="mt-2 text-sm text-muted-foreground">{model.id === "bge-small-zh" ? "Find and preview original passages in selected documents. Search uses BGE Small Chinese." : entry?.limitation ?? "Experimental local model. Verify all outputs."}</p>
-      <LocalModelControl id={model.id} onUse={tool ? () => setFileTool({ tool, initialModel: model.id }) : model.role === "tts" ? () => onUseSpeech(model.id) : search ? () => setDocuments(model.id) : model.role === "chat" && onUseChat ? () => void useChat(model.id) : undefined}
+      <LocalModelActions inventory={models} id={model.id} onUse={tool ? () => setFileTool({ tool, initialModel: model.id }) : model.role === "tts" ? () => onUseSpeech(model.id) : search ? () => setDocuments(model.id) : model.role === "chat" && onUseChat ? () => void useChat(model.id) : undefined}
         useLabel={tool ? localFileTools[tool].title : model.role === "tts" ? "Speech settings" : search ? "Open document search" : "Use in this chat"} useDisabled={using} />
     </article>;
   })}

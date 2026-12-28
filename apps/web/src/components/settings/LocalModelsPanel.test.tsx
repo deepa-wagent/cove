@@ -104,7 +104,7 @@ test("Mac memory filters models locally, keeps counts and survives tab changes u
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   vi.spyOn(localSuggestions, "intentModel").mockResolvedValue({ installed: false, revision: 0 });
-  vi.spyOn(localModels, "getLocalModels").mockResolvedValue([{
+  const inventory = vi.spyOn(localModels, "getLocalModels").mockResolvedValue([{
     id: "pixel-party-xl", name: "Pixel Party XL", role: "text_to_image", sprite_size: 128,
     state: "installed", bytes: 7105319326, downloaded_bytes: 7105319326, runtime_ready: true,
     revision: "fixture", sha256: "a".repeat(64), runtime_version: "fixture",
@@ -137,7 +137,26 @@ test("Mac memory filters models locally, keeps counts and survives tab changes u
   expect(screen.getByText("SD-Turbo")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Reset filters" }));
   expect(memory.textContent).toBe("Any memory");
+  expect(inventory).toHaveBeenCalledTimes(1);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test("resetting memory and file size before a search reveals all Abliterated variants", async () => {
+  const user = userEvent.setup();
+  render(<LocalModelsPanel />);
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  await chooseOption(user, screen.getByRole("combobox", { name: "Mac memory" }), "8 GB");
+  const search = screen.getByRole("searchbox");
+  await user.type(search, "Abliterated");
+  expect(screen.getAllByRole("article")).toHaveLength(3);
+  await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 2.5 GB");
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  expect((search as HTMLInputElement).value).toBe("");
+  await user.type(search, "Abliterated");
+  expect(screen.getAllByRole("article")).toHaveLength(5);
+  await user.type(search, " Q4_K_M");
+  expect(screen.getAllByRole("article")).toHaveLength(4);
 });
 
 test.each(abliteratedVariants)("Discover installs %s and waits for explicit use", async (id, name, bytes, size, memory) => {

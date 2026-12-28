@@ -10,15 +10,32 @@ import { Button } from "@/components/ui/button";
 import { useSettingsNavigation } from "./settings-navigation";
 import { useLocalSpeech } from "@/components/chat/LocalSpeech";
 
-export function LocalModelControl({id,onUse,useLabel="Use in this chat",useDisabled=false,compact=false}:{id:string;onUse?:()=>void;useLabel?:string;useDisabled?:boolean;compact?:boolean}) {
-  const catalog=useLocalModels();const action=useLocalModelAction();const [confirm,setConfirm]=useState(false);
+export type LocalModelInventory = Pick<ReturnType<typeof useLocalModels>, "data" | "isLoading" | "isError">;
+type ControlProps = {
+  id: string;
+  onUse?: () => void;
+  useLabel?: string;
+  useDisabled?: boolean;
+  compact?: boolean;
+};
+
+export function LocalModelControl(props: ControlProps) {
+  const inventory = useLocalModels();
+  return <LocalModelActions {...props} inventory={inventory} />;
+}
+
+export function LocalModelActions({
+  inventory, id, onUse, useLabel = "Use in this chat", useDisabled = false, compact = false,
+}: ControlProps & { inventory: LocalModelInventory }) {
+  const action = useLocalModelAction();
+  const [confirm, setConfirm] = useState(false);
   const [imageOpen,setImageOpen]=useState(false);
   const method = toolForModel(id);
   const [toolOpen,setToolOpen] = useState(false);
   const speech=useLocalSpeech();
   const navigate=useSettingsNavigation();
-  const model=catalog.data?.find(item=>item.id===id);
-  if (!model) return catalog.isError ? <p className="mt-4 text-sm text-destructive">Local model status could not be loaded.</p> : null;
+  const model=inventory.data?.find(item=>item.id===id);
+  if (!model) return inventory.isError ? <p className="mt-4 text-sm text-destructive">Local model status could not be loaded.</p> : null;
   const size = modelFileSize(model.bytes / 1e6);
   const imageModel = model.role === "text_to_image";
   const removal = model.role === "embedding" ? "Remove this search model and the indexes it built? Your original documents and saved chat sources are kept."
@@ -32,7 +49,7 @@ export function LocalModelControl({id,onUse,useLabel="Use in this chat",useDisab
       {(imageModel || method || onUse) && <Button disabled={useDisabled || !model.runtime_ready} onClick={method ? () => setToolOpen(true) : imageModel ? () => setImageOpen(true) : onUse}>{method ? localTools[method].title : imageModel ? "Generate an image" : useLabel}</Button>}
       {toolOpen && method && <LocalToolDialog initialMethod={method} onClose={() => setToolOpen(false)} />}
       {imageOpen && imageModel && <LocalImageDialog model={model} onClose={() => setImageOpen(false)}
-        backgroundReady={catalog.data?.some(item => item.id === "birefnet-lite" && item.state === "installed" && item.runtime_ready)} />}
+        backgroundReady={inventory.data?.some(item => item.id === "birefnet-lite" && item.state === "installed" && item.runtime_ready)} />}
       {!compact && (confirm ? <div className="grid gap-2"><p>{removal}</p><div className="flex flex-wrap gap-2"><Button variant="destructive" disabled={action.isPending} onClick={()=>run("remove")}>Remove model</Button><Button variant="ghost" onClick={()=>setConfirm(false)}>Keep model</Button></div></div> : <Button variant="ghost" onClick={()=>setConfirm(true)}>Remove local download</Button>)}
     </> : <Button disabled={action.isPending || !model.runtime_ready} onClick={()=>run("install")}>{action.isPending?"Starting download…":`${model.state==="failed"?"Retry or resume download":"Download and install"} · ${size}`}</Button>}
     {model.state==="failed"&&<Button variant="ghost" disabled={action.isPending} onClick={()=>run("remove")}>Discard partial download</Button>}

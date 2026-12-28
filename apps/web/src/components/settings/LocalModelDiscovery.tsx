@@ -11,6 +11,7 @@ import type { LocalModelAvailability, LocalModelLanguage, LocalModelPurpose } fr
 import { localModelsCopy as copy } from "@/messages/local-models";
 import { localModelsStyles as styles } from "@/styles/local-models";
 import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
+import type { LocalModelInventory } from "./LocalModelControl";
 import { LocalModelDiscoveryCard } from "./LocalModelDiscoveryCard";
 import { LocalFileToolsDialog } from "./LocalFileToolsDialog";
 import type { LocalFileSelection } from "@/lib/local-file-tools";
@@ -34,8 +35,8 @@ const initialFilters = {
 };
 const pageSize = 6;
 
-export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, onUseSpeech, request }: {
-  manage?: boolean;
+export function LocalModelDiscovery({ inventory, onUseSources, onUseChat, onUseSpeech, request }: {
+  inventory?: LocalModelInventory;
   onUseSources?: (sources: PreparedWebSource[]) => boolean;
   onUseChat?: (modelId: string) => Promise<boolean | undefined>;
   onUseSpeech?: (modelId:string)=>void;
@@ -76,7 +77,7 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
   return (
     <section className={styles.surface} aria-label="Discover local capabilities">
       <header className={styles.hero}>
-        {!manage && <h3 className={styles.title}>{copy.title}</h3>}
+        {!inventory && <h3 className={styles.title}>{copy.title}</h3>}
         <p className={styles.description}>{copy.catalogSummary(localModelCatalog.length, localModelPurposes.length, localModelCatalogMaxWeightMB)}</p>
       </header>
       <div className={styles.controls}>
@@ -120,12 +121,12 @@ export function LocalModelDiscovery({ manage = false, onUseSources, onUseChat, o
       </div>
       {ready.length > 0 && <section aria-labelledby="local-ready-title" className={styles.collection}>
         <div className={styles.collectionHeader}><h4 id="local-ready-title">{copy.readyTitle}<span>{ready.length}</span></h4><p>{copy.readyDescription}</p></div>
-        <div className={styles.grid}>{ready.map(model => <LocalModelDiscoveryCard key={model.id} model={model} manage={manage} onUseChat={onUseChat} onUseSpeech={onUseSpeech} onUseSearch={setDocumentModel} onUseFile={setFileTool} />)}</div>
+        <div className={styles.grid}>{ready.map(model => <LocalModelDiscoveryCard key={model.id} model={model} inventory={inventory} onUseChat={onUseChat} onUseSpeech={onUseSpeech} onUseSearch={setDocumentModel} onUseFile={setFileTool} />)}</div>
       </section>}
       {explore.length > 0 && <section aria-labelledby="local-explore-title" className={styles.collection}>
         <div className={styles.collectionHeader}><h4 id="local-explore-title">{copy.exploreTitle}<span>{explore.length}</span></h4><p>{copy.discoveryNotice}</p></div>
         {!ready.length && filters.availability !== "explore" && <div className={styles.notice}><p>{copy.noReady}</p><Button size="sm" variant="outline" onClick={() => reset("ready")}>{copy.seeReady}</Button></div>}
-        <div className={styles.exploreList}>{explore.slice(0, exploreLimit).map(model => <LocalModelDiscoveryCard key={model.id} model={model} manage={false} />)}</div>
+        <div className={styles.exploreList}>{explore.slice(0, exploreLimit).map(model => <LocalModelDiscoveryCard key={model.id} model={model} />)}</div>
         {explore.length > exploreLimit && <div className={styles.loadMore}><p>Showing {Math.min(exploreLimit, explore.length)} of {explore.length} explore-only models</p><Button variant="outline" size="sm" onClick={() => setExploreLimit(current => current + pageSize)}>Show {Math.min(pageSize, explore.length - exploreLimit)} more models<ChevronDown className="size-3.5" aria-hidden="true" /></Button></div>}
       </section>}
       {!models.length && <div className={styles.empty}><Search className="mx-auto size-6 text-muted-foreground" aria-hidden="true" /><h4>{copy.empty}</h4><p>{copy.emptyHint}</p><Button variant="outline" onClick={() => reset()}>{copy.reset}</Button></div>}

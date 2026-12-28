@@ -188,7 +188,9 @@ Install **BGE Small Chinese v1.5** (about 26.5 MB), then open **Search local doc
 
 After validating retrieval, install **Qwen2.5 0.5B Instruct** (about 491 MB) and select its **On this Mac** target in the workspace model picker. It uses ordinary chat, streaming, history, and Stop controls without a Provider Key. These two models run offline after installation on Apple Silicon Macs with macOS 13.3 or later. The small chat model is experimental and can invent facts, omit citations, or produce incorrect code. Its suggested use is short rewriting and extraction from supplied material, with outputs checked against the original. Its context limit is 4,096 tokens and output limit is 1,024 tokens; oversized input fails. It cannot use Web Research tools.
 
-Search **Discover** for `Abliterated` to see all five variants or `Abliterated Q4_K_M` for the four larger models. Select **Download and install**, then choose **Use in this chat** on the model card. See [the results for an 8 GB Mac](images/local-model-memory.png).
+In **Discover**, choose **Reset filters** if it appears. This clears the search and all filters, including **Mac memory** and **Model file size**. Search for `Abliterated` to see all five variants or `Abliterated Q4_K_M` for the four larger models. Select **Download and install**, then choose **Use in this chat** on the model card.
+
+To narrow the four larger models to the two 4B variants, set **Mac memory** to **8 GB**. See [the filtered results](images/local-model-memory.png).
 
 These experimental text-only models run with thinking disabled. They may refuse fewer requests than the original models. Check factual claims and test generated code independently.
 
