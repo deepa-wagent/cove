@@ -24,7 +24,7 @@ const destinations: SettingDestination[] = [
   { section: "general", label: "Chrome extension", terms: "browser pair pairing code revoke access", anchor: "chrome" },
   { section: "provider", label: "Providers and API keys", terms: "connection endpoint model account test local server ollama lm studio llama.cpp gguf" },
   { section: "local-models", label: "Local models", terms: "install discover download offline memory ram image documents" },
-  { section: "speech", label: "Read aloud and voices", terms: "tts text to speech text-to-speech audio volume speed preview local cloud provider api key elevenlabs eleven labs anytospeech any to speech fish audio fish.audio fishaudio automatic auto read streaming continue across chats voice library presets favorites recent usage diagnostics permissions latency" },
+  { section: "speech", label: "Read aloud and voices", terms: "tts text to speech text-to-speech audio volume speed preview stability similarity style speaker boost voice id local cloud provider api key elevenlabs eleven labs anytospeech any to speech fish audio fish.audio fishaudio automatic auto read streaming continue across chats voice library presets favorites recent usage diagnostics permissions latency" },
   { section: "network", label: "Download proxy", terms: "http socks connection" },
   { section: "web-search", label: "Web search and limits", terms: "provider api key internet results depth" },
   { section: "chat-data", label: "Export conversations", terms: "history backup json markdown", anchor: "export" },

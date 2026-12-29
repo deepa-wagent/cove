@@ -18,6 +18,18 @@ export async function runLocalCapabilitiesAcceptance({ api, cdp, evaluate, until
     await click(`button[aria-label="${name}"]`);
     await until(`!!document.querySelector('input[type=password][aria-label="${name} ${key}"]')`);
     assert(await evaluate(`document.querySelector('button[aria-label="${name}"]').getAttribute('aria-pressed')==='true'`));
+    if (name !== 'Fish Audio') {
+      const speed = name === 'AnyToSpeech' ? 'Playback speed' : 'Reading speed';
+      assert(await evaluate(`!!document.querySelector('input[aria-label="Default voice ID"]')`));
+      assert(await evaluate(`!!document.querySelector('[role="slider"][aria-label="${speed}"]')`));
+      assert(await evaluate(`!!document.querySelector('[role="combobox"][aria-label="Speech model"]')`));
+      if (name === 'ElevenLabs') {
+        await click('[role="checkbox"][aria-label="Customize voice settings"]');
+        await until(`!!document.querySelector('[role="slider"][aria-label="Stability"]')`);
+      }
+      await evaluate(`document.querySelector('[role="slider"][aria-label="${speed}"]').scrollIntoView({block:"center", behavior:"instant"})`);
+      await snapshot('speech-setup-' + name.toLowerCase());
+    }
   }
   await until(`!!document.querySelector('input[aria-label="Voice model ID"]')`);
   await fill('input[aria-label="Voice model ID"]', 'fixture-voice');
