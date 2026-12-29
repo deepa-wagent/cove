@@ -569,13 +569,13 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	if s.Tasks != nil {
+		rows, err := s.Tasks.ListRuntimeTasks(ctx, owner)
+		if err != nil {
+			return err
+		}
 		if s.Chat != nil {
-			rows, err := s.Chat.ListRuntimeTasks(ctx, owner)
-			if err != nil {
-				return err
-			}
 			for _, row := range rows {
-				if row.PendingSave {
+				if s.Chat.ProjectAppTask(owner, row).PendingSave {
 					if err := s.Chat.DiscardAppTaskResult(ctx, owner, row.ID); err != nil {
 						return err
 					}

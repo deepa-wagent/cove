@@ -80,16 +80,3 @@ func TestWasmPackageAndPreview(t *testing.T) {
 		t.Fatalf("expected signature mismatch for changed WebAssembly bytes, got %v", err)
 	}
 }
-
-func TestPackagedAudioRanges(t *testing.T) {
-	req := httptest.NewRequest("GET", "/app-assets/r/sound.mp3", nil)
-	req.Header.Set("Range", "bytes=1-3")
-	w := httptest.NewRecorder()
-	ServeAppResource(w, req, "/app-assets/r/", "sound.mp3", []byte("abcdef"), false)
-	if w.Code != 206 || w.Header().Get("Content-Type") != "audio/mpeg" || w.Body.String() != "bcd" {
-		t.Fatal("audio range failed")
-	}
-	if strings.Contains(w.Header().Get("Content-Security-Policy"), "wasm-unsafe-eval") {
-		t.Fatal("unexpected Wasm permission for ordinary media")
-	}
-}

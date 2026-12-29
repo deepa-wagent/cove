@@ -32,7 +32,10 @@ window.loaded = (async () => {
   document.getElementById('status').textContent='Ready';
 })();
 document.getElementById('attach').onclick=()=>cove.chat.addToDraft('App reference');
-document.getElementById('ai').onclick=()=>cove.ai.generate('Test prompt').then(text=>document.getElementById('status').textContent=text).catch(error=>document.getElementById('status').textContent=error.message);
+document.getElementById('ai').onclick=()=>cove.ai.generate('Test prompt').then(text=>document.getElementById('status').textContent=text).catch(error=>{
+  window.modelErrorCode=error.code;
+  document.getElementById('status').textContent=error.message;
+});
 document.getElementById('local-ai').onclick=async()=>{
   const status=document.getElementById('status');
   status.textContent='Waiting for local text';
@@ -225,6 +228,7 @@ try {
   await app("document.getElementById('ai').click()");
   await until(()=>app("document.getElementById('status').textContent.includes('AI is disabled')"), "disabled AI feedback");
   assert.equal(await evaluate("document.getElementById('review').open"),false);
+  assert.equal(await app("window.modelErrorCode"), "model_unavailable");
   pass("Disabled AI fails before showing model review");
   await app("cove.sql.execute('INSERT INTO notes VALUES(?)',['Saved note'])");
   await app("document.getElementById('attach').click()");
@@ -268,6 +272,7 @@ try {
   await until(()=>evaluate("!document.getElementById('review').open"),"cancel pending review");
   await until(()=>app("document.getElementById('status').textContent.includes('cancelled before admission')"),"cancel outcome");
   assert.equal(await evaluate("document.getElementById('taskState').textContent"),"No model task in this session.");
+  assert.equal(await app("window.modelErrorCode"), "cancelled");
   pass("SDK cancellation closes pending review without admitting AI work");
   await app("document.getElementById('ai').click()");
   await until(()=>evaluate("document.getElementById('review').open"),"second simulation review");

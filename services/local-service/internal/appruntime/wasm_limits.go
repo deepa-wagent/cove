@@ -5,11 +5,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"slices"
 )
 
-// Package byte limits do not bound decoded sizes. In particular, a local
-// declaration is run-length encoded and wazero expands it before type checking.
-// Charge all modules before compiling any of them.
+// Local declarations are run-length encoded. Bound their expanded count and
+// the total number of section entries across every module in the package.
 const (
 	maxWasmFunctionLocals = 50_000
 	maxWasmPackageLocals  = 1 << 20
@@ -20,14 +20,16 @@ type wasmBudget struct {
 	locals, entries uint64
 }
 
-// Walk only section and function framing and the local declaration prefixes.
-// The compiler remains responsible for instruction and type validation.
+// Walk section and function framing without allocating from module counts.
+// The sandboxed browser validates instructions and types when compiling.
 func (b *wasmBudget) checkModule(raw []byte) error {
 	rest, ok := bytes.CutPrefix(raw, []byte("\x00asm\x01\x00\x00\x00"))
 	if !ok {
 		return errors.New("expected a version 1 module")
 	}
 	module := wasmBytes(rest)
+	last := -1
+	var functions, bodies uint64
 	for len(module) > 0 {
 		id := module[0]
 		module = module[1:]
@@ -35,21 +37,39 @@ func (b *wasmBudget) checkModule(raw []byte) error {
 		if !ok {
 			return errors.New("invalid section length")
 		}
-		// Custom, start and data count sections do not start with a vector.
-		if id == 0 || id == 8 || id == 12 {
+		if id == 0 { // Custom sections may appear anywhere.
+			if _, ok := section.block(); !ok {
+				return errors.New("invalid custom section name")
+			}
 			continue
 		}
+		// Tag (13) follows memory. Data count (12) precedes code.
+		rank := slices.Index([]byte{1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11}, id)
+		if rank <= last {
+			return errors.New("unknown, duplicate or out-of-order section")
+		}
+		last = rank
 		count, ok := section.u32()
-		if !ok || count > uint64(len(section)) {
+		if id == 8 || id == 12 { // Start and data count contain a single integer.
+			if !ok || len(section) != 0 {
+				return errors.New("invalid scalar section")
+			}
+			continue
+		}
+		if !ok || count > uint64(len(section)) || (count == 0 && len(section) != 0) {
 			return errors.New("invalid section entry count")
 		}
 		b.entries += count
 		if b.entries > maxWasmSectionEntries {
 			return errors.New("too many WebAssembly section entries in package")
 		}
+		if id == 3 {
+			functions = count
+		}
 		if id != 10 { // code section
 			continue
 		}
+		bodies = count
 		for range count {
 			body, ok := section.block()
 			if !ok {
@@ -62,6 +82,9 @@ func (b *wasmBudget) checkModule(raw []byte) error {
 		if len(section) != 0 {
 			return errors.New("trailing bytes in code section")
 		}
+	}
+	if functions != bodies {
+		return errors.New("function and code counts differ")
 	}
 	return nil
 }
@@ -93,6 +116,9 @@ func (b *wasmBudget) checkLocals(body wasmBytes) error {
 			}
 			body = body[width:]
 		}
+	}
+	if len(body) == 0 || body[len(body)-1] != 0x0b {
+		return errors.New("function body lacks an end marker")
 	}
 	return nil
 }

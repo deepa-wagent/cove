@@ -1173,7 +1173,9 @@ test("only unacknowledged tab commits report an unknown outcome on pagehide or t
     await f.emit({type:"response", id, documentId:"other", value:{ok:true}});
     if (reason === "pagehide") f.listeners.get("pagehide")({persisted:true});
     else for (const expire of timers) expire();
-    const expected = reason === "pagehide" ? /cancelled/ : /interrupted/;
+    const expected = reason === "pagehide"
+      ? {code:"cancelled", message:/cancelled/}
+      : {code:"timeout", message:/interrupted/};
     await assert.rejects(list, expected);
     await assert.rejects(review, expected);
     await assert.rejects(commit, {code:"tab_commit_unknown", message:/unknown.*this copy.*pending return/});

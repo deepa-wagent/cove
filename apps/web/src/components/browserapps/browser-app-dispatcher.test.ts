@@ -139,6 +139,24 @@ test("legacy host tools work without a document ID and stale requests stay silen
   expect(handleTool).toHaveBeenCalledExactlyOnceWith("ui.toast", request.params);
 });
 
+test("model permission and review failures keep distinct SDK error codes", async () => {
+  const { app, dispatcher, ask, rpc, send } = setup();
+  const request = { method: "ai.generate", params: { prompt: "Test" } };
+  app.grants = [];
+  await dispatcher.dispatch({ ...request, id: "denied" });
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ id: "denied", code: "permission_denied" }));
+  expect(ask).not.toHaveBeenCalled();
+
+  app.grants.push("ai.generate");
+  app.providerId = "external";
+  app.cloudEnabled = true;
+  vi.spyOn(client, "request").mockResolvedValue({ name: "External", endpoint: "https://example.invalid" });
+  ask.mockResolvedValue(false);
+  await dispatcher.dispatch({ ...request, id: "declined" });
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ id: "declined", code: "cancelled" }));
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 test.each(["lookup", "approval"])("enabling local-only during external %s stops model admission", async phase => {
   const { dispatcher, app, props, rpc, send, ask } = setup();
   app.providerId = "external";

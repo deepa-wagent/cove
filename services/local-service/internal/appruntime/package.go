@@ -224,6 +224,21 @@ func validatePackage(pkg *Package) (*Package, error) {
 	if err := checkHostVersion(header.Minimum); err != nil {
 		return nil, err
 	}
+	var budget wasmBudget
+	for name, raw := range pkg.Files {
+		if path.Ext(name) == ".html" && regexp.MustCompile(`(?i)<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["']?(?:https?:|//)`).Match(raw) {
+			return nil, fmt.Errorf("%s loads remote code or styles; bundle dependencies locally instead of using a CDN", name)
+		}
+		if !supportedResource(name) {
+			return nil, fmt.Errorf("unsupported app resource type %q", name)
+		}
+		if strings.EqualFold(path.Ext(name), ".wasm") {
+			if err := budget.checkModule(raw); err != nil {
+				return nil, fmt.Errorf("invalid WebAssembly module %q: %w", name, err)
+			}
+			pkg.HasWasm = true
+		}
+	}
 	if err := decodeStrict(pkg.Files["manifest.json"], &pkg.Manifest); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
@@ -334,9 +349,6 @@ func validatePackage(pkg *Package) (*Package, error) {
 		}
 	}
 	if err := pkg.verifySignature(); err != nil {
-		return nil, err
-	}
-	if err := pkg.validateResources(); err != nil {
 		return nil, err
 	}
 	pkg.Warnings = authorWarnings(pkg)
