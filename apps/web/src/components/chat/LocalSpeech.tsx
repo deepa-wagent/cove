@@ -132,6 +132,7 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
   const queue = useRef<AutomaticReading[]>([]);
   const blocked = useRef(new Set<string>());
   const jobId = useRef<string | undefined>(undefined);
+  const pendingStops = useRef(new Set<string>());
   const audio = useRef<SpeechAudio | undefined>(undefined);
   const opening = useRef<AudioContext | undefined>(undefined);
   const paused = useRef(false);
@@ -149,20 +150,29 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
     resolve?.(choice);
   }, []);
 
-  const releaseJob = useCallback(() => {
+  const flushStops = useCallback(() => {
+    for (const id of pendingStops.current) {
+      if (id !== jobId.current) void api.stopSpeech(id).catch(() => {});
+    }
+    pendingStops.current.clear();
+  }, []);
+
+  const releaseJob = useCallback((replacingPreview = false) => {
     drained.current?.();
     drained.current = undefined;
     controller.current?.abort();
     controller.current = undefined;
-    const id = jobId.current;
+    if (jobId.current) pendingStops.current.add(jobId.current);
     jobId.current = undefined;
-    if (id) void api.stopSpeech(id).catch(() => {});
-  }, []);
+    // The next preview may reuse the same job. Wait for its ID before
+    // sending a DELETE that could stop the new player.
+    if (!replacingPreview) flushStops();
+  }, [flushStops]);
 
-  const release = useCallback(() => {
+  const release = useCallback((replacingPreview = false) => {
     decide("cancel");
     epoch.current++;
-    releaseJob();
+    releaseJob(replacingPreview);
     audio.current?.close();
     audio.current = undefined;
     void opening.current?.close().catch(() => {});
@@ -173,7 +183,7 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
     setPlayback(undefined);
   }, [decide, releaseJob]);
 
-  const stop = useCallback(() => {
+  const reset = useCallback((replacingPreview: boolean) => {
     // Later streaming events from an interrupted answer must not restart it.
     if (readingRef.current?.generationId) blocked.current.add(readingRef.current.generationId);
     if (active.current) blocked.current.add(active.current.id);
@@ -182,8 +192,9 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
     active.current = undefined;
     queue.current = [];
     setQueued(0);
-    release();
+    release(replacingPreview);
   }, [release]);
+  const stop = useCallback(() => reset(false), [reset]);
   const cancelAutomatic = useCallback((generationId?: string) => {
     if (generationId) blocked.current.add(generationId);
     if (readingRef.current?.automatic && (!generationId || readingRef.current.generationId === generationId)) stop();
@@ -255,7 +266,7 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
       setPlayback(value => value && {...value, ...reading, exporting: false, job: undefined});
     } else {
       if (reading.automatic) release();
-      else stop();
+      else reset(reading.kind === "preview" && readingRef.current?.kind === "preview");
       setPlayback({...reading, phase: "preparing"});
       opening.current = openSpeechContext();
       if (reading.streaming) stream.current = {blobs: [], bytes: 0};
@@ -282,10 +293,15 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
         return "stopped";
       }
       if (version !== epoch.current) {
-        void api.stopSpeech(job.id).catch(() => {});
+        if (reading.kind === "preview" && readingRef.current?.kind === "preview" && !jobId.current) {
+          pendingStops.current.add(job.id);
+        } else if (job.id !== jobId.current) {
+          void api.stopSpeech(job.id).catch(() => {});
+        }
         return "stopped";
       }
       jobId.current = job.id;
+      flushStops();
       if (reading.presetId) rememberSpeechPreset(reading.presetId);
       const abort = new AbortController();
       controller.current = abort;

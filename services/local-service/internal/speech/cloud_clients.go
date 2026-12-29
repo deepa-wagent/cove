@@ -38,7 +38,16 @@ func providerStream(ctx context.Context, client *http.Client, providerID, key st
 		}
 		endpoint = elevenAPI + "/v1/text-to-speech/" + profile.VoiceID + "/stream?output_format=pcm_24000"
 		body["model_id"] = profile.ModelID
-		body["voice_settings"] = map[string]float64{"speed": profile.Speed}
+		if !localPlaybackSpeed(providerID, profile.ModelID) {
+			settings := map[string]any{"speed": profile.Speed}
+			if v := profile.ElevenLabs; v != nil {
+				settings["stability"] = v.Stability
+				settings["similarity_boost"] = v.SimilarityBoost
+				settings["style"] = v.Style
+				settings["use_speaker_boost"] = v.UseSpeakerBoost
+			}
+			body["voice_settings"] = settings
+		}
 	case "fish-audio":
 		endpoint = fishAPI + "/v1/tts"
 		body["format"] = "pcm"

@@ -16,7 +16,8 @@ test("cloud profiles are optional, support per-language voices and exclude crede
   const settings: SpeechSettings = {
     ...fixture, mode: "auto", provider: "elevenlabs",
     cloud_profiles: {
-      elevenlabs: { model_id: "eleven_flash_v2_5", voice_id: "example", speed: 1, language_voices: { zh: "other" } },
+      elevenlabs: { model_id: "eleven_flash_v2_5", voice_id: "example", speed: 1, language_voices: { zh: "other" },
+        elevenlabs: {stability: .5, similarity_boost: .75, style: 0, use_speaker_boost: false} },
       "fish-audio": { model_id: "s3-pro", voice_id: "voice", speed: 1.2, latency: "balanced", skip_answer_confirmation: true, auto_read_approved: false },
     },
   };

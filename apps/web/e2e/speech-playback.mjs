@@ -52,15 +52,19 @@ export async function runSpeechPlayback({api,cdp,evaluate,until,click,fill,snaps
     const label="Download "+format.toUpperCase();
     await until(`!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)})`);
     await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
-    let file;
-    for(let i=0;i<150&&!file;i++) {
+    // Chrome can reserve the final name before the download is complete.
+    let file, audio;
+    for(let i=0;i<150;i++) {
       await pause(100);
-      file=(await readdir(dir)).find(name=>name.endsWith("."+format));
+      const files=await readdir(dir);
+      file=files.find(name=>name.endsWith("."+format));
+      if(!file || files.some(name=>name.endsWith(".crdownload"))) continue;
+      audio=await readFile(path.join(dir,file));
+      if(audio.length>4096) break;
     }
     assert(file,"Download failed for "+format);
     assert(!file.startsWith("cove-reading."),"Expected a title-based filename");
-    const audio=await readFile(path.join(dir,file));
-    assert(audio.length>4096);
+    assert(audio?.length>4096,"Incomplete "+format+" download");
     if(format==="wav") assert.equal(audio.toString("ascii",0,4),"RIFF");
     if(format==="mp3") assert.equal(audio.readUInt16BE() & 0xffe0,0xffe0);
     if(format==="m4a") assert.equal(audio.toString("ascii",4,8),"ftyp");

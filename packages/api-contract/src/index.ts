@@ -568,6 +568,12 @@ export interface LocalProcessingResult { text?: string; pages?: string[]; png_ba
 export interface SpeechProfile { voice_id: string; speed: number; noise_scale: number; temperature: number }
 export type SpeechProviderId = "elevenlabs" | "anytospeech" | "fish-audio";
 export interface CloudSpeechProfile {
+  elevenlabs?: {
+    stability: number;
+    similarity_boost: number;
+    style: number;
+    use_speaker_boost: boolean;
+  };
   auto_read_approved?: boolean;
   skip_answer_confirmation?: boolean;
   latency?: "normal" | "balanced" | "low";

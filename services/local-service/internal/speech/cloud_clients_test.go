@@ -45,6 +45,8 @@ func TestSpeechProviderPCMContracts(t *testing.T) {
 	}{
 		{"elevenlabs", "voice_1", "eleven_flash_v2_5", "https://api.elevenlabs.io/v1/text-to-speech/voice_1/stream?output_format=pcm_24000",
 			`{"text":"sample","model_id":"eleven_flash_v2_5","voice_settings":{"speed":1.1}}`},
+		{"elevenlabs", "voice_1", "eleven_v3", "https://api.elevenlabs.io/v1/text-to-speech/voice_1/stream?output_format=pcm_24000",
+			`{"text":"sample","model_id":"eleven_v3"}`},
 		{"fish-audio", "voice_2", "s3-pro", "https://api.fish.audio/v1/tts",
 			`{"text":"sample","reference_id":"voice_2","format":"pcm","sample_rate":24000,"prosody":{"speed":1.1}}`},
 		{"fish-audio", "", "s2.1-pro", "https://api.fish.audio/v1/tts",
