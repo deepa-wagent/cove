@@ -68,14 +68,15 @@ test("binary audio needs a page adapter even when the host advertises it", async
 
 test("starter requests cannot overlap and errors leave the next run usable", async () => {
   const {bridge} = fixture({ready: Promise.resolve()});
-  bridge.onRun(() => {});
+  let complete;
+  bridge.onRun((_, finish) => { complete = finish; });
   const first = bridge.run("first");
   await assert.rejects(bridge.run("second"), /already in progress/);
-  bridge.finish("", "Cancelled");
+  complete("", "Cancelled");
   await assert.rejects(first, /Cancelled/);
   const again = bridge.run("again");
   await Promise.resolve();
-  bridge.finish("42", "");
+  complete("42", "");
   assert.equal(await again, "42");
   const {bridge: failed} = fixture({ready: Promise.resolve()});
   failed.finish("", "Module failed to load");
@@ -100,6 +101,28 @@ test("delayed replies and exceptions cannot settle a later run", async () => {
   await new Promise(setImmediate);
   firstDone("obsolete", "");
   nextDone("correct", "");
+  assert.equal(await next, "correct");
+});
+
+test("a callback resumed after an await cannot finish a different run", async () => {
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  const {bridge} = fixture({ready: Promise.resolve(), sql: {query: () => "old"}});
+  let complete, callback;
+  bridge.onRun(async (input, finish) => {
+    if (input === "second") { complete = finish; return; }
+    callback = bridge.call("sql.query", "[]", async json => {
+      started.resolve();
+      await resume.promise;
+      bridge.finish(json, "");
+    });
+    await started.promise;
+    throw new Error("first run failed");
+  });
+  await assert.rejects(bridge.run("first"), /first run failed/);
+  const next = bridge.run("second");
+  resume.resolve();
+  await callback;
+  complete("correct", "");
   assert.equal(await next, "correct");
 });
 
@@ -147,10 +170,11 @@ test("resource load errors during startup and normal operation do not abort a ru
   vm.runInContext(source, env);
   vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], env);
   for (const handle of handlers) handle({target: {tagName: "IMG"}});
-  env.CoveBridge.onRun(() => {});
+  let complete;
+  env.CoveBridge.onRun((_, finish) => { complete = finish; });
   const running = env.CoveBridge.run("test");
   await new Promise(setImmediate);
   assert.equal(handlers.size, 0);
-  env.CoveBridge.finish("42", "");
+  complete("42", "");
   assert.equal(await running, "42");
 });

@@ -56,7 +56,10 @@
   }
 
   function finish(resultJSON, errorText, code) {
-    const run = callbackRun ?? pending;
+    const run = callbackRun;
+    // Outside synchronous dispatch there is no reliable way to identify the
+    // caller. An async handler must use the closure supplied by onRun.
+    if (!run && pending) throw failure("Use the run completion callback after awaiting.", "callback_failed");
     if (!run && errorText) failStartup(failure(errorText, code || "startup_failed"));
     else settle(run, resultJSON, errorText && failure(errorText, code || callbackRun?.errorCode || "request_failed"));
   }
@@ -89,13 +92,13 @@
       if (pending) throw failure("A run is already in progress.", "busy");
       return new Promise((resolve, reject) => {
         const run = pending = {resolve, reject};
-        // An optional completion closure also covers custom async JS handlers.
+        // Carry the run identity across awaits in custom JS and async bindings.
         void dispatch(run, handler, input, (json, error, code) =>
           settle(run, json, error && failure(error, code || "request_failed")));
       });
     },
     async call(method, argsJSON, done) {
-      const run = callbackRun ?? pending;
+      const run = callbackRun;
       let json = "", message = "", code = "";
       try {
         if (terminal) throw terminal;

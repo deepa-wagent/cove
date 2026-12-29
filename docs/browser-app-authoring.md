@@ -2016,7 +2016,9 @@ method name and positional arguments. Java, Kotlin, Swift and Rust accept
 the argument array as JSON text. Go, Python and Dart serialize a list.
 Success delivers JSON text, including `null` for cancellation where supported.
 Failures deliver error text through the language's callback or result type.
-Complete each starter run once with the binding's finish helper.
+Complete each starter run once with the binding's finish helper. In custom
+JavaScript, use the completion callback passed to `onRun((input, complete) => ...)`
+when finishing after an `await` or timer. It stays bound to the original run.
 
 `web/bridge.js` adapts calls to the host-provided `/cove-sdk.js`. Use
 `supports` to check method availability. Permissions and reviews still apply.
