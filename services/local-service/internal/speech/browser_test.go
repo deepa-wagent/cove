@@ -115,18 +115,36 @@ func TestBrowserSpeechOptionsAndFishReading(t *testing.T) {
 	}
 }
 
-type unavailableSpeechStore struct{ credentials.SecretStore }
+type unavailableSpeechStore struct {
+	credentials.SecretStore
+	unavailable string
+}
 
-func (unavailableSpeechStore) Exists(context.Context, string) (bool, error) {
-	return false, errors.New("private store error")
+func (s unavailableSpeechStore) Exists(ctx context.Context, account string) (bool, error) {
+	if account == s.unavailable {
+		return false, errors.New("private store error")
+	}
+	return s.SecretStore.Exists(ctx, account)
 }
 
 func TestBrowserSpeechUnavailableKeychain(t *testing.T) {
+	ctx := t.Context()
 	m, secrets := newCloudJobManager(t, nil)
 	enableCloudReading(t, m)
-	m.cloud.secrets = unavailableSpeechStore{secrets}
-	if _, err := m.BrowserSpeechOptions(t.Context()); !errors.Is(err, errSpeechKey) {
-		t.Fatal("A failed credential check must not silently select local speech.")
+	if err := secrets.ReplaceAfterValidation(ctx, speechAccount("fish-audio"), 0, credentials.Secret{Value: "fish-fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"elevenlabs", "fish-audio"} {
+		m.cloud.secrets = unavailableSpeechStore{secrets, speechAccount(id)}
+		options, err := m.BrowserSpeechOptions(ctx)
+		if !errors.Is(err, errSpeechKey) || len(options.Providers) != 0 {
+			t.Fatalf("A failed %s lookup returned a partial voice list or hid the error.", id)
+		}
+	}
+	m.cloud.secrets = secrets
+	options, err := m.BrowserSpeechOptions(ctx)
+	if err != nil || options.Selected != "elevenlabs" || len(options.Providers) != 2 {
+		t.Fatal("Expected only the two configured providers after Keychain recovery.", err)
 	}
 }
 

@@ -99,11 +99,12 @@ func (m *Manager) BrowserSpeechOptions(ctx context.Context) (BrowserOptions, err
 	out := BrowserOptions{Providers: []BrowserProvider{}}
 	for _, p := range cloudCatalog {
 		configured, err := m.cloud.hasKey(ctx, p.ID)
-		if err != nil && p.ID == s.Provider {
-			// A failed Keychain check must not redirect the panel to local speech.
+		if err != nil {
+			// A partial list would discard the panel's selected voice, which
+			// can belong to any configured provider.
 			return BrowserOptions{}, errSpeechKey
 		}
-		if err != nil || !configured {
+		if !configured {
 			continue
 		}
 		profile, ok := s.CloudProfiles[p.ID]
