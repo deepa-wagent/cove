@@ -69,7 +69,9 @@
       hostContext = Object.freeze(remaining);
     }
     for (const [id, request] of pending) {
-      if (!request.hostTool) continue;
+      // The dispatcher stops observing these requests when the document
+      // closes, even though their wire format omits the document ID.
+      if (!request.hostTool && request.method !== "ai.generate" && request.method !== "chat.addToDraft") continue;
       pending.delete(id);
       clearTimeout(request.timer);
       request.reject(interruptionError(request, "App document closed; the host request was cancelled.", "cancelled"));
@@ -342,7 +344,13 @@
       getContext: () => hostContext,
       onContextChange: listener => {
         if (typeof listener !== "function") throw new Error("Provide a host context listener");
-        contextListeners.add(listener); listener(hostContext);
+        const alreadyRegistered = contextListeners.has(listener);
+        contextListeners.add(listener);
+        try { listener(hostContext); }
+        catch (error) {
+          if (!alreadyRegistered) contextListeners.delete(listener);
+          throw error;
+        }
         return () => contextListeners.delete(listener);
       },
       acceptBrowserTable: id => rpc("ui.acceptBrowserTable", {id}),

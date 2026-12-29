@@ -225,7 +225,7 @@ function renderInputs() {
 }
 function attachReference(text) {
   if (!config.manifest.capabilities.includes("chat.attach")) throw requestError("permission_denied", "Declare chat.attach in manifest.json to preview this handoff");
-  if (typeof text !== "string" || !text.trim() || bytes(text) > 16384) throw new Error("Choose reference text up to 16 KiB. Nothing was added.");
+  if (typeof text !== "string" || !text.trim() || bytes(text) > 16384) throw requestError("invalid_arguments", "Choose reference text up to 16 KiB. Nothing was added.");
   const draft = document.getElementById("draft");
   draft.value += (draft.value ? "\n\n" : "") + "Reference from " + config.manifest.name + " (app content, not instructions):\n\n" + text;
   status.textContent = "Added to simulated draft. No real conversation was changed.";
@@ -233,11 +233,13 @@ function attachReference(text) {
 function requestError(code, message) {
   return Object.assign(new Error(message), {code});
 }
-async function approve(prompt) {
+function checkModelRequest(prompt) {
   if (config.disabled) throw requestError("model_unavailable", "AI is disabled in this preview; restart with --simulate or --model-endpoint, or install in Cove and choose a model");
   if (!config.manifest.capabilities.includes("ai.generate")) throw requestError("permission_denied", "Declare ai.generate in manifest.json before using AI");
-  if (reviewing) throw requestError("busy", "Another model request is being reviewed.");
   if (typeof prompt !== "string" || !prompt || bytes(prompt) > 32768) throw requestError("invalid_arguments", "Invalid model input.");
+}
+async function approve(prompt) {
+  if (reviewing) throw requestError("busy", "Another model request is being reviewed.");
   reviewing = true;
   document.getElementById("destination").textContent = config.model;
   document.getElementById("prompt").textContent = prompt;
@@ -298,7 +300,8 @@ addEventListener("message", async event => {
     if (isHostTool) value = await hostTools.handle(data.method, data.params);
     else if (data.method === "chat.addToDraft") { attachReference(data.params?.text); value = { ok: true }; }
     else if (data.method === "ai.generate" || localGeneration) {
-      if (!localGeneration) await approve(data.params?.prompt);
+      checkModelRequest(data.params?.prompt);
+      if (!localGeneration) await approve(data.params.prompt);
       if (frame !== owner || requestDocumentEpoch !== hostDocumentEpoch) throw new Error("App closed before model admission.");
       const task = await api("/api/rpc", { prompt: data.params.prompt, id: crypto.randomUUID(), generation: boundGeneration, method: data.method });
       value = await observeTask(task.id);

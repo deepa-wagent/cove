@@ -40,7 +40,7 @@ document.getElementById('local-ai').onclick=async()=>{
   const status=document.getElementById('status');
   status.textContent='Waiting for local text';
   try { status.textContent=await cove.ai.generateLocal('Local preview prompt'); }
-  catch(error) { status.textContent=error.message; }
+  catch(error) { window.modelErrorCode=error.code; status.textContent=error.message; }
 };
 </script></body></html>`;
 await writeFile(path.join(appDirectory, "index.html"), html);
@@ -129,6 +129,7 @@ try {
   pass("The packaged WebAssembly export round-trips through the SQLite SDK");
   await app("document.getElementById('local-ai').click()");
   await until(() => app("document.getElementById('status').textContent.includes('AI is disabled in this preview')"), "local generation disabled by default");
+  assert.equal(await app("window.modelErrorCode"), "model_unavailable");
   assert.equal(await evaluate("document.getElementById('taskState').textContent"), "No model task in this session.");
   assert.equal(await evaluate("document.getElementById('review').open"), false);
   pass("Local generation refuses a preview without an endpoint or explicit simulation");
@@ -265,7 +266,19 @@ try {
   await writeFile(path.join(appDirectory,"manifest.json"),JSON.stringify(manifest));
   await until(()=>evaluate("document.getElementById('status').textContent==='Source is valid again. Preview data retained.'"),"source repair feedback");
   pass("Invalid intermediate edits preserve the last valid preview and clear after repair");
-  await stop(); await start(true);
+  await stop();
+  await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify({...manifest, capabilities: []}));
+  await start(true);
+  for (const method of ["ai.generate", "ai.generateLocal", "chat.addToDraft"]) {
+    assert.equal(await app(`cove.${method}('Test').catch(error => error.code)`), "permission_denied");
+  }
+  assert.equal(await evaluate("document.getElementById('review').open"), false);
+  assert.equal(await evaluate("document.getElementById('taskState').textContent"), "No model task in this session.");
+  pass("Missing model and draft capabilities return permission errors before review or execution");
+  await stop();
+  await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify(manifest));
+  await start(true);
+  assert.equal(await app("cove.ai.generateLocal('').catch(error => error.code)"), "invalid_arguments");
   await app("document.getElementById('ai').click()");
   await until(()=>evaluate("document.getElementById('review').open"),"simulation review");
   await app("cove.ai.cancel()");

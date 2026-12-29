@@ -139,6 +139,18 @@ test("legacy host tools work without a document ID and stale requests stay silen
   expect(handleTool).toHaveBeenCalledExactlyOnceWith("ui.toast", request.params);
 });
 
+test("unavailable local models and denied draft attachments have actionable codes", async () => {
+  const { app, dispatcher, ask, rpc, send, attach } = setup();
+  app.providerId = "external";
+  await dispatcher.dispatch({ id: "local", documentId: "current", method: "ai.generateLocal", params: { prompt: "Test" } });
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ id: "local", code: "model_unavailable" }));
+  await dispatcher.dispatch({ id: "draft", method: "chat.addToDraft", params: { text: "Test" } });
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ id: "draft", code: "permission_denied" }));
+  expect(attach).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 test("model permission and review failures keep distinct SDK error codes", async () => {
   const { app, dispatcher, ask, rpc, send } = setup();
   const request = { method: "ai.generate", params: { prompt: "Test" } };

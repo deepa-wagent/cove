@@ -45,7 +45,7 @@ export async function generateForApp({
   if (!target?.provider_id || !target.model_id)
     throw appRequestError("model_unavailable", "Choose a model in Chat or App settings before using AI");
   if (local && target.provider_id !== "cove-local")
-    throw new Error("Choose a managed on-device model in Chat or App settings");
+    throw appRequestError("model_unavailable", "Choose a managed on-device model in Chat or App settings");
 
   let approved = false;
   let destination = "";
@@ -98,6 +98,6 @@ async function observeTask(app: BrowserApp, id: string, task: Task, signal: Abor
   return task.result ?? "";
 }
 
-function appRequestError(code: string, message: string) {
+export function appRequestError(code: string, message: string) {
   return Object.assign(new Error(message), { code });
 }
