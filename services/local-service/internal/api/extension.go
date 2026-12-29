@@ -68,6 +68,8 @@ func (s *Server) extensionHandler() http.Handler {
 	s.extensionClippingRoutes(mux)
 	s.extensionSelectionRoutes(mux)
 	mux.HandleFunc("POST "+extensionPrefix+"speech", s.requireExtension(s.extensionSpeech))
+	mux.HandleFunc("GET "+extensionPrefix+"speech/options", s.requireExtension(s.extensionSpeechOptions))
+	mux.HandleFunc("POST "+extensionPrefix+"speech/cloud", s.requireExtension(s.extensionCloudSpeech))
 	mux.HandleFunc("POST "+extensionPrefix+"transcribe/{model}", s.requireExtension(func(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
 		model, err := localmodels.Lookup(r.PathValue("model"))
 		if err != nil || model.Role != "transcription" {

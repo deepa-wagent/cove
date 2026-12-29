@@ -67,11 +67,15 @@ func cloudProvider(id string) (CloudProvider, error) {
 
 func speechAccount(id string) string { return "cove-speech/" + id }
 
-func (c *cloudSpeech) configured(ctx context.Context, id string) bool {
+func (c *cloudSpeech) hasKey(ctx context.Context, id string) (bool, error) {
 	if c.secrets == nil {
-		return false
+		return false, nil
 	}
-	ok, err := c.secrets.Exists(ctx, speechAccount(id))
+	return c.secrets.Exists(ctx, speechAccount(id))
+}
+
+func (c *cloudSpeech) configured(ctx context.Context, id string) bool {
+	ok, err := c.hasKey(ctx, id)
 	return err == nil && ok
 }
 

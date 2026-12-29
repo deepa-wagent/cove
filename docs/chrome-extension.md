@@ -5,6 +5,14 @@ Ask Cove sends selected text and an optional question to an installed on-device 
 The browser client source and its packaging instructions are in the
 [cove-extension repository](https://github.com/tokenfunplus/cove-extension).
 
+## Reading aloud
+
+Ask Cove 0.15.0 can use Fish Audio, ElevenLabs or AnyToSpeech configured in **Settings → Speech** on a compatible Mac build. In Chrome open **Reading desk → Settings → Read aloud**. The panel starts with the Mac selection. Choose a provider, model, voice and speed for this panel or choose **Use Mac settings** to restore the saved controls. Older services support local voices only.
+
+Choose **Cove voices** on the selection toolbar or **Read** in the side panel. You can also listen to an answer, an article or PDF text. Confirm the named provider and character count before each cloud reading. Pause and resume the current passage or stop to cancel remaining work. A provider may charge for text already submitted. The toolbar speaker always uses a local voice.
+
+While Ask Cove prepares a cloud passage, another reading cannot interrupt it. You can adjust desktop volume without stopping the passage. Changing the default provider, replacing or removing the selected key, or revoking the Chrome pairing stops synthesis.
+
 ## Try it locally
 
 1. Open Cove and install a chat model under **Settings → On this Mac**.
@@ -20,7 +28,7 @@ different workspace selection. See [ADR 0086](adr/0086-select-the-chrome-chat-mo
 
 Pairing connects Ask Cove to this Mac. Chrome controls access to each page.
 
-<img src="images/chrome-extension-settings.png" width="590" alt="Cove settings with pairing controls and instructions for enabling Ask Cove on a webpage">
+<img src="images/chrome-extension-settings.png" width="590" alt="Cove settings with Chrome pairing controls, cloud reading consent and instructions for enabling Ask Cove on a webpage">
 
 1. For a single highlight, select text and right-click **Save to Reading Inbox**.
    Choose a destination in **Highlights** the first time. No permanent site
@@ -166,10 +174,10 @@ preserve its shelf. The public Beta 23 DMG lacks the reader and voice routes.
 * **Capture** accepts an image, a visible tab or a window chosen in Chrome.
   Review or crop before sending to SmolVLM or InternVL. **Extract text** uses
   Apple Vision and removes the attachment. The service accepts PNG up to 4 MiB.
-* Install a speech model in Cove for **Read** and **Listen**. Install a local
+* Install a speech model in Cove for local playback or choose a [cloud voice](#reading-aloud). Install a local
   transcription model for **Dictate** or **Transcribe audio**. A recording
   stops at two minutes. Review the transcript before sending. Chrome handles
-  capture and microphone permission. No remote speech service is used.
+  capture and microphone permission. Transcription stays on the Mac.
 * The PDF original view uses PDFKit and a selectable text layer. Highlights
   are stored separately. Reopen the same text PDF to restore them. A PDF is
   limited to 4 MiB and 50 pages. Scans without a text layer are unsupported.

@@ -139,7 +139,9 @@ Project data, extracted sections and original-byte blobs are stored unencrypted 
 
 ## Speech
 
-**On this Mac** is the default. Local workers use installed voices and receive no Provider Keys. Installation contacts public model hosts. Local-only answers, readings for Mini Apps, phone and extension use local speech.
+**On this Mac** is the default. Local workers use installed voices and receive no Provider Keys. Installation contacts public model hosts. Local-only desktop answers, Mini Apps, phone readings and the Chrome toolbar speaker use local speech.
+
+**Ask Cove for Chrome** can show the paired Mac's configured speech providers, models, voice IDs and speeds. Only the Mac can use their keys. If you approve a cloud reading in the panel, Cove sends the text being read and voice settings to the named provider. This applies to selections, articles, PDF text and answers. The panel asks on every cloud reading, including retries that need new synthesis. Desktop approval preferences do not apply. Choosing a cloud voice does not change the on-device chat model.
 
 **Cloud speech** is optional. Testing a key or loading voices contacts the selected provider without sending a sample. Cove stores the key separately in macOS Keychain. Preview sends the sample to the named provider. Cove asks before sending an answer or selection unless you choose to remember approval for that provider. This choice applies across chats on this Mac and can be changed in [Speech settings](local-speech.md#connections-and-privacy). Enabling automatic Debate reading asks once for new completed participant turns until disabled. Your speech provider receives the reading text, model and voice choices and normal connection metadata. Its own data retention and pricing apply. Stopping local playback cannot retract text already submitted.
 
