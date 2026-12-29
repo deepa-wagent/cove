@@ -30,24 +30,24 @@ test("Cove Intent is visible before any search and shares one opt-in installatio
   vi.spyOn(localModels, "getLocalModels").mockResolvedValue([]);
   const actions = vi.spyOn(localSuggestions, "intentModel").mockImplementation(async action => {
     const installed = action === "install" || action === "update";
-    return { installed, revision: installed ? 1 : 0 };
+    return { installed, revision: installed ? 2 : 0 };
   });
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><LocalModelsPanel manage /></QueryClientProvider>);
   const card = () => within(screen.getByRole("article", { name: "Cove Intent" }));
   expect(card().getByText("Suggested Mac memory · 8 GB+")).toBeTruthy();
   expect(await card().findByRole("button", { name: "Install Cove Intent" })).toBeTruthy();
-  expect(card().getByText(/Optional · ~156 KB/)).toBeTruthy();
+  expect(card().getByText(/Optional · ~292 KB/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Discover" }));
   expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
   const first = within(screen.getAllByRole("article")[0]);
   expect(first.getByText("Cove Intent")).toBeTruthy();
   expect(actions.mock.calls).toEqual([["status"]]);
   await user.click(first.getByRole("button", { name: "Install Cove Intent" }));
-  expect(await first.findByText("Installed · Revision 1")).toBeTruthy();
+  expect(await first.findByText("Installed · Revision 2")).toBeTruthy();
   expect(first.queryByRole("button", { name: "Uninstall" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Installed" }));
-  expect(card().getByText("Installed · Revision 1")).toBeTruthy();
+  expect(card().getByText("Installed · Revision 2")).toBeTruthy();
   expect(screen.queryByText("More local models")).toBeNull();
   await user.click(card().getByRole("button", { name: "Uninstall" }));
   expect(await card().findByRole("button", { name: "Install Cove Intent" })).toBeTruthy();
