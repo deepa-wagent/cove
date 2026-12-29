@@ -1,6 +1,35 @@
 // @vitest-environment node
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { pcmToMP3 } from "./speech-mp3-encoder";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+test("does not install the encoder on a window", async () => {
+  const page = { onmessage: vi.fn(), importScripts: vi.fn() };
+  const previous = page.onmessage;
+  vi.stubGlobal("self", page);
+  vi.stubGlobal("window", page);
+  await import("./speech-mp3.worker");
+  expect(page.onmessage).toBe(previous);
+});
+
+test("only accepts audio on the worker channel", async () => {
+  const worker = {
+    importScripts: vi.fn(), location: { origin: "http://localhost" },
+    postMessage: vi.fn(), onmessage: (_event: MessageEvent) => {},
+  };
+  vi.stubGlobal("self", worker);
+  await import("./speech-mp3.worker");
+  const data = new ArrayBuffer(10);
+  worker.onmessage(new MessageEvent("message", { origin: "https://other.invalid", data }));
+  expect(worker.postMessage).not.toHaveBeenCalled();
+  worker.onmessage(new MessageEvent("message", { data: "wrong type" }));
+  worker.onmessage(new MessageEvent("message", { data }));
+  expect(worker.postMessage.mock.calls).toEqual([[null], [null]]);
+});
 
 test.each([16000,22050,24000,44100,48000])("encodes mono speech at %i Hz in MPEG frames", async rate => {
   const bytes = new ArrayBuffer(44+rate);
