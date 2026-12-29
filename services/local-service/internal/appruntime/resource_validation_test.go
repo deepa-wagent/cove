@@ -118,16 +118,27 @@ func TestHTMLResourceValidation(t *testing.T) {
 	}
 }
 
-func TestDynamicLoaderResources(t *testing.T) {
+func TestScriptResourcesAreCheckedByPathOnly(t *testing.T) {
 	files := testPackage(t).Files
-	for file, script := range map[string]string{
-		"app.wasm":       `CoveBridge.wasm("app.wasm")`,
-		"python/main.js": `import(new URL("./python/main.js", document.baseURI).href)`,
-	} {
-		files["app.js"] = []byte(script)
-		if _, err := FromFiles(files); err == nil || !strings.Contains(err.Error(), file) {
-			t.Fatalf("expected missing %q, got %v", file, err)
-		}
+	files["index.html"] = []byte(`
+	  <script src="app.js"></script>
+	  <script src="bridge.js"></script>
+	  <script type="module" src="assets/chunk-421a.mjs"></script>`)
+	files["app.js"] = []byte{}
+	files["bridge.js"] = []byte(" \n")
+	files["assets/chunk-421a.mjs"] = []byte(`export const example = 'import("./optional.js")';`)
+	if _, err := FromFiles(files); err != nil {
+		t.Fatalf("empty scripts and arbitrary module names should be valid: %v", err)
+	}
+
+	// Script contents can include documentation or optional dynamic imports.
+	files["app.js"] = []byte(`const example = 'loader.wasm("app.wasm")';`)
+	if _, err := FromFiles(files); err != nil {
+		t.Fatalf("JavaScript text was treated as a required resource: %v", err)
+	}
+	delete(files, "assets/chunk-421a.mjs")
+	if _, err := FromFiles(files); err == nil || !strings.Contains(err.Error(), "assets/chunk-421a.mjs") {
+		t.Fatalf("expected the missing script path, got %v", err)
 	}
 }
 

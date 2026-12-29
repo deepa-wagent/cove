@@ -331,6 +331,25 @@ export PATH="/Applications/Cove.app/Contents/MacOS:$PATH"
    needed migrations, and increase `version`. Import the new package and choose
    Update for the existing copy. Test that its previous data remains available.
 
+## Load a compiled module
+
+Build the App outside Cove. Package the generated JavaScript, any required
+runtime files and local `.wasm` modules alongside the manifest and HTML.
+The desktop host checks static script and stylesheet references and validates
+WebAssembly without running it. Only packages with a valid module enable
+WebAssembly compilation. JavaScript string evaluation and network access
+remain blocked.
+
+Use a local ES module import to read the packaged bytes inside the sandbox.
+For a file named `math.wasm` next to the entry page, the default export of
+`await import(new URL("./math.wasm?cove-bytes", document.baseURI).href)`
+is a Base64 string. Decode it with `Uint8Array.from(atob(encoded), c => c.charCodeAt(0))`
+and pass the bytes and your runtime imports to `WebAssembly.instantiate`.
+Use the page SDK for host calls. Existing grants and prompt review still apply.
+
+Each function can declare up to 50,000 locals. Across all modules, the
+package limit is 1,048,576 locals and 524,288 top-level section vector entries.
+
 ## Design for Chat and full-page use
 
 Cove can open an installed copy in the right-hand Chat panel or at its stable
@@ -1959,109 +1978,3 @@ reads. For long excerpts, use small pages that fit the 256 KiB SQL result limit.
 Render saved text using `textContent` and preserve its line breaks. Start
 generation only after the user asks. Opening the ordinary Apps list, resizing
 the panel or reopening the notebook should simply display its saved records.
-
-## Build from another language (development preview)
-
-This preview targets desktop Apps running in the developer preview or
-installed in Cove on Mac. Paired phone execution is outside its scope.
-Use a matching development build of `coveapp` and Cove. Check that
-`coveapp --help` lists `init DIRECTORY --lang` and `build`. Earlier installers
-reject packages containing WebAssembly. The host version string alone cannot
-identify this preview.
-
-```sh
-coveapp doctor --lang go --host /Applications/Cove.app
-coveapp init local-query --lang go
-coveapp build local-query
-coveapp validate local-query/dist
-coveapp dev local-query/dist
-# In another terminal, or after stopping the preview
-coveapp pack local-query/dist local-query.coveapp
-```
-
-Use a new directory named with a lowercase app ID. Replace `go` with the
-language you want. Only the author needs the corresponding tools on PATH.
-
-| Language | Author tools | Starter source | Browser output |
-| --- | --- | --- | --- |
-| `java` | JDK 21 and Maven 3.9 | `src/main/java/App.java` | TeaVM JavaScript |
-| `kotlin` | JDK 21 and Maven 3.9 | `src/main/kotlin/App.kt` | TeaVM JavaScript |
-| `go` | Go 1.24 or later | `main.go` | WebAssembly with the matching Go runtime |
-| `swift` | Swift.org 6.3 or later and matching Swift SDK for WebAssembly, tested with 6.3.3 | `Sources/App.swift` | Embedded Swift WebAssembly |
-| `python` | Python with `transcrypt==3.9.4` in the active environment | `main.py` | Local JavaScript modules |
-| `rust` | Rust with `rustup target add wasm32-unknown-unknown` | `app.rs` | WebAssembly |
-| `dart` | Dart SDK with `dart:js_interop` and CSP compilation, tested with 3.14.5 | `main.dart` | JavaScript |
-
-Build only source projects you trust. Compilers and build plugins run locally
-with your user permissions and may download dependencies. Preview, import and
-installation use the built files only. These targets support browser-compatible
-libraries. TeaVM has limited reflection and no JNI. Transcrypt compiles a Python
-subset without CPython extensions. Swift uses Embedded Swift with a small set
-of browser imports. Xcode alone does not include this target. Native binaries,
-servers, JVM archives and source files cannot run inside a package.
-
-Edit the entry source for business logic, `web/index.html` for the interface
-and startup migrations, and `web/manifest.json` for identity and capabilities.
-The sample waits for the SDK and the language handler, calls
-`cove.sql.migrate([])` for the empty schema, then runs a parameterized SQLite
-query on each button press. Rebuild after editing. Run one build at a time
-per project. The CLI replaces an
-unchanged previous `dist` after validation. Move local edits back to the
-source tree first. Only distribute `dist` or its packed archive. Check the
-runtime and dependency notices required by your toolchain before distribution.
-
-Each template includes a language binding with query and generation helpers
-and a generic call for JSON-compatible SDK methods. For example, the Python
-binding can call `cove.call("ui.toast", ["Saved"], done)`. Use the documented
-method name and positional arguments. Java, Kotlin, Swift and Rust accept
-the argument array as JSON text. Go, Python and Dart serialize a list.
-Success delivers JSON text, including `null` for cancellation where supported.
-Failures deliver error text through the language's callback or result type.
-Complete each starter run once with the binding's finish helper. In custom
-JavaScript, use the completion callback passed to `onRun((input, complete) => ...)`
-when finishing after an `await` or timer. It stays bound to the original run.
-
-`web/bridge.js` adapts calls to the host-provided `/cove-sdk.js`. Use
-`supports` to check method availability. Permissions and reviews still apply.
-Methods that take JavaScript callbacks, such as `actions.register` and
-`ui.onContextChange`, need a JavaScript handler in the page. Handle live
-browser sessions and binary audio (`audio.open` and `audio.save`) directly
-in JavaScript as well. The bridge reports these methods as unsupported.
-Packages with a validated WebAssembly module enable browser module
-compilation. The loader
-imports `app.wasm?cove-bytes` as a release-local JavaScript module. Direct
-network requests, workers and JavaScript string evaluation remain blocked.
-The same 32 MiB expanded package and 512 resource limits apply.
-WebAssembly functions may declare up to 50,000 locals each. Across all
-modules, a package may contain up to 1,048,576 locals and 524,288 entries
-in top-level section vectors.
-
-Run `coveapp doctor` to check all seven toolchains. The optional `--host`
-accepts a trusted Cove application or CLI path and checks the target parser
-with a disposable package. It does not install anything. Build and validation
-check local script and stylesheet references, and validate WebAssembly
-modules without running them. Declare `ai.generate` in
-`web/manifest.json` before using generation. Warnings for direct binding
-calls are advisory. Dynamic method names may only be checked at runtime.
-
-The original callback helpers remain available. For asynchronous code, use
-the following entry points. Helpers for file selection, image generation
-and speech are included alongside SQL and AI.
-
-| Language | Async or structured result API |
-| --- | --- |
-| Java | `Cove.onRunAsync` with TeaVM `JSPromise` and `Cove.RequestException` |
-| Kotlin | `Cove.onRunAsync` with suspending helpers and `Cove.RequestException` |
-| Go | `cove.OnRunAsync(func(input string, complete cove.Callback) { ... })` for timers or goroutines, `cove.Decode[T]` and `errors.As` with `*cove.SDKError` |
-| Swift | `Cove.task { await Cove.generate(input) }` with `Cove.Response` |
-| Python | `cove.on_run_async` with `await cove.generate_async(text)` and `CoveError` |
-| Rust | `cove::call_detailed` and `cove::finish_detailed` with `cove::Response` |
-| Dart | `cove.onRunAsync` with `Future` and `RequestException` |
-
-The Embedded Swift executor uses experimental Swift 6.3 interfaces. Use the
-tested toolchain and SDK together. Async Java and Kotlin handlers return JSON
-text. Use `Cove.encodeText` for a string result. Python and Dart handlers
-return JSON-encodable values. The bridge provides the error code as a third
-callback argument. Handle `cancelled`, `permission_denied`, `model_unavailable`
-and `timeout` separately when supplied by the host. A timeout can leave
-an admitted generation running. Check the saved task before retrying.

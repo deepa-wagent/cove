@@ -33,15 +33,6 @@ func (pkg *Package) validateResources() error {
 			pkg.HasWasm = true
 		}
 	}
-	// The generated loaders import these files dynamically instead of
-	// referencing them in HTML. Detect incomplete copies of compiled apps.
-	loader := pkg.Files["app.js"]
-	if bytes.Contains(loader, []byte(`.wasm("app.wasm")`)) && len(pkg.Files["app.wasm"]) == 0 {
-		return fmt.Errorf("app.js requires a packaged app.wasm; rebuild the app")
-	}
-	if bytes.Contains(loader, []byte(`new URL("./python/main.js", document.baseURI)`)) && len(pkg.Files["python/main.js"]) == 0 {
-		return fmt.Errorf("app.js requires a packaged python/main.js; rebuild the app")
-	}
 	if !pkg.HasWasm {
 		return nil
 	}
@@ -58,7 +49,7 @@ func (pkg *Package) validateResources() error {
 		}
 		module, err := runtime.CompileModule(ctx, raw)
 		if err != nil {
-			return fmt.Errorf("invalid or unsupported WebAssembly module %q; rebuild the app", name)
+			return fmt.Errorf("invalid or unsupported WebAssembly module %q", name)
 		}
 		if err := module.Close(ctx); err != nil {
 			return err
@@ -115,9 +106,8 @@ func (pkg *Package) validateHTML(name string, raw []byte) error {
 			continue
 		}
 		file := path.Join(path.Dir(name), u.Path)
-		if content, ok := pkg.Files[file]; !ok || u.IsAbs() || path.IsAbs(u.Path) ||
-			((file == "bridge.js" || file == "app.js") && len(bytes.TrimSpace(content)) == 0) {
-			return fmt.Errorf("%s references missing local %s %q; build the project and package its dist directory", name, tag.Data, u.Path)
+		if _, ok := pkg.Files[file]; !ok || u.IsAbs() || path.IsAbs(u.Path) {
+			return fmt.Errorf("%s references missing local %s %q", name, tag.Data, u.Path)
 		}
 	}
 }

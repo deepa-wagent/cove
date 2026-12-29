@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { debugPort, debuggerSocket } from "./browser-test-transport.mjs";
+import { answerModule, queryAnswer } from "./browser-app-wasm-fixture.mjs";
 import { stopTestProcess } from "./test-process.mjs";
 
 const temporary = await mkdtemp(path.join(os.tmpdir(), "cove-preview-review-"));
@@ -20,11 +21,13 @@ const manifest = {
   actions: [{ name: "notes.list", description: "Select saved notes", inputSchema: { type: "object", properties: {}, additionalProperties: false } }],
 };
 await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify(manifest));
+await writeFile(path.join(appDirectory, "answer.wasm"), answerModule);
 const html = `<!doctype html><html><head><script src="/cove-sdk.js"></script></head><body>
 <h1>Preview v1</h1><p id="status">Loading</p><button id="ai">Generate</button><button id="local-ai">Generate local text</button><button id="attach">Attach</button>
 <script>
 window.loaded = (async () => {
   await cove.sql.migrate([[{sql:'CREATE TABLE notes(text TEXT)'}]]);
+  ${queryAnswer}
   cove.actions.register('notes.list', async () => ({items:(await cove.sql.query('SELECT text FROM notes')).map(row=>({label:row.text,content:row.text}))}));
   document.getElementById('status').textContent='Ready';
 })();
@@ -119,6 +122,8 @@ try {
   await cdp("Page.enable");
   await start(false);
   pass("No-open launch descriptor starts preview without logging credentials");
+  assert.equal(await app("window.wasmAnswer"), 42);
+  pass("The packaged WebAssembly export round-trips through the SQLite SDK");
   await app("document.getElementById('local-ai').click()");
   await until(() => app("document.getElementById('status').textContent.includes('AI is disabled in this preview')"), "local generation disabled by default");
   assert.equal(await evaluate("document.getElementById('taskState').textContent"), "No model task in this session.");
