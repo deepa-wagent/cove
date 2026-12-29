@@ -7,6 +7,7 @@ import { LocalServiceError } from "@/api/client";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { Button } from "@/components/ui/button";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { dialogStyles } from "@/styles/conversation-dialog";
 import { answerToolsStyles } from "@/styles/answer-tools";
@@ -16,10 +17,17 @@ import type { AnswerSource } from "./AnswerActions";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { highlightPrefix, onHighlightsDeleted } from "@/lib/chat/answer-highlights";
 import { rememberSpeechPreset, speechPresetsForDestination } from "@/lib/speech-presets";
-import { SpeechPresetPicker } from "../settings/SpeechVoiceLibrary";
-import { openSpeechContext, SpeechAudio, type SpeechPhase } from "./speech-audio";
-import { SpeechPlayer, useSpeechShortcuts } from "./SpeechPlayer";
+import type { SpeechAudio, SpeechPhase } from "./speech-audio";
 import { joinSpeechStatus, joinSpeechWaves, maxSpeechBytes, speechFilename } from "./speech-stream";
+
+const SpeechPresetPicker = lazyPanel(
+  "voice presets",
+  async () => (await import("../settings/SpeechVoiceLibrary")).SpeechPresetPicker,
+);
+const SpeechPlayer = lazyPanel(
+  "playback controls",
+  async () => (await import("./SpeechPlayer")).SpeechPlayer,
+);
 
 export type SpeechResult = "finished" | "stopped" | "failed";
 type ReadingDecision = "cancel" | "once" | "remember";
@@ -96,6 +104,19 @@ type Props = {
   onDiscover: () => void;
   onSettings: () => void;
 };
+
+function openSpeechContext() {
+  // Open synchronously in the click handler so user activation is still valid.
+  if (typeof AudioContext === "undefined") return;
+  try {
+    const context = new AudioContext();
+    if (context.state === "suspended") void context.resume().catch(() => {});
+    return context;
+  } catch {
+    // Older web views and browsers with an audio context limit use <audio>.
+    return;
+  }
+}
 
 export function LocalSpeechProvider({children, conversationId, settings, onDiscover, onSettings}: Props) {
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
@@ -252,6 +273,8 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
       setPlayback({...reading, phase: "failed", error: message});
     }
     try {
+      const { SpeechAudio } = await import("./speech-audio");
+      if (version !== epoch.current) return "stopped";
       // Do not abort admission. A late reply still needs cancellation by ID.
       const job = await start();
       if (!job) {
@@ -470,7 +493,6 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
     },
     openSettings: () => { stop(); callbacks.current.onSettings(); },
   }), [playback, settings, presetId, queued, enqueue, cancelAutomatic, stop]);
-  useSpeechShortcuts(value);
   const player = (playback?.kind === "answer" || playback?.kind === "debate") &&
     <div role="region" aria-label="Read aloud player" className={cn(
       "max-h-[32dvh] overflow-auto rounded-2xl border border-border bg-popover p-3 text-popover-foreground",

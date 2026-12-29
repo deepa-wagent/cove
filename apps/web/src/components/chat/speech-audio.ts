@@ -46,19 +46,6 @@ export function speechCues(job: SpeechJob, chunks: Pick<AudioChunk, "duration" |
   return cues;
 }
 
-export function openSpeechContext() {
-  // Open synchronously in the click handler so user activation is still valid.
-  if (typeof AudioContext === "undefined") return;
-  try {
-    const context = new AudioContext();
-    if (context.state === "suspended") void context.resume().catch(() => {});
-    return context;
-  } catch {
-    // Older web views and browsers with an audio context limit use <audio>.
-    return;
-  }
-}
-
 const unreadable = "This browser could not play the audio.";
 
 // Each instance owns a single bounded reading. Retain decoded chunks in this

@@ -19,7 +19,7 @@ function skip(audio: SpeechAudio | undefined, seconds: number) {
   if (audio) audio.seek(audio.snapshot().position + seconds);
 }
 
-export function useSpeechShortcuts(speech: SpeechControl) {
+function useSpeechShortcuts(speech: SpeechControl) {
   const latest = useRef(speech);
   latest.current = speech;
   const active = useWorkspaceActive();
@@ -131,6 +131,7 @@ const emptySnapshot = () => empty;
 const idle = () => () => {};
 
 export function SpeechPlayer({speech}: {speech: SpeechControl}) {
+  useSpeechShortcuts(speech);
   const state = speech.playback!;
   const { phase, job, audio, sentence } = state;
   const { position, duration, volume, speed } = useSyncExternalStore(audio?.subscribe ?? idle, audio?.snapshot ?? emptySnapshot);
