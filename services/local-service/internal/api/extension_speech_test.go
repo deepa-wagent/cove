@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/chat"
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
@@ -16,6 +17,7 @@ import (
 type extensionSpeechFixture struct {
 	chat.Chat
 	local, cloud int
+	onCloud      func(context.Context) error
 }
 
 func (*extensionSpeechFixture) BrowserSpeechOptions(context.Context) (speech.BrowserOptions, error) {
@@ -24,7 +26,7 @@ func (*extensionSpeechFixture) BrowserSpeechOptions(context.Context) (speech.Bro
 	}}}, nil
 }
 
-func (f *extensionSpeechFixture) ReadBrowserCloud(_ context.Context, scope, text string, choice speech.BrowserChoice) ([]byte, float64, error) {
+func (f *extensionSpeechFixture) ReadBrowserCloud(ctx context.Context, scope, text string, choice speech.BrowserChoice) ([]byte, float64, error) {
 	f.cloud++
 	if choice.Revision != "active" {
 		return nil, 0, speech.ErrBrowserSpeechChanged
@@ -32,6 +34,9 @@ func (f *extensionSpeechFixture) ReadBrowserCloud(_ context.Context, scope, text
 	if scope != "paired" || text != "sample" || !choice.Confirmed || choice.Provider != "fish-audio" ||
 		choice.Voice != "panel" || choice.Model != "s3-pro" || choice.Speed != 1 {
 		return nil, 0, errors.New("private provider response")
+	}
+	if f.onCloud != nil {
+		return nil, 0, f.onCloud(ctx)
 	}
 	return []byte("audio"), 1, nil
 }
@@ -53,13 +58,17 @@ func TestChromeSpeechGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := server.extensionHandler()
-	call := func(origin, method, path, body string, want int) string {
-		t.Helper()
+	request := func(origin, method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, extensionPrefix+path, strings.NewReader(body))
 		req.Header.Set("Origin", origin)
 		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
+		return w
+	}
+	call := func(origin, method, path, body string, want int) string {
+		t.Helper()
+		w := request(origin, method, path, body)
 		if w.Code != want {
 			t.Fatalf("%s returned %d, want %d", path, w.Code, want)
 		}
@@ -106,9 +115,52 @@ func TestChromeSpeechGrant(t *testing.T) {
 	if strings.Contains(result, "private") || !strings.Contains(result, "speech_unavailable") {
 		t.Fatal("Provider diagnostics must stay out of the browser response.")
 	}
-	if err := server.extensionAccess.Revoke(); err != nil {
-		t.Fatal(err)
-	}
-	call(extensionOrigin, "GET", "speech/options", "", http.StatusUnauthorized)
-	call(storeExtensionOrigin, "POST", "speech/cloud", cloud, http.StatusUnauthorized)
+	t.Run("revoke during cloud reading", func(t *testing.T) {
+		limit, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		started := make(chan struct{})
+		done := make(chan int, 1)
+		var cloudErr error
+		fixture.onCloud = func(ctx context.Context) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			close(started)
+			select {
+			case <-ctx.Done():
+				cloudErr = ctx.Err()
+				return cloudErr
+			case <-limit.Done():
+				return limit.Err()
+			}
+		}
+		go func() {
+			done <- request(storeExtensionOrigin, "POST", "speech/cloud", cloud).Code
+		}()
+		select {
+		case <-started:
+		case status := <-done:
+			t.Fatalf("Cloud reading finished before revocation with HTTP %d.", status)
+		case <-limit.Done():
+			t.Fatal("The cloud reading did not start.")
+		}
+		if err := server.extensionAccess.Revoke(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case status := <-done:
+			if !errors.Is(cloudErr, context.Canceled) || status == http.StatusOK {
+				t.Fatalf("Revoked cloud reading returned HTTP %d with context error %v.", status, cloudErr)
+			}
+		case <-limit.Done():
+			t.Fatal("Revoking the grant did not stop the cloud reading.")
+		}
+		fixture.onCloud = nil
+		if status := request(extensionOrigin, "GET", "speech/options", "").Code; status != http.StatusUnauthorized {
+			t.Fatalf("Speech options after revocation returned HTTP %d.", status)
+		}
+		if status := request(storeExtensionOrigin, "POST", "speech/cloud", cloud).Code; status != http.StatusUnauthorized {
+			t.Fatalf("Cloud reading after revocation returned HTTP %d.", status)
+		}
+	})
 }

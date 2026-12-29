@@ -51,6 +51,7 @@ type Job struct {
 	models                map[string]bool
 	keys                  []cacheKey
 	auto, streaming       bool
+	browserCloud          bool
 	owner, conversationID string
 	cancel                context.CancelFunc
 	done                  chan struct{}
@@ -152,11 +153,10 @@ func (manager *Manager) start(ctx context.Context, owner string, input Request, 
 	if owner == "" {
 		return JobStatus{}, errors.New("A local browser session is required.")
 	}
-	manager.operations.Lock()
-	defer manager.operations.Unlock()
-	if err := ctx.Err(); err != nil {
+	if err := manager.operations.LockContext(ctx); err != nil {
 		return JobStatus{}, err
 	}
+	defer manager.operations.Unlock()
 	saved, err := manager.Settings(ctx)
 	if err != nil {
 		return JobStatus{}, err
@@ -197,21 +197,16 @@ func (manager *Manager) start(ctx context.Context, owner string, input Request, 
 	if manager.ctx.Err() != nil {
 		return JobStatus{}, errors.New("Local speech has stopped.")
 	}
-	if input.PreserveOtherReadings {
-		// An app cannot interrupt a reading in Chat or discard its WAV download.
-		manager.mu.Lock()
-		busy := false
-		for _, other := range manager.jobs {
-			if other.owner != owner {
-				if other.State == "preparing" || other.State == "generating" {
-					busy = true
-				}
-			}
-		}
-		manager.mu.Unlock()
-		if busy {
-			return JobStatus{}, errors.New("Another reading is in progress. Finish it before starting this reading.")
-		}
+	// Apps must leave other readings alone. In turn, a desktop reading must
+	// not interrupt a paid browser request or discard its pending WAV download.
+	canReplace := func(other *Job) bool {
+		return other.owner == owner || !input.PreserveOtherReadings && !other.browserCloud
+	}
+	manager.mu.Lock()
+	busy := manager.active != nil && !canReplace(manager.active)
+	manager.mu.Unlock()
+	if busy {
+		return JobStatus{}, errors.New("Another reading is in progress. Finish it before starting this reading.")
 	}
 	if input.RememberProvider {
 		// The operations lock keeps the validated destination stable. Persist
@@ -249,7 +244,7 @@ func (manager *Manager) start(ctx context.Context, owner string, input Request, 
 		return status, nil
 	}
 	manager.mu.Unlock()
-	if err = manager.cancelMatching(ctx, func(job *Job) bool { return !input.PreserveOtherReadings || job.owner == owner }); err != nil {
+	if err = manager.cancelMatching(ctx, canReplace); err != nil {
 		return JobStatus{}, err
 	}
 	var random [16]byte
@@ -267,7 +262,7 @@ func (manager *Manager) start(ctx context.Context, owner string, input Request, 
 		Characters: utf8.RuneCountInString(text), PlaybackRate: playbackRate, Volume: settings.Volume,
 		Sentences: sentences, StartSentence: input.StartSentence, Cached: true,
 	}
-	job := &Job{JobStatus: status, owner: owner, conversationID: input.ConversationID, cancel: cancel,
+	job := &Job{JobStatus: status, owner: owner, conversationID: input.ConversationID, cancel: cancel, browserCloud: browser != nil,
 		done: make(chan struct{}), accessed: time.Now(), models: models, keys: keys, auto: input.Auto, streaming: input.Streaming}
 	manager.mu.Lock()
 	for _, key := range keys {
@@ -391,16 +386,22 @@ func (manager *Manager) WaitForAudio(ctx context.Context, owner, id string) ([]b
 	return manager.Download(owner, id)
 }
 func (manager *Manager) Stop(ctx context.Context, owner, id string) error {
-	manager.operations.Lock()
-	defer manager.operations.Unlock()
 	manager.mu.Lock()
 	job := manager.jobs[id]
-	owned := job != nil && job.owner == owner
-	manager.mu.Unlock()
-	if !owned {
+	if job == nil || job.owner != owner {
+		manager.mu.Unlock()
 		return ErrNotFound
 	}
-	return manager.cancelMatching(ctx, func(job *Job) bool { return job.ID == id && job.owner == owner })
+	// Hide the audio and stop transmission immediately. If cleanup cannot
+	// acquire the lock before its deadline, the reaper retries removal.
+	job.cleanupPending = true
+	job.cancel()
+	manager.mu.Unlock()
+	if err := manager.operations.LockContext(ctx); err != nil {
+		return err
+	}
+	defer manager.operations.Unlock()
+	return manager.cancelMatching(ctx, func(other *Job) bool { return other == job })
 }
 func (manager *Manager) CancelConversation(ctx context.Context, id string) error {
 	manager.operations.Lock()

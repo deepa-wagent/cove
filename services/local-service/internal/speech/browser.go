@@ -48,12 +48,12 @@ type BrowserChoice struct {
 
 var ErrBrowserSpeechChanged = errors.New("Speech settings changed. Review your voice in Ask Cove and try again.")
 
-// Bind a panel's choice to the validated profile, current default destination
-// and the non-secret account revision. No credential is read or hashed.
+// Bind the panel to its profile, visible presets, default destination and
+// non-secret account revision. No credential is read or hashed.
 func browserRevision(s persistence.SpeechSettings, id string) string {
 	profile := s.CloudProfiles[id]
 	profile.SkipAnswerConfirmation, profile.AutoReadApproved = false, false
-	data, err := json.Marshal([]any{id, s.Provider, s.ApprovalRevisions[id], profile})
+	data, err := json.Marshal([]any{id, s.Provider, s.ApprovalRevisions[id], profile, browserVoices(s, id)})
 	if err != nil {
 		return ""
 	}
@@ -88,15 +88,22 @@ func browserVoices(s persistence.SpeechSettings, id string) []BrowserVoice {
 }
 
 func (m *Manager) BrowserSpeechOptions(ctx context.Context) (BrowserOptions, error) {
-	m.operations.Lock()
+	if err := m.operations.LockContext(ctx); err != nil {
+		return BrowserOptions{}, err
+	}
 	defer m.operations.Unlock()
 	s, err := m.Settings(ctx)
 	if err != nil {
 		return BrowserOptions{}, err
 	}
 	out := BrowserOptions{Providers: []BrowserProvider{}}
-	for _, p := range m.CloudProviders(ctx) {
-		if !p.Configured {
+	for _, p := range cloudCatalog {
+		configured, err := m.cloud.hasKey(ctx, p.ID)
+		if err != nil && p.ID == s.Provider {
+			// A failed Keychain check must not redirect the panel to local speech.
+			return BrowserOptions{}, errSpeechKey
+		}
+		if err != nil || !configured {
 			continue
 		}
 		profile, ok := s.CloudProfiles[p.ID]

@@ -25,8 +25,13 @@ approved in the paired Ask Cove panel. Other callers keep their existing rules.
   explicit destination and revision. The service checks them under the speech
   settings lock. No desktop approval, automatic reading or chat history access
   is implied. Browser overrides do not modify the Mac profile.
+- Protect an approved passage from other readings and unrelated settings
+  saves. Changing the default destination or replacing or removing the
+  selected key cancels synthesis. Include the panel's saved voice choices
+  in its revision so removing a preset invalidates stale selections.
 - Chat scopes each request to the paired conversation and cancels the work on
-  disconnect. Return WAV and the playback rate. Retain audio in the player
+  disconnect. Batch sentences from the start because the panel waits for
+  the complete WAV and playback rate. Retain audio in the player
   only for the current passage. Never switch providers on failure or replay
   paid requests automatically.
 

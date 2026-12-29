@@ -176,10 +176,9 @@ func (m *Manager) passages(ctx context.Context, s persistence.SpeechSettings, in
 	}
 	automatic := input.Language == "" && !input.SystemJapanese &&
 		(input.Provider != "" || (input.Answer || input.UseDefault) && selected == "")
-	// Short PCM readings already start before the response is complete. Keep
-	// those together. Give long readings a short first request, then batch
-	// by resolved voice to avoid paying for each sentence separately.
-	firstAlone := input.Provider == "" || utf8.RuneCountInString(text[ranges[start].start:]) > 180
+	// A short first request speeds up long desktop readings. Ask Cove waits
+	// for the entire WAV, so batch from the first sentence there.
+	firstAlone := input.Provider == "" || !input.PreserveOtherReadings && utf8.RuneCountInString(text[ranges[start].start:]) > 180
 	var parts []passage
 	for i := start; i < len(ranges); i++ {
 		r := ranges[i]

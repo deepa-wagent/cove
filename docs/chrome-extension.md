@@ -11,6 +11,8 @@ Ask Cove 0.15.0 can use Fish Audio, ElevenLabs or AnyToSpeech configured in **Se
 
 Choose **Cove voices** on the selection toolbar or **Read** in the side panel. You can also listen to an answer, an article or PDF text. Confirm the named provider and character count before each cloud reading. Pause and resume the current passage or stop to cancel remaining work. A provider may charge for text already submitted. The toolbar speaker always uses a local voice.
 
+While Ask Cove prepares a cloud passage, another reading cannot interrupt it. You can adjust desktop volume without stopping the passage. Changing the default provider, replacing or removing the selected key, or revoking the Chrome pairing stops synthesis.
+
 ## Try it locally
 
 1. Open Cove and install a chat model under **Settings → On this Mac**.
