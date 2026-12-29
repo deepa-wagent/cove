@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -81,13 +82,17 @@ type BrowserTaskCounts struct {
 	Waiting    int `json:"waiting"`
 }
 
-// BrowserTaskCounts reads only task status. Chat may supply an active settlement
-// to count as waiting even if its journal write or commit acknowledgment failed.
-func (store *AppRuntimeTasks) BrowserTaskCounts(ctx context.Context, pendingOwner, pendingID string) (map[string]BrowserTaskCounts, error) {
+// BrowserTaskCounts includes pending results keyed by instance even when
+// their journal writes or commit acknowledgments failed.
+func (store *AppRuntimeTasks) BrowserTaskCounts(ctx context.Context, pending map[string]string) (map[string]BrowserTaskCounts, error) {
+	pairs, err := json.Marshal(pending)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := store.tasks.QueryContext(ctx, `SELECT instance,id,detail=? FROM app_runtime_tasks
  WHERE instance GLOB 'browser:*'
- AND (state='running' OR (instance=? AND id=? AND created_at>=unixepoch()-7*86400))`,
-		interruptedBrowserTask, pendingOwner, pendingID)
+ AND (state='running' OR ((instance,id) IN (SELECT key,value FROM json_each(?)) AND created_at>=unixepoch()-7*86400))`,
+		interruptedBrowserTask, string(pairs))
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +107,7 @@ func (store *AppRuntimeTasks) BrowserTaskCounts(ctx context.Context, pendingOwne
 		copyID := strings.TrimPrefix(owner, "browser:")
 		count := counts[copyID]
 		_, err := os.Stat(store.settlementPath(owner, id))
-		if (owner == pendingOwner && id == pendingID) || interrupted || !errors.Is(err, fs.ErrNotExist) {
+		if pending[owner] == id || interrupted || !errors.Is(err, fs.ErrNotExist) {
 			count.Waiting++
 		} else {
 			count.Background++

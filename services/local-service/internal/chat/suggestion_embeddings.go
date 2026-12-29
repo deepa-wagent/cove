@@ -46,7 +46,7 @@ func (s *Service) suggestionEmbedding() string {
 }
 
 func (s *Service) semanticScores(ctx context.Context, model, query string, catalog []intent.Candidate, revision uint64) map[string]float64 {
-	if s.HasActiveGenerationBatch() {
+	if s.localModels == nil || s.localModelInUse("") || s.localModels.InferenceBusy() {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

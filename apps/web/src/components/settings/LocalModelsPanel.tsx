@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Lightbulb } from "lucide-react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useState } from "react";
+import { ArrowUpRight, Lightbulb } from "lucide-react";
 import type { PreparedWebSource } from "@cove/api-contract";
 import { Button } from "@/components/ui/button";
 import { useLocalModels } from "@/api/hooks/useLocalModels";
@@ -13,6 +13,7 @@ import { SpeechSettingsPanel } from "./SpeechSettingsPanel";
 import { coveIntentModel, installedOnlyMemoryGB, localModelCatalog, modelWeightLabel } from "@/lib/local-model-catalog";
 import { useIntentModel } from "@/api/hooks/useIntentModel";
 import { IntentModelControls } from "./IntentModelSettings";
+import { LocalSettingsView } from "./settings-navigation";
 
 type LocalEntry = {tab:"installed"|"discover"|"speech";purpose?:"speak"|"vision"|"image_generation";modelId?:string};
 type PanelProps = {entry?:LocalEntry;manage?:boolean;onUseSources?:(sources:PreparedWebSource[])=>boolean;onUseChat?:(modelId:string)=>Promise<boolean|undefined>};
@@ -24,21 +25,63 @@ function ManagedLocalModelsPanel(props: PanelProps) {
  const { model: intent } = useIntentModel();
  // Keep one status subscription while filters hide or restore model cards.
  const models = useLocalModels();
- const [tab,setTab]=useState<LocalEntry["tab"]>(props.entry?.tab??"installed");
+ const view = useContext(LocalSettingsView);
+ const selectView = view?.select;
+ const [modelTab, setModelTab] = useState<LocalEntry["tab"]>(
+   view && props.entry?.tab === "speech" ? "installed" : props.entry?.tab ?? "installed",
+ );
+ const tab = view?.speech ? "speech" : modelTab;
  const [discovered,setDiscovered]=useState(props.entry?.tab==="discover");
- const [speechVisited,setSpeechVisited]=useState(props.entry?.tab==="speech");
+ const [speechVisited, setSpeechVisited] = useState(tab === "speech");
  const [speechModel,setSpeechModel]=useState(props.entry?.modelId);
  // Explicit requests may select the same model again after editing another model in the retained panel.
  const [speechSelectionRevision,setSpeechSelectionRevision]=useState(0);
  const [request,setRequest]=useState<{purpose?:"speak"|"vision"|"image_generation"}|undefined>(props.entry);
- useEffect(()=>{if(props.entry){setTab(props.entry.tab);if(props.entry.tab==="speech")setSpeechVisited(true);setSpeechModel(props.entry.modelId);if(props.entry.tab==="speech"&&props.entry.modelId)setSpeechSelectionRevision(value=>value+1);setRequest(props.entry);if(props.entry.tab==="discover")setDiscovered(true);}},[props.entry]);
- function useSpeech(modelId:string){setSpeechSelectionRevision(value=>value+1);setSpeechVisited(true);setSpeechModel(modelId);setTab("speech");}
- function discoverSpeech(){setRequest({purpose:"speak"});setDiscovered(true);setTab("discover");}
- function selectTab(value: LocalEntry["tab"]) { setTab(value); if(value==="speech")setSpeechVisited(true); if(value==="discover")setDiscovered(true); }
- return <section aria-label="On this Mac" className="grid gap-5">
-  <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><h3 className="text-xl font-semibold">On this Mac</h3>
-  <div className="flex gap-1 rounded-xl bg-muted/50 p-1" role="group" aria-label="Local capability views">{(["installed","discover","speech"] as const).map(value=><Button key={value} size="sm" variant={tab===value?"secondary":"ghost"} aria-pressed={tab===value} onClick={()=>selectTab(value)}>{value==="installed"?"Installed":value==="discover"?"Discover":"Speech"}</Button>)}</div>
-  <p className="w-full text-xs leading-relaxed text-muted-foreground">Choose which models to download and run on this Mac.</p></header>
+ const selectTab = useCallback((value: LocalEntry["tab"]) => {
+   // Returning from the separate Speech tab restores Installed or Discover.
+   if (!selectView || value !== "speech") setModelTab(value);
+   selectView?.(value === "speech" ? "speech" : "local-models");
+   if (value === "discover") setDiscovered(true);
+ }, [selectView]);
+ useLayoutEffect(() => {
+   const entry = props.entry;
+   if (!entry) return;
+   selectTab(entry.tab);
+   setSpeechModel(entry.modelId);
+   if (entry.tab === "speech" && entry.modelId) setSpeechSelectionRevision(value => value + 1);
+   setRequest(entry);
+ }, [props.entry, selectTab]);
+ useEffect(() => {
+   if (tab === "speech") setSpeechVisited(true);
+ }, [tab]);
+ function useSpeech(modelId: string) {
+   setSpeechSelectionRevision(value => value + 1);
+   setSpeechModel(modelId);
+   selectTab("speech");
+ }
+ function discoverSpeech() {
+   setRequest({ purpose: "speak" });
+   selectTab("discover");
+ }
+ const speechPage = view && tab === "speech";
+ return <section aria-label={speechPage ? undefined : "On this Mac"} className="grid min-w-0 gap-5">
+  {!speechPage && <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+    <h3 className="text-xl font-semibold">On this Mac</h3>
+    <div className="flex flex-wrap items-center gap-1">
+      <div className="flex gap-1 rounded-xl bg-muted/50 p-1" role="group" aria-label="Local capability views">
+        {(["installed", "discover", "speech"] as const).map(value => view && value === "speech" ? null :
+          <Button key={value} size="sm" variant={tab === value ? "secondary" : "ghost"}
+            aria-pressed={tab === value} onClick={() => selectTab(value)}>
+            {value === "installed" ? "Installed" : value === "discover" ? "Discover" : "Speech"}
+          </Button>
+        )}
+      </div>
+      {view && <Button size="sm" variant="ghost" className="gap-1 px-2 text-primary" onClick={() => selectTab("speech")}>
+        Speech <ArrowUpRight aria-hidden="true" />
+      </Button>}
+    </div>
+    <p className="w-full text-xs leading-relaxed text-muted-foreground">Choose which models to download and run on this Mac.</p>
+  </header>}
   {tab !== "speech" && models.isLoading && <p role="status">Loading local models…</p>}
   {tab !== "speech" && models.isError && (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -65,7 +108,10 @@ function ManagedLocalModelsPanel(props: PanelProps) {
     <InstalledCapabilities {...props} models={models} intentInstalled={!!intent?.installed} onUseSpeech={useSpeech} onDiscover={()=>selectTab("discover")}/>
   </>}
   {discovered&&<div hidden={tab!=="discover"}><LocalModelDiscovery {...props} inventory={models} onUseSpeech={useSpeech} request={request}/></div>}
-  {speechVisited&&<div hidden={tab!=="speech"}><SpeechSettingsPanel active={tab==="speech"} initialModelId={speechModel} selectionRevision={speechSelectionRevision} onDiscover={discoverSpeech}/></div>}
+  {(speechVisited || tab === "speech") && <div className="min-w-0" hidden={tab !== "speech"}>
+    <SpeechSettingsPanel active={tab === "speech"}
+      initialModelId={speechModel} selectionRevision={speechSelectionRevision} onDiscover={discoverSpeech} />
+  </div>}
  </section>;
 }
 function InstalledCapabilities({ models, onUseChat, onUseSources, onDiscover, onUseSpeech, intentInstalled }: PanelProps & {

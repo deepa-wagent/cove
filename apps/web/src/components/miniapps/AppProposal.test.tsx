@@ -309,7 +309,7 @@ test("a live activity refresh clears an obsolete proposal admission error", asyn
       submissions++;
       throw { envelope: { error: { code: "task_save_pending" } } };
     }
-    if (path === "/api/mini-apps/activity?limit=100") return { activity: [{ instance_name: "Other app", status: "save_failed" }] };
+    if (path === "/api/mini-apps/activity?limit=100&instance=book") return { activity: [{ instance_id: "book", instance_name: "Notes", status: "save_failed" }] };
     throw new Error("Unexpected request: " + path);
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -321,8 +321,8 @@ test("a live activity refresh clears an obsolete proposal admission error", asyn
   await chooseOption(user, screen.getByLabelText("Model provider"), "Local · Cove-managed local model");
   await chooseOption(user, screen.getByLabelText("Model", { exact: true }), "model-1");
   await user.click(screen.getByRole("button", { name: "Request suggestion" }));
-  await screen.findByText(/A result from Other app is waiting/);
-  act(() => client.setQueryData(["mini-app-host-activity"], { activity: [] }));
+  await screen.findByText(/A result from Notes is waiting/);
+  act(() => client.setQueryData(["mini-app-host-activity", "book"], { activity: [] }));
   await waitFor(() => expect(screen.queryByRole("link", { name: "Open Activity" })).toBeNull());
   expect(submissions).toBe(1);
   expect((screen.getByLabelText("What would you like to do?") as HTMLTextAreaElement).value).toBe("Keep this question");

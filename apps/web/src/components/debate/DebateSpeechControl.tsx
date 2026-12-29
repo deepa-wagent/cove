@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Volume2, VolumeX } from "lucide-react";
+import { AudioLines, Loader2, Volume2, VolumeX } from "lucide-react";
 import type { DebateTurn, DebateView } from "@cove/api-contract";
 import { getDebate } from "@/api/debates";
 import { useLocalSpeech } from "@/components/chat/LocalSpeech";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { SpeechPresetPicker } from "@/components/settings/SpeechVoiceLibrary";
+import { speechPresetsForDestination } from "@/lib/speech-presets";
 
 // Fetch missing pages when generation gets ahead of playback or the reader
 // browses older history. The speech source is always the live session cursor.
@@ -24,6 +27,11 @@ export async function pendingSpeechTurns(view: DebateView, after: number, signal
 
 export function DebateSpeechControl({ view, stopping = false }: { view: DebateView; stopping?: boolean }) {
   const speech = useLocalSpeech();
+  const [voices, setVoices] = useState<Record<number,string>>({});
+  const seatPresets = useRef<Record<number,string>>({});
+  const available = speech?.settings ? speechPresetsForDestination(speech.settings) : [];
+  seatPresets.current = Object.fromEntries(Object.entries(voices).filter(([,id]) => available.some(p => p.id === id)));
+  useEffect(() => { setVoices({}); }, [view.session.id, speech?.settings?.provider]);
   const [enabled, setEnabled] = useState(false);
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState("");
@@ -94,7 +102,8 @@ export function DebateSpeechControl({ view, stopping = false }: { view: DebateVi
           }
           setWaiting(false);
           const label = `Round ${next.round} · ${next.snapshot.model_id} · ${next.role}`;
-          const result = await control.current!.readDebateTurn(view.session.id, next.id, label);
+          const result = await control.current!.readDebateTurn(view.session.id, next.id, label,
+            seatPresets.current[next.seat] || undefined, snapshot.session.topic);
           if (abort.signal.aborted) return;
           if (result !== "finished") {
             setEnabled(false);
@@ -135,7 +144,7 @@ export function DebateSpeechControl({ view, stopping = false }: { view: DebateVi
       speech.stop();
       setEnabled(true);
     } catch (error) {
-      if (request === admission.current) setMessage(error instanceof Error ? error.message : "Local speech could not be checked. Try again.");
+      if (request === admission.current) setMessage(error instanceof Error ? error.message : "Speech could not be checked. Try again.");
     } finally {
       if (request === admission.current) setChecking(false);
     }
@@ -144,11 +153,31 @@ export function DebateSpeechControl({ view, stopping = false }: { view: DebateVi
   if (!speech) return null;
   const label = enabled ? "Turn off debate read aloud" : "Turn on debate read aloud";
   return <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-    <Tooltip content={enabled ? "New completed model turns play in order. Pause reading in the audio player; Debate keeps generating." : "Automatically read new model turns using your local speech settings. Earlier history stays silent."}>
+    <Tooltip content={enabled ? "New completed model turns play in order. Pause reading in the audio player while Debate keeps generating." : "Automatically read new model turns using your speech settings. Earlier history stays silent."}>
       <Button size="icon-xs" variant={enabled ? "secondary" : "ghost"} aria-label={label} aria-pressed={enabled} aria-busy={checking} disabled={checking || stopping || view.session.status === "stopped"} onClick={() => void toggle()} className={enabled ? "text-primary" : ""}>
         {checking ? <Loader2 className="animate-spin" aria-hidden="true"/> : enabled ? <Volume2 aria-hidden="true"/> : <VolumeX aria-hidden="true"/>}
       </Button>
     </Tooltip>
+    {speech.settings && <Popover>
+      <Tooltip content="Assign a voice to each seat">
+        <PopoverTrigger asChild>
+          <Button size="icon-xs" variant="ghost" aria-label="Debate voices"><AudioLines aria-hidden="true" /></Button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent aria-label="Debate voices" className="grid max-h-[70dvh] w-80 max-w-[90vw] gap-3 overflow-y-auto">
+        <h3 className="font-semibold">Debate voices</h3>
+        {available.length ? <>
+          <p className="text-xs text-muted-foreground">Applies to upcoming turns in this debate. Each seat uses the active speech provider.</p>
+          {view.session.seats.map((seat,index) =>
+            <SpeechPresetPicker key={index} label={`Seat ${index + 1} · ${seat.model_id} · ${seat.role}`}
+              settings={speech.settings!} value={seatPresets.current[index] ?? ""}
+              onChange={id => setVoices(value => ({...value,[index]:id}))} />)}
+        </> : <>
+          <p className="text-xs text-muted-foreground">Save voice presets for your active speech provider to give each seat a different voice.</p>
+          <Button size="sm" variant="outline" onClick={speech.openSettings}>Open Speech settings</Button>
+        </>}
+      </PopoverContent>
+    </Popover>}
     {enabled && <span className="text-[11px] text-muted-foreground" role="status">{waiting ? "Read aloud on · Waiting for the next turn" : `Read aloud on${queued > 1 ? ` · ${queued - 1} queued` : ""}`}</span>}
     {message && <span className="max-w-sm text-[11px] text-muted-foreground" role="status">{message}</span>}
   </div>;

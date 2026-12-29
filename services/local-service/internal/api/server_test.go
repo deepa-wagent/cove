@@ -532,6 +532,17 @@ func (fake *fakeChat) ListConversations(ctx context.Context, archived bool) ([]p
 	return fake.listConversations(ctx, archived)
 }
 
+func (fake *fakeChat) RetainArchives(context.Context, int, string, string) (persistence.ArchivePlan, error) {
+	return persistence.ArchivePlan{}, chat.ErrHistoryUnavailable
+}
+
+func (fake *fakeChat) ListSidebarPage(ctx context.Context, archived bool, limit, offset int) ([]persistence.Conversation, error) {
+	if fake.attachmentStore == nil {
+		return nil, chat.ErrHistoryUnavailable
+	}
+	return fake.attachmentStore.ListSidebarPage(ctx, archived, limit, offset)
+}
+
 func (fake *fakeChat) ReadConversationSummary(ctx context.Context, id string) (persistence.Conversation, error) {
 	if fake.attachmentStore == nil {
 		return persistence.Conversation{}, sql.ErrNoRows
@@ -691,6 +702,7 @@ func (fake *fakeChat) SelectGenerationAnswer(context.Context, string) error { re
 
 func (fake *fakeChat) SkipGenerationBatchContext(context.Context, string) error { return nil }
 
+func (fake *fakeChat) ActiveModelSetInUse() bool      { return fake.activeBatch }
 func (fake *fakeChat) HasActiveGenerationBatch() bool { return fake.activeBatch }
 
 func TestLaunchTokenCreatesOneBrowserSession(t *testing.T) {

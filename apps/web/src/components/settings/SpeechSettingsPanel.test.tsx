@@ -95,3 +95,32 @@ test("repeated explicit model selection overrides the retained voice view withou
  expect(screen.getByRole<HTMLButtonElement>("button",{name:"Save speech settings"}).disabled).toBe(false);
  expect(saveSpeechSettings).not.toHaveBeenCalled();
 });
+
+test("local presets preview saved options without changing the draft and can become the default", async () => {
+  const user = userEvent.setup();
+  vi.mocked(saveSpeechSettings).mockImplementation(async settings => ({...configuration, settings}));
+  renderSettings();
+  await chooseOption(user, screen.getByRole("combobox", {name: "Speech voice"}), "Bella");
+  await user.click(screen.getByRole("button", {name: /Voice library/}));
+  const name = screen.getByLabelText("Preset name");
+  await user.type(name, "Notes{Enter}");
+  await user.type(name, "notes");
+  expect(screen.getByRole<HTMLButtonElement>("button", {name: "Add preset"}).disabled).toBe(true);
+  await user.clear(name);
+  await chooseOption(user, screen.getByRole("combobox", {name: "Speech voice"}), "Heart");
+  await user.click(screen.getByRole("button", {name: "Preview Notes · On this Mac"}));
+  expect(mocks.preview).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    model_id: "english", profile: {...configuration.settings.profiles.english, voice_id: "bella"}, threads: 2, volume: .9,
+  }));
+  expect(screen.getByRole("combobox", {name: "Speech voice"}).textContent).toContain("Heart");
+  await user.click(screen.getByRole("button", {name: "Use Notes"}));
+  expect(screen.getByRole("combobox", {name: "Speech voice"}).textContent).toContain("Bella");
+  expect(screen.getByRole("combobox", {name: "Reading model"}).textContent).toContain("English voice");
+  await chooseOption(user, screen.getByRole("combobox", {name: "Read new answers automatically"}), "After each answer finishes");
+  await user.click(screen.getByRole("button", {name: "Save speech settings"}));
+  const submitted = vi.mocked(saveSpeechSettings).mock.lastCall?.[0];
+  expect(submitted).toMatchObject({mode: "manual", model_id: "english", auto_read: "completed",
+    presets: [{id: expect.any(String), name: "Notes", model_id: "english", profile: {voice_id: "bella"}}]});
+  expect(submitted?.presets?.[0].cloud_profile).toBeUndefined();
+  expect(submitted?.cloud_profiles).toBeUndefined();
+});

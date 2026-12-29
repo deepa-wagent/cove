@@ -106,6 +106,7 @@ export const HistoryArticle = memo(function HistoryArticle({
   const [chosen, choose] = useState<BrowserApp>();
   const source = {
     messageId: message.id,
+    generationId: generationTarget?.target.generation.id,
     conversationId: message.conversation_id,
     body: message.body,
     snapshot,

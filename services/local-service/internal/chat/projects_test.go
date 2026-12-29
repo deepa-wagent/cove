@@ -242,7 +242,7 @@ func TestProjectDeletionPreservesRecordsWhenCancellationCannotSettle(t *testing.
 	if e != nil {
 		t.Fatal(e)
 	}
-	service.active[b.Targets[0].Generation.ID] = &activeGeneration{cancel: func() {}, done: make(chan struct{})}
+	service.active[b.Targets[0].Generation.ID] = &activeGeneration{conversationID: c.ID, cancel: func() {}, done: make(chan struct{})}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	if e = service.DeleteProject(ctx, p.ID, p.Revision, true, projectDeletionToken(t, store, p.ID), ""); !errors.Is(e, context.DeadlineExceeded) {
@@ -452,7 +452,7 @@ func TestProjectDeletionRechecksMembershipAfterStoppingWork(t *testing.T) {
 	done := make(chan struct{})
 	var added persistence.Conversation
 	var stopErr error
-	service.active[generationID] = &activeGeneration{done: done, cancel: func() {
+	service.active[generationID] = &activeGeneration{conversationID: c.ID, done: done, cancel: func() {
 		// Interleave membership creation after the initial check, while cancellation settles.
 		added, stopErr = store.CreateProjectConversation(ctx, "Unconfirmed member", p.ID, "")
 		if stopErr == nil {

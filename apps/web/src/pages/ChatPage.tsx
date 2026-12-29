@@ -8,6 +8,7 @@ import { useNarrowLayout } from "@/hooks/use-media-query";
 import { TaskSelection } from "@/components/tasks/TaskSelection";
 import { AnswerToolsContext } from "@/components/chat/AnswerActions";
 import { LocalSpeechProvider } from "@/components/chat/LocalSpeech";
+import { AutomaticSpeech, useReaderSettings } from "@/components/chat/AutomaticSpeech";
 import { answerToolsStyles } from "@/styles/answer-tools";
 import { ChatHighlightsProvider, ChatHighlightsButton } from "@/components/chat/ChatHighlights";
 import { ChatHeaderActions } from "@/components/layout/ChatHeaderActions";
@@ -166,6 +167,7 @@ function ChatWorkspacePage({
   // Complete only a setup started from this empty workspace. Never switch
   // conversations if the user navigated away while the model was loading.
   const active = useWorkspaceActive();
+  const readerSettings = useReaderSettings(active);
   const startingChat = useRef<"connection" | "local" | undefined>(undefined);
   useEffect(() => {
     if (!startingChat.current) return;
@@ -232,7 +234,8 @@ function ChatWorkspacePage({
     tools.openEditor({ ...source, saveProjectId: conversationView?.project_id ?? "" });
   });
   const answerActions = useMemo<ContextType<typeof AnswerToolsContext>>(
-    () => ({busy:answerBusy,ask,append,edit}), [answerBusy,ask,append,edit],
+    () => ({busy:answerBusy,ask,append,edit,conversationTitle:conversationView?.title,conversationId:conversationView?.id}),
+    [answerBusy,ask,append,edit,conversationView?.title,conversationView?.id],
   );
   useAppRoute(workspace, firstSetup, bindMainAppDraft);
   const debateTopic = useDebateTopic(conversationView?.debate_id);
@@ -242,6 +245,7 @@ function ChatWorkspacePage({
 
   return (
     <LocalSpeechProvider
+      settings={readerSettings}
       conversationId={workspace.projectPage ? "projects" : conversationView?.id}
       onDiscover={() => {
         workspace.setLocalCapabilityEntry({
@@ -255,6 +259,9 @@ function ChatWorkspacePage({
         setSettingsEntry("local-models");
       }}
     >
+      <AutomaticSpeech
+        active={active && !workspace.projectPage && !conversationView?.debate_id}
+        view={conversationView} batch={generationBatch} stream={liveStream} />
       <Studio workspace={workspace} appendDraft={appendToDraft}>
       {workspace.extensionTask && <ExtensionTaskReview workspace={workspace} append={appendToDraft} />}
       <main

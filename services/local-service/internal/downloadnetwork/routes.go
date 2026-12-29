@@ -12,7 +12,17 @@ import (
 	"golang.org/x/net/http/httpproxy"
 )
 
-// routeTransport retries bodyless downloads only when a connection fails before
+// SystemTransport follows the OS proxy configuration independently of the
+// model download preference. Only the destination origin goes to the PAC
+// resolver. It must not receive voice IDs or signed audio URLs.
+func SystemTransport() http.RoundTripper {
+	return newRouteTransport(http.DefaultTransport.(*http.Transport), Defaults(), func(ctx context.Context, u *url.URL) ([]*url.URL, bool, error) {
+		origin := &url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/"}
+		return resolveSystemProxy(ctx, origin, true)
+	})
+}
+
+// routeTransport retries bodyless requests only when a connection fails before
 // a response arrives. HTTP errors and partially consumed artifacts are not replayed.
 type routeTransport struct {
 	base        *http.Transport
@@ -22,6 +32,14 @@ type routeTransport struct {
 	dialDirect  func(context.Context, string, string) (net.Conn, error)
 	mu          sync.Mutex
 	transports  map[string]*http.Transport
+}
+
+type routeObserverKey struct{}
+
+// WithRouteObserver reports the last route attempted by the system transport.
+// Proxy addresses and credentials stay inside the transport.
+func WithRouteObserver(ctx context.Context, observe func(proxied bool)) context.Context {
+	return context.WithValue(ctx, routeObserverKey{}, observe)
 }
 
 func newRouteTransport(base *http.Transport, settings Settings, resolve proxyResolver) *routeTransport {
@@ -90,6 +108,9 @@ func (transport *routeTransport) RoundTrip(request *http.Request) (*http.Respons
 				_ = request.Body.Close()
 			}
 			return nil, err
+		}
+		if observe, ok := request.Context().Value(routeObserverKey{}).(func(bool)); ok {
+			observe(route != nil)
 		}
 		response, attemptErr := transport.forRoute(route).RoundTrip(request.Clone(request.Context()))
 		if attemptErr == nil || response != nil {

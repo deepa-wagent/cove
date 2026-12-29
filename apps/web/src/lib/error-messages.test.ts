@@ -17,3 +17,16 @@ test("a waiting app save directs the user to Activity instead of suggesting anot
   expect(message).toContain("retry saving");
   expect(message).not.toBe(applicationMessages("en").generationFailed);
 });
+
+test("a busy conversation displays the scoped service message", () => {
+  const message = "Wait for the current reply in this conversation to finish.";
+  const error = new LocalServiceError({
+    error: {
+      code: "generation_batch_in_progress",
+      message,
+      details: null,
+      request_id: "fixture",
+    },
+  });
+  expect(generationErrorMessage(error, applicationMessages("en"))).toBe(message);
+});

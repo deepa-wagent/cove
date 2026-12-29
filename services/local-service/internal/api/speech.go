@@ -38,6 +38,8 @@ func (server *Server) speechCommand(writer http.ResponseWriter, request *http.Re
 		limit := int64(16 << 10)
 		if request.URL.Path == "/api/speech" {
 			limit = 80 << 10
+		} else if request.URL.Path == "/api/speech/settings" {
+			limit = 128 << 10
 		}
 		request.Body = http.MaxBytesReader(writer, request.Body, limit)
 		decoder := json.NewDecoder(request.Body)
@@ -98,6 +100,32 @@ func (server *Server) speechCommand(writer http.ResponseWriter, request *http.Re
 	}
 	writeJSON(writer, http.StatusOK, result)
 }
+
+// The browser can join consecutive automatic readings after their individual
+// jobs expire. Convert only the assembled PCM, without looking up any job.
+func (server *Server) encodeSpeechM4A(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("Content-Type") != "audio/wav" {
+		writeError(w, 400, "validation", "Choose a WAV recording.")
+		return
+	}
+	wav, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+	if err != nil {
+		writeError(w, 400, "validation", "Choose a recording up to 32 MiB.")
+		return
+	}
+	data, err := speech.EncodeM4A(r.Context(), wav)
+	if err != nil {
+		writeSpeechError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "audio/mp4")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", `attachment; filename="cove-reading.m4a"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
+}
+
 func (server *Server) speechAudio(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
 	service, ok := server.chat.(speechChat)
@@ -109,22 +137,38 @@ func (server *Server) speechAudio(writer http.ResponseWriter, request *http.Requ
 	index := -1
 	if raw := request.PathValue("chunk"); raw != "" {
 		value, err := strconv.Atoi(raw)
-		if err != nil || value < 0 || value >= 128 {
+		if err != nil || value < 0 || value >= persistence.MaxSpeechAudioChunks {
 			writeError(writer, 404, "not_found", "This audio chunk is unavailable.")
 			return
 		}
 		index = value
 	}
+	format, mediaType := "wav", "audio/wav"
+	switch request.URL.Query().Get("format") {
+	case "", "wav":
+	case "m4a":
+		if index >= 0 {
+			writeError(writer, 400, "validation", "Choose a completed reading for export.")
+			return
+		}
+		format, mediaType = "m4a", "audio/mp4"
+	default:
+		writeError(writer, 400, "validation", "Unsupported audio format.")
+		return
+	}
 	audio, err := service.SpeechAudio(session.ID, request.PathValue("speech"), index)
+	if err == nil && format == "m4a" {
+		audio, err = speech.EncodeM4A(request.Context(), audio)
+	}
 	if err != nil {
 		writeSpeechError(writer, err)
 		return
 	}
-	writer.Header().Set("Content-Type", "audio/wav")
+	writer.Header().Set("Content-Type", mediaType)
 	writer.Header().Set("X-Content-Type-Options", "nosniff")
 	writer.Header().Set("Content-Length", strconv.Itoa(len(audio)))
 	if index < 0 {
-		writer.Header().Set("Content-Disposition", `attachment; filename="cove-reading.wav"`)
+		writer.Header().Set("Content-Disposition", `attachment; filename="cove-reading.`+format+`"`)
 	}
 	writer.WriteHeader(http.StatusOK)
 	_, _ = writer.Write(audio)
@@ -132,6 +176,8 @@ func (server *Server) speechAudio(writer http.ResponseWriter, request *http.Requ
 func writeSpeechError(writer http.ResponseWriter, err error) {
 	var required *speech.ModelRequiredError
 	switch {
+	case errors.Is(err, speech.ErrCloudConfirmation):
+		writeError(writer, 409, "speech_confirmation_required", err.Error())
 	case errors.As(err, &required):
 		writeError(writer, 409, "speech_model_required", err.Error())
 	case errors.Is(err, speech.ErrNotFound), errors.Is(err, sql.ErrNoRows):
@@ -141,4 +187,58 @@ func writeSpeechError(writer http.ResponseWriter, err error) {
 	default:
 		writeError(writer, 400, "speech_error", err.Error())
 	}
+}
+
+func (server *Server) speechDiagnostic(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	service, ok := server.chat.(interface {
+		DiagnoseSpeech(context.Context, string) (speech.Diagnostic, error)
+	})
+	if !ok {
+		writeError(w, 503, "speech_unavailable", "Speech providers are unavailable.")
+		return
+	}
+	result, err := service.DiagnoseSpeech(r.Context(), r.PathValue("provider"))
+	if err != nil {
+		writeSpeechError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (server *Server) speechProvider(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	service, ok := server.chat.(interface {
+		ConnectSpeech(context.Context, string, string, bool) ([]speech.Voice, error)
+		DeleteSpeechKey(context.Context, string) error
+	})
+	if !ok {
+		writeError(w, 503, "speech_unavailable", "Speech providers are unavailable.")
+		return
+	}
+	id := r.PathValue("provider")
+	if r.Method == http.MethodDelete {
+		if err := service.DeleteSpeechKey(r.Context(), id); err != nil {
+			writeSpeechError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	var input struct {
+		Key string `json:"api_key"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF {
+		writeError(w, 400, "validation", "Enter a valid speech provider key.")
+		return
+	}
+	voices, err := service.ConnectSpeech(r.Context(), id, input.Key, r.Method == http.MethodPut)
+	if err != nil {
+		writeSpeechError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"voices": voices})
 }

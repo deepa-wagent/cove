@@ -41,6 +41,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const privateInference = vi.hoisted(() => ({ generate: vi.fn() }));
+vi.mock("@/api/speech", async (load) => ({
+  ...await load<typeof import("@/api/speech")>(),
+  getSpeechConfiguration: vi.fn(async () => ({settings:{auto_read:"off"},models:[]})),
+}));
 vi.mock("@/api/debates", () => ({ getDebate: vi.fn(), createDebate: vi.fn(), controlDebate: vi.fn(), updateDebateRules: vi.fn(), addDebateIntervention: vi.fn(), watchDebate: vi.fn(), getDebateExport: vi.fn() }));
 vi.mock("@/lib/inference/debate-browser-turn", () => ({ runDebateBrowserTurn: vi.fn() }));
 

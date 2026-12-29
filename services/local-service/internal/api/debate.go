@@ -29,6 +29,8 @@ func writeDebateError(writer http.ResponseWriter, err error) {
 		writeError(writer, http.StatusConflict, "debate_budget", "Review the usage and raise the budget or disable automatic pause before resuming.")
 	case errors.Is(err, chat.ErrInvalidDebate):
 		writeError(writer, http.StatusBadRequest, "validation", "Choose a topic, two to four distinct model targets, valid roles, and ground rules.")
+	case errors.Is(err, chat.ErrGenerationBatchInProgress):
+		writeError(writer, http.StatusConflict, "generation_batch_in_progress", "Pause or stop the active debate before starting another.")
 	case errors.Is(err, chat.ErrDebateState):
 		writeError(writer, http.StatusConflict, "debate_state", "This action is unavailable in the current debate state. Refresh and try again.")
 	case errors.Is(err, sql.ErrNoRows):

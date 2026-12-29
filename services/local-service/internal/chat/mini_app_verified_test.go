@@ -161,6 +161,46 @@ func TestAcceptedBrowserSettlementRetryReleasesPendingAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	if service.appTaskBusy() {
-		t.Fatal("accepted delivery retry retained the global generation slot")
+		t.Fatal("accepted delivery retry left its app task active")
+	}
+}
+
+func TestVerifiedAppTasksKeepClaimsAndReceiptsScopedToInstance(t *testing.T) {
+	s, store, upstream, first := appBrowserFixture(t, provider.PrivacyModePrivateTEE)
+	addAppTaskInstance(t, store, "notes")
+	second := first
+	second.Instance, second.BrowserOwner, second.Prompt = "notes", "second-session", "Notes only"
+	for _, in := range []AppTaskInput{first, second} {
+		if _, err := s.StartAppTask(t.Context(), in, func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claim := uuid.NewString()
+	if _, err := s.ClaimAppBrowser(second.Instance, second.ID, first.BrowserOwner, claim); !errors.Is(err, ErrAppTaskConflict) {
+		t.Fatal("claim crossed browser owners", err)
+	}
+	for _, in := range []AppTaskInput{first, second} {
+		payload, err := s.ClaimAppBrowser(in.Instance, in.ID, in.BrowserOwner, claim)
+		if err != nil || payload.Prompt != in.Prompt {
+			t.Fatal("claim returned another instance's context", err)
+		}
+	}
+	if err := s.ProgressAppBrowser(first.Instance, first.ID, first.BrowserOwner, claim, "verifying_response"); err != nil {
+		t.Fatal(err)
+	}
+	result := DebateBrowserResult{ClaimID: claim, Body: "Answer", Verification: verifiedSettlement("").Verification}
+	if err := s.SettleAppBrowser(t.Context(), first.Instance, first.ID, first.BrowserOwner, result); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SettleAppBrowser(t.Context(), second.Instance, second.ID, second.BrowserOwner, result); !errors.Is(err, ErrAppVerification) {
+		t.Fatal("another instance's accepted receipt or verification phase was reused", err)
+	}
+	if !s.appTaskBusy() {
+		t.Fatal("settling the first task released both instances")
+	}
+	s.StopAppTask(second.Instance, second.ID)
+	job, err := store.AppTask(t.Context(), second.Instance, second.ID)
+	if err != nil || job.State != "cancelled" || job.Result != "" || upstream.calls() != 0 {
+		t.Fatal(job, err)
 	}
 }

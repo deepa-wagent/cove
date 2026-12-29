@@ -81,6 +81,13 @@ static int append_proxies(CoveDownloadProxies *result, CFArrayRef proxies, CFURL
                 CFStringRef script = CFDictionaryGetValue(entry, kCFProxyAutoConfigurationJavaScriptKey);
                 if (script && CFGetTypeID(script) == CFStringGetTypeID()) resolved = resolve_pac(NULL, script, target, remaining);
             }
+            // CFNetwork can list a PAC URL and independent system proxies.
+            // Keep explicit routes for callers that support them. A broken
+            // script must never grant permission for a direct connection.
+            if (!resolved && depth == 0) {
+                result->pac_unavailable = 1;
+                continue;
+            }
             int valid = append_proxies(result, resolved, target, deadline, depth + 1);
             if (resolved) CFRelease(resolved);
             if (!valid) return 0;

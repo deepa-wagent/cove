@@ -232,7 +232,7 @@ func (c *connection) command(data []byte) error {
 }
 
 func (c *connection) sendRefusal(id string) {
-	c.write(response{Kind: "error", ID: id, Body: "Could not start. Check that your Mac is idle and the model is installed."})
+	c.write(response{Kind: "error", ID: id, Body: "Could not start. Check that the selected model is installed on your Mac and try again."})
 }
 
 func (c *connection) delta(event chat.GenerationEvent) {

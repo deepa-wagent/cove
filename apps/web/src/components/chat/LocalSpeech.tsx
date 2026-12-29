@@ -1,138 +1,366 @@
 import { createContext, useMemo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Download, Loader2, Pause, Play, Settings2, Square, Volume2, X } from "lucide-react";
-import type { SpeechJob, SpeechPreview } from "@cove/api-contract";
+import { ChevronDown, Loader2, Square, Volume2 } from "lucide-react";
+import type { AnswerSpeechOptions, SpeechFormat, SpeechJob, SpeechPreview, SpeechProviderId, SpeechConfiguration, SpeechSettings } from "@cove/api-contract";
 import * as api from "@/api/speech";
 import { LocalServiceError } from "@/api/client";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { Button } from "@/components/ui/button";
+import { lazyPanel } from "@/components/ui/lazy-panel";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { dialogStyles } from "@/styles/conversation-dialog";
 import { answerToolsStyles } from "@/styles/answer-tools";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { AnswerSource } from "./AnswerActions";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { highlightPrefix, onHighlightsDeleted } from "@/lib/chat/answer-highlights";
+import { rememberSpeechPreset, speechPresetsForDestination } from "@/lib/speech-presets";
+import type { SpeechAudio, SpeechPhase } from "./speech-audio";
+import { joinSpeechStatus, joinSpeechWaves, maxSpeechBytes, speechFilename } from "./speech-stream";
+
+const SpeechPresetPicker = lazyPanel(
+  "voice presets",
+  async () => (await import("../settings/SpeechVoiceLibrary")).SpeechPresetPicker,
+);
+const SpeechPlayer = lazyPanel(
+  "playback controls",
+  async () => (await import("./SpeechPlayer")).SpeechPlayer,
+);
 
 export type SpeechResult = "finished" | "stopped" | "failed";
-type Playback = {phase:"preparing"|"playing"|"buffering"|"paused"|"finished"|"failed";kind:"answer"|"preview"|"debate";sourceId?:string;label?:string;job?:SpeechJob;passage?:number;error?:string};
-type SpeechControl = {
-  playback?:Playback; read:(source:AnswerSource,selection?:string)=>void; preview:(input:SpeechPreview)=>void;
-  readDebateTurn:(debateId:string,turnId:string,label:string)=>Promise<SpeechResult>; ensureReady:()=>Promise<boolean>;
-  stop:()=>void; pause:()=>void; resume:()=>void; download:()=>void; openSettings:()=>void;
+type ReadingDecision = "cancel" | "once" | "remember";
+type AutomaticOptions = {
+  provider?: SpeechProviderId;
+  approval_revision?: string;
+  streaming?: boolean;
+  generation_id: string;
+  read_start?: number;
+  read_end?: number;
 };
-const SpeechContext=createContext<SpeechControl|undefined>(undefined);
-const SpeechDockContext=createContext<((node:HTMLDivElement|null)=>void)|undefined>(undefined);
-export function SpeechDock(){
-  const attach=useContext(SpeechDockContext);
+type AutomaticReading = { source: AnswerSource; options: AutomaticOptions; id: string };
+type Reading = {
+  kind: "answer" | "preview" | "debate";
+  sourceId?: string;
+  conversationId?: string;
+  label?: string;
+  title?: string;
+  automatic?: boolean;
+  streaming?: boolean;
+  generationId?: string;
+  presetId?: string;
+  selection?: string;
+};
+type Playback = Reading & {
+  phase: SpeechPhase;
+  job?: SpeechJob;
+  audio?: SpeechAudio;
+  passage?: number;
+  sentence?: number;
+  error?: string;
+  exporting?: boolean;
+};
+export type SpeechControl = {
+  playback?: Playback;
+  queued: number;
+  settings?: SpeechSettings;
+  presetId: string;
+  setPresetId: (id: string) => void;
+  read: (source: AnswerSource, selection?: string, presetId?: string, startSentence?: number) => void;
+  enqueue: (source: AnswerSource, options: AutomaticOptions) => void;
+  cancelAutomatic: (generationId?: string) => void;
+  preview: (input: SpeechPreview) => void;
+  readDebateTurn: (debateId: string, turnId: string, label: string, presetId?: string, title?: string) => Promise<SpeechResult>;
+  ensureReady: () => Promise<boolean>;
+  stop: () => void;
+  pause: () => void;
+  resume: () => void;
+  download: (format: SpeechFormat) => void;
+  seekSentence: (index: number) => void;
+  openSettings: () => void;
+};
+const SpeechContext = createContext<SpeechControl | undefined>(undefined);
+const SpeechDockContext = createContext<((node: HTMLDivElement | null) => void) | undefined>(undefined);
+export function SpeechDock() {
+  const attach = useContext(SpeechDockContext);
   return attach ? <div className="empty:hidden" ref={attach}/> : null;
 }
-export const useLocalSpeech=()=>useContext(SpeechContext);
+export const useLocalSpeech = () => useContext(SpeechContext);
 
-export function LocalSpeechProvider({children,conversationId,onDiscover,onSettings}:{children:ReactNode;conversationId?:string;onDiscover:()=>void;onSettings:()=>void}){
-  const [dock,setDock]=useState<HTMLDivElement|null>(null);
-  const [playback,setPlayback]=useState<Playback>();
-  const [missing,setMissing]=useState(false);
-  const epoch=useRef(0);const jobId=useRef<string|undefined>(undefined);const audio=useRef<HTMLAudioElement|undefined>(undefined);
-  const urls=useRef(new Set<string>());const queue=useRef<string[]>([]);const paused=useRef(false);const hasAudio=useRef(false);const complete=useRef(false);const controller=useRef<AbortController|undefined>(undefined);
-  const attempt=useRef(0);
-  const drained=useRef<(() => void) | undefined>(undefined);
-  const settlePlayback=useCallback(()=>{
-    const resolve=drained.current;
-    drained.current=undefined;
-    resolve?.();
-  },[]);
-  const audioFailure=useRef<string|undefined>(undefined);
-  const callbacks=useRef({onDiscover,onSettings});callbacks.current={onDiscover,onSettings};
-  const stop=useCallback(()=>{
-    epoch.current++;settlePlayback();controller.current?.abort();controller.current=undefined;
-    const id=jobId.current;jobId.current=undefined;if(id)void api.stopSpeech(id).catch(()=>{});
-    if(audio.current){audio.current.onended=null;audio.current.onerror=null;audio.current.pause();audio.current.removeAttribute("src");audio.current.load();audio.current=undefined;}
-    for(const url of urls.current)URL.revokeObjectURL(url);urls.current.clear();queue.current=[];hasAudio.current=false;paused.current=false;complete.current=false;audioFailure.current=undefined;
-    setPlayback(undefined);
-  },[settlePlayback]);
-  useEffect(()=>{stop();return stop;},[conversationId,stop]);
-  useEffect(()=>{const end=()=>stop();window.addEventListener("pagehide",end);return()=>window.removeEventListener("pagehide",end);},[stop]);
+function sameAnswer(state: Playback | undefined, source: AnswerSource) {
+  return state?.kind === "answer" && state.conversationId === source.conversationId &&
+    !!state.sourceId && (source.messageId === state.sourceId || (!!source.generationId && source.generationId === state.sourceId));
+}
 
-  // A late play() promise must not override a pause, another passage or a new job.
-  function play(player: HTMLAudioElement) {
-    const ticket = ++attempt.current;
-    const current = () => ticket === attempt.current && audio.current === player && hasAudio.current && !paused.current && !audioFailure.current;
-    void player.play().then(() => {
-      if(current()) setPlayback(value=>value?{...value, phase:"playing"}:value);
-    }).catch(() => {
-      if(!current()) return;
-      if(player.error) {
-        audioFailure.current="This browser could not play the local audio.";
-        settlePlayback();
-        setPlayback(value=>value?{...value,phase:"failed",error:audioFailure.current}:value);
-      } else {
-        paused.current=true;
-        setPlayback(value=>value?{...value,phase:"paused"}:value);
-      }
-    });
+export function readingAnswer(state: Playback | undefined, source: AnswerSource) {
+  return sameAnswer(state, source) && state?.phase !== "failed" && state?.phase !== "finished";
+}
+
+type Props = {
+  children: ReactNode;
+  conversationId?: string;
+  settings?: SpeechSettings;
+  onDiscover: () => void;
+  onSettings: () => void;
+};
+
+function openSpeechContext() {
+  // Open synchronously in the click handler so user activation is still valid.
+  if (typeof AudioContext === "undefined") return;
+  try {
+    const context = new AudioContext();
+    if (context.state === "suspended") void context.resume().catch(() => {});
+    return context;
+  } catch {
+    // Older web views and browsers with an audio context limit use <audio>.
+    return;
   }
-  const playNext=useRef<()=>void>(()=>{});
-  playNext.current=()=>{
-    const player=audio.current;if(!player||paused.current||hasAudio.current)return;
-    const next=queue.current.shift();
-    if(!next){if(complete.current)settlePlayback();setPlayback(value=>value?{...value,phase:complete.current?"finished":"buffering"}:value);return;}
-    const version=epoch.current;hasAudio.current=true;player.src=next;
-    setPlayback(value=>value?{...value,passage:(value.passage??0)+1}:value);
-    player.onended=()=>{if(version!==epoch.current)return;URL.revokeObjectURL(next);urls.current.delete(next);hasAudio.current=false;playNext.current();};
-    player.onerror=()=>{if(version!==epoch.current)return;player.pause();audioFailure.current="This browser could not play the local audio.";settlePlayback();setPlayback(value=>value?{...value,phase:"failed",error:audioFailure.current}:value);};
-    play(player);
-  };
-  async function begin(start:()=>Promise<SpeechJob>,kind:Playback["kind"],sourceId?:string,label?:string):Promise<SpeechResult>{
-    stop();setMissing(false);const version=epoch.current;
-    setPlayback({phase:"preparing",kind,sourceId,label});
-    try{
-      // Do not abort admission: a late reply must still be canceled by job ID.
-      const job=await start();
-      if(version!==epoch.current){void api.stopSpeech(job.id).catch(()=>{});return "stopped";}
-      jobId.current=job.id;const abort=new AbortController();controller.current=abort;
-      const player=new Audio();audio.current=player;player.volume=job.volume??0.9;player.defaultPlaybackRate=job.playback_rate;player.playbackRate=job.playback_rate;
-      let downloaded=0, audioBytes=0;
-      setPlayback({phase:paused.current?"paused":"preparing",kind,sourceId,label,job});
-      while(version===epoch.current){
-        if(audioFailure.current)throw new Error(audioFailure.current);
-        const status=await api.getSpeechJob(job.id,abort.signal);
-        if(version!==epoch.current)return "stopped";
-        if(status.state==="failed"||status.state==="stopped")throw new Error(status.error||"Reading stopped.");
-        setPlayback(value=>value?{...value,job:status}:value);
-        for(;downloaded<status.ready_chunks;downloaded++){
-          const blob=await api.speechAudio(job.id,downloaded,abort.signal);
-          if(version!==epoch.current)return "stopped";
-          audioBytes+=blob.size;
-          if(audioBytes>32*1024*1024)throw new Error("This reading exceeds the audio limit. Select a shorter passage.");
-          const url=URL.createObjectURL(blob);urls.current.add(url);queue.current.push(url);playNext.current();
-        }
-        if(status.state==="completed"){
-          // The job can expire while the user is paused. Playback now owns all
-          // passages and needs no further status requests to finish locally.
-          complete.current=true;
-          if(!audioFailure.current && (hasAudio.current || queue.current.length)){
-            await new Promise<void>(resolve=>{drained.current=resolve;});
-          }
-          if(version!==epoch.current)return "stopped";
-          if(audioFailure.current)throw new Error(audioFailure.current);
-          setPlayback(value=>value?{...value,phase:"finished"}:value);
-          break;
-        }
-        await new Promise(resolve=>setTimeout(resolve,350));
+}
+
+export function LocalSpeechProvider({children, conversationId, settings, onDiscover, onSettings}: Props) {
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const [playback, setPlayback] = useState<Playback>();
+  const [missing, setMissing] = useState(false);
+  const [queued, setQueued] = useState(0);
+  const [preset, setPresetId] = useState("");
+  const presetId = settings?.presets?.some(p => p.id === preset && (p.provider || "") === (settings.provider || "")) ? preset : "";
+  const epoch = useRef(0);
+  const readingRef = useRef<Reading | undefined>(undefined);
+  const stream = useRef<{ status?: SpeechJob; blobs: Blob[]; bytes: number } | undefined>(undefined);
+  const active = useRef<AutomaticReading | undefined>(undefined);
+  const queue = useRef<AutomaticReading[]>([]);
+  const blocked = useRef(new Set<string>());
+  const jobId = useRef<string | undefined>(undefined);
+  const audio = useRef<SpeechAudio | undefined>(undefined);
+  const opening = useRef<AudioContext | undefined>(undefined);
+  const paused = useRef(false);
+  const controller = useRef<AbortController | undefined>(undefined);
+  const drained = useRef<((error?: string) => void) | undefined>(undefined);
+  const callbacks = useRef({onDiscover, onSettings});
+  callbacks.current = {onDiscover, onSettings};
+  const [confirmation, setConfirmation] = useState<{name: string; content: string; remember?: boolean}>();
+  const decision = useRef<((choice: ReadingDecision) => void) | undefined>(undefined);
+  const debateProvider = useRef<{provider: SpeechProviderId; approval_revision?: string} | undefined>(undefined);
+  const decide = useCallback((choice: ReadingDecision) => {
+    const resolve = decision.current;
+    decision.current = undefined;
+    setConfirmation(undefined);
+    resolve?.(choice);
+  }, []);
+
+  const releaseJob = useCallback(() => {
+    drained.current?.();
+    drained.current = undefined;
+    controller.current?.abort();
+    controller.current = undefined;
+    const id = jobId.current;
+    jobId.current = undefined;
+    if (id) void api.stopSpeech(id).catch(() => {});
+  }, []);
+
+  const release = useCallback(() => {
+    decide("cancel");
+    epoch.current++;
+    releaseJob();
+    audio.current?.close();
+    audio.current = undefined;
+    void opening.current?.close().catch(() => {});
+    opening.current = undefined;
+    paused.current = false;
+    readingRef.current = undefined;
+    stream.current = undefined;
+    setPlayback(undefined);
+  }, [decide, releaseJob]);
+
+  const stop = useCallback(() => {
+    // Later streaming events from an interrupted answer must not restart it.
+    if (readingRef.current?.generationId) blocked.current.add(readingRef.current.generationId);
+    if (active.current) blocked.current.add(active.current.id);
+    for (const item of queue.current) blocked.current.add(item.id);
+    while (blocked.current.size > 128) blocked.current.delete(blocked.current.values().next().value!);
+    active.current = undefined;
+    queue.current = [];
+    setQueued(0);
+    release();
+  }, [release]);
+  const cancelAutomatic = useCallback((generationId?: string) => {
+    if (generationId) blocked.current.add(generationId);
+    if (readingRef.current?.automatic && (!generationId || readingRef.current.generationId === generationId)) stop();
+    else if (queue.current.length) {
+      queue.current = generationId ? queue.current.filter(item => item.id !== generationId) : [];
+      setQueued(queue.current.length);
+    }
+  }, [stop]);
+
+  const lastConversation = useRef(conversationId);
+  useEffect(() => {
+    if (lastConversation.current === conversationId) return;
+    lastConversation.current = conversationId;
+    setMissing(false);
+    if (!settings?.continue_across_chats || readingRef.current?.kind !== "answer" || !jobId.current || decision.current) stop();
+  }, [conversationId, settings?.continue_across_chats, stop]);
+  useEffect(() => {
+    const end = () => stop();
+    const unsubscribe = onHighlightsDeleted(keys => {
+      if (!keys || keys.has(highlightPrefix + readingRef.current?.conversationId) ||
+          queue.current.some(item => keys.has(highlightPrefix + item.source.conversationId))) stop();
+    });
+    window.addEventListener("pagehide", end);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("pagehide", end);
+      stop();
+    };
+  }, [stop]);
+
+  async function confirmProvider(config: SpeechConfiguration, content: string, version: number, kind: "answer" | "debate") {
+    if (version !== epoch.current) return;
+    const provider = config.providers?.find(p => p.id === config.settings.provider);
+    if (!provider?.configured) throw new Error("Check the provider and key in Speech settings.");
+    decide("cancel");
+    setConfirmation({name: provider.name, content, remember: kind === "answer" ? false : undefined});
+    const choice = await new Promise<ReadingDecision>(resolve => { decision.current = resolve; });
+    if (choice !== "cancel" && version === epoch.current) return {
+      id: provider.id, remember: choice === "remember", revision: config.settings.approval_revisions?.[provider.id],
+    };
+  }
+
+  async function readAnswer(source: AnswerSource, selection?: string, options?: AnswerSpeechOptions) {
+    const version = epoch.current;
+    const request = (provider?: SpeechProviderId, remember = false, revision?: string) => {
+      const { conversationId, messageId } = source;
+      const confirmed = revision ? {...options, approval_revision: revision} : options;
+      if (confirmed) return api.readAnswer(conversationId, messageId, selection, provider, remember, confirmed);
+      if (provider) return api.readAnswer(conversationId, messageId, selection, provider, remember);
+      return api.readAnswer(conversationId, messageId, selection);
+    };
+    try {
+      // Local-only answers stay local even when a cloud provider is saved.
+      return await request();
+    } catch (error) {
+      if (version !== epoch.current) return;
+      if (!(error instanceof LocalServiceError) || error.envelope.error.code !== "speech_confirmation_required") throw error;
+      const config = await api.getSpeechConfiguration();
+      const provider = await confirmProvider(config, selection ? "the selected text" : "this answer", version, "answer");
+      if (provider && version === epoch.current) return request(provider.id, provider.remember, provider.revision);
+    }
+  }
+
+  async function begin(start: () => Promise<SpeechJob | undefined>, reading: Reading): Promise<SpeechResult> {
+    const continuing = reading.streaming && reading.generationId === readingRef.current?.generationId && stream.current;
+    if (continuing) {
+      releaseJob();
+      audio.current?.extend();
+      setPlayback(value => value && {...value, ...reading, exporting: false, job: undefined});
+    } else {
+      if (reading.automatic) release();
+      else stop();
+      setPlayback({...reading, phase: "preparing"});
+      opening.current = openSpeechContext();
+      if (reading.streaming) stream.current = {blobs: [], bytes: 0};
+    }
+    const previous = stream.current?.status;
+    const version = epoch.current;
+    readingRef.current = reading;
+    setMissing(false);
+    const update = (patch: Partial<Playback>) => {
+      if (version === epoch.current) setPlayback(value => value && {...value, ...patch});
+    };
+    function fail(message: string) {
+      if (version !== epoch.current) return;
+      stop();
+      setPlayback({...reading, phase: "failed", error: message});
+    }
+    try {
+      const { SpeechAudio } = await import("./speech-audio");
+      if (version !== epoch.current) return "stopped";
+      // Do not abort admission. A late reply still needs cancellation by ID.
+      const job = await start();
+      if (!job) {
+        if (version === epoch.current) stop();
+        return "stopped";
       }
-      return version===epoch.current?"finished":"stopped";
-    }catch(error){
-      if(version!==epoch.current)return "stopped";
-      const requiresModel=error instanceof LocalServiceError&&error.envelope.error.code==="speech_model_required";
-      const message=error instanceof Error?error.message:"Local speech is unavailable.";
-      stop();if(requiresModel)setMissing(true);setPlayback({phase:"failed",kind,sourceId,label,error:message});
+      if (version !== epoch.current) {
+        void api.stopSpeech(job.id).catch(() => {});
+        return "stopped";
+      }
+      jobId.current = job.id;
+      if (reading.presetId) rememberSpeechPreset(reading.presetId);
+      const abort = new AbortController();
+      controller.current = abort;
+      const finished = new Promise<string | undefined>(resolve => { drained.current = resolve; });
+      const player = audio.current ?? new SpeechAudio(job, opening.current, paused.current, state => {
+        update(state);
+        if (version !== epoch.current) return;
+        if (state.phase === "finished") drained.current?.();
+        if (state.phase === "finished" || state.phase === "playing") queueMicrotask(() => pump.current());
+      }, error => {
+        if (version !== epoch.current) return;
+        if (drained.current) drained.current(error);
+        fail(error);
+      });
+      opening.current = undefined;
+      audio.current = player;
+      update({job: joinSpeechStatus(previous, job), audio: player});
+      let downloaded = 0;
+      let bytes = stream.current?.bytes ?? 0;
+      while (version === epoch.current) {
+        const status = await api.getSpeechJob(job.id, abort.signal);
+        if (version !== epoch.current) return "stopped";
+        if (status.state === "failed" || status.state === "stopped") throw new Error(status.error || "Reading stopped.");
+        const combined = joinSpeechStatus(previous, status);
+        if (status.state !== "completed") update({job: combined});
+        for (; downloaded < status.ready_chunks; downloaded++) {
+          const blob = await api.speechAudio(job.id, downloaded, abort.signal);
+          if (version !== epoch.current) return "stopped";
+          bytes += blob.size;
+          if (bytes > maxSpeechBytes) throw new Error("This reading exceeds the audio limit. Select a shorter passage.");
+          stream.current?.blobs.push(blob);
+          await player.append(blob, combined);
+          if (version !== epoch.current) return "stopped";
+        }
+        if (status.state === "completed") {
+          // From here all playback (including replay while offline) is local.
+          update({job: combined});
+          player.finishLoading();
+          if (stream.current) {
+            stream.current.status = combined;
+            stream.current.bytes = bytes;
+            drained.current = undefined;
+            // Let the next part of the same answer buffer while audio plays.
+            return "finished";
+          }
+          const problem = await finished;
+          if (version !== epoch.current) return "stopped";
+          drained.current = undefined;
+          if (problem) throw new Error(problem);
+          return "finished";
+        }
+        await new Promise(resolve => setTimeout(resolve, downloaded ? 250 : 120));
+      }
+      return "stopped";
+    } catch (error) {
+      if (version !== epoch.current) return "stopped";
+      const requiresModel = error instanceof LocalServiceError && error.envelope.error.code === "speech_model_required";
+      fail(error instanceof Error && !(error instanceof DOMException) ? error.message : "This browser could not play the audio.");
+      if (requiresModel) setMissing(true);
       return "failed";
     }
   }
+
   async function ensureReady(){
     const version=epoch.current;
     const configuration=await api.getSpeechConfiguration();
     if(version!==epoch.current)return false;
     const {settings,models}=configuration;
+    debateProvider.current = undefined;
+    if (settings.provider) {
+      const provider = await confirmProvider(configuration, "each new completed model turn while debate read aloud is on", version, "debate");
+      if (!provider || version !== epoch.current) return false;
+      debateProvider.current = {provider: provider.id, approval_revision: provider.revision};
+      return true;
+    }
     const choices=settings.mode==="manual"?models.filter(model=>model.id===settings.model_id):models.filter(model=>
       model.languages.some(language=>{
         if(language==="ja")return true;
@@ -143,25 +371,152 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
     if(!choices.some(model=>model.installed&&model.runtime_ready))throw new Error("The local speech runtime is unavailable. Check Speech settings or update Cove.");
     return true;
   }
-  const pause=()=>{paused.current=true;audio.current?.pause();setPlayback(value=>value?{...value,phase:"paused"}:value);};
-  const resume=()=>{
-    paused.current=false;
-    if(!audio.current) setPlayback(value=>value?{...value,phase:"preparing"}:value);
-    else if(hasAudio.current) play(audio.current);
-    else playNext.current();
+
+  const pump = useRef<() => void>(() => {});
+  pump.current = () => {
+    if (active.current || !queue.current.length) return;
+    const state = audio.current?.state;
+    if (state === "paused" || paused.current) return;
+    if (state && state !== "finished" && readingRef.current?.generationId !== queue.current[0].id) return;
+    const next = queue.current.shift()!;
+    active.current = next;
+    setQueued(queue.current.length);
+    const { source, options: { provider, ...options } } = next;
+    const requested = presetId ? {...options, preset_id: presetId} : options;
+    void begin(() => api.readAnswer(source.conversationId, source.messageId, undefined, provider, false,
+      {...requested, automatic: true}), {
+      kind: "answer", conversationId: source.conversationId, sourceId: source.messageId,
+      automatic: true, streaming: options.streaming, generationId: next.id, label: source.title, presetId,
+    }).then(result => {
+      if (active.current !== next) return;
+      active.current = undefined;
+      if (result === "finished") pump.current();
+    });
   };
-  async function download(){
-    const id=jobId.current;if(!id)return;
-    try{const blob=await api.speechAudio(id);if(jobId.current!==id)return;const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="cove-reading.wav";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-    catch{if(jobId.current===id)setPlayback(value=>value?{...value,error:"The audio could not be exported. Try again."}:value);}
+  const enqueue = useCallback((source: AnswerSource, options: AutomaticOptions) => {
+    const id = options.generation_id || source.messageId;
+    if (!id || blocked.current.has(id)) return;
+    // Do not interrupt a manual reading, voice test, or Debate.
+    if (readingRef.current && !readingRef.current.automatic && audio.current?.state !== "finished") {
+      blocked.current.add(id);
+      return;
+    }
+    const last = queue.current.at(-1);
+    // Pausing never starts another request. Coalesce contiguous text ranges
+    // instead of accumulating copies of a growing answer while waiting.
+    const reference = {...source, body: ""};
+    if (options.streaming && last?.id === id && last.options.provider === options.provider &&
+        last.options.approval_revision === options.approval_revision &&
+        last.options.streaming && last.options.read_end === options.read_start) {
+      last.options = {...last.options, read_end: options.read_end};
+      last.source = reference;
+    } else if (queue.current.length < 32) queue.current.push({source: reference, options, id});
+    else {
+      blocked.current.add(id);
+      setPlayback(value => value && {...value, error: "The reading queue is full. Read this answer manually when ready."});
+      return;
+    }
+    setQueued(queue.current.length);
+    pump.current();
+  }, []);
+
+  const pause = () => {
+    paused.current = true;
+    audio.current?.pause();
+    setPlayback(value => value && {...value, phase: "paused"});
+  };
+  const resume = () => {
+    paused.current = false;
+    if (audio.current) audio.current.resume();
+    else setPlayback(value => value && {...value, phase: "preparing"});
+  };
+
+  async function download(format: SpeechFormat) {
+    const id = jobId.current;
+    if (!id) return;
+    const version = epoch.current;
+    setPlayback(value => value && {...value, exporting: true, error: undefined});
+    try {
+      const signal = controller.current?.signal;
+      let blob: Blob;
+      if (stream.current) {
+        const wave = await joinSpeechWaves(stream.current.blobs.slice(), signal);
+        blob = format === "m4a" ? await api.encodeSpeechM4A(wave, signal)
+          : format === "mp3" ? await (await import("@/api/speech-mp3")).encodeMP3(wave, signal) : wave;
+      } else blob = await api.speechAudio(id, undefined, signal, format);
+      if (epoch.current !== version || signal?.aborted) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = speechFilename(readingRef.current?.title ?? readingRef.current?.label, format);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      if (epoch.current === version && jobId.current === id) setPlayback(value => value && {...value, error: "The audio could not be exported. Try another format."});
+    } finally {
+      if (epoch.current === version && jobId.current === id) setPlayback(value => value && {...value, exporting: false});
+    }
   }
-  const value=useMemo<SpeechControl>(()=>({playback,read:(source,selection)=>void begin(()=>api.readAnswer(source.conversationId,source.messageId,selection),"answer",source.messageId),readDebateTurn:(debateId,turnId,label)=>begin(()=>api.readDebateTurn({debate_id:debateId,turn_id:turnId}),"debate",turnId,label),ensureReady,preview:input=>void begin(()=>api.previewSpeech(input),"preview"),stop,pause,resume,download:()=>void download(),openSettings:()=>{stop();callbacks.current.onSettings();}}),[playback,conversationId,stop]);
-  const player=(playback?.kind==="answer"||playback?.kind==="debate")&&<div role="region" aria-label="Local read aloud"
-    className={cn("max-h-[32dvh] overflow-auto rounded-2xl border border-border bg-popover p-3",dock?"mx-auto mb-2 w-[min(46rem,calc(100%-2rem))] shadow-sm":"fixed bottom-5 left-1/2 z-60 w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 shadow-popover")}>
-      <SpeechPlaybackControls/>
-    </div>;
+
+  const value = useMemo<SpeechControl>(() => ({
+    playback, settings, presetId, setPresetId, queued, enqueue, cancelAutomatic,
+    read: (source, selection, id = presetId, startSentence) => {
+      if (playback?.phase === "finished" && sameAnswer(playback, source) && !active.current && !queue.current.length &&
+          !playback.job?.start_sentence && startSentence === undefined && playback.selection === selection && playback.presetId === id) {
+        resume();
+        return;
+      }
+      const options = id || startSentence !== undefined
+        ? {...(id ? {preset_id: id} : {}), ...(startSentence !== undefined ? {start_sentence: startSentence} : {})}
+        : undefined;
+      void begin(() => readAnswer(source, selection, options), {
+        kind: "answer", conversationId: source.conversationId, sourceId: source.messageId,
+        label: source.title, selection, presetId: id,
+      });
+    },
+    readDebateTurn: (debateId, turnId, label, id, title) => begin(() => api.readDebateTurn({
+      debate_id: debateId, turn_id: turnId, ...(id ? {preset_id: id} : {}),
+      ...debateProvider.current,
+    }), {kind: "debate", sourceId: turnId, label, title, presetId: id}),
+    ensureReady,
+    preview: input => void begin(() => api.previewSpeech(input), {kind: "preview"}),
+    stop, pause, resume, download,
+    seekSentence: index => {
+      const moved = audio.current?.seekSentence(index);
+      if (moved) resume();
+      else if (playback?.job?.sentences?.[index] && playback.conversationId && playback.sourceId && !playback.automatic) {
+        const {conversationId, sourceId: messageId, selection, presetId: id, label} = playback;
+        const options = {start_sentence: index, ...(id ? {preset_id: id} : {})};
+        void begin(() => readAnswer({conversationId, messageId, body: ""}, selection, options),
+          {kind: "answer", conversationId, sourceId: messageId, selection, presetId: id, label});
+      }
+    },
+    openSettings: () => { stop(); callbacks.current.onSettings(); },
+  }), [playback, settings, presetId, queued, enqueue, cancelAutomatic, stop]);
+  const player = (playback?.kind === "answer" || playback?.kind === "debate") &&
+    <div role="region" aria-label="Read aloud player" className={cn(
+      "max-h-[32dvh] overflow-auto rounded-2xl border border-border bg-popover p-3 text-popover-foreground",
+      dock ? "mx-auto mb-2 w-[min(46rem,calc(100%-2rem))] shadow-sm" :
+        "fixed bottom-5 left-1/2 z-60 w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 shadow-popover"
+    )}><SpeechPlaybackControls/></div>;
   return <SpeechContext.Provider value={value}><SpeechDockContext.Provider value={setDock}>{children}</SpeechDockContext.Provider>
     {player && (dock ? createPortal(player,dock) : player)}
+    {confirmation && <ConfirmationDialog open focusCancel
+      title={`Read with ${confirmation.name}?`}
+      description={`Cove will send ${confirmation.content} to ${confirmation.name} for speech synthesis. Your provider may charge for this, even if you stop playback.`}
+      confirmLabel={`Send to ${confirmation.name}`}
+      onConfirm={() => decide(confirmation.remember ? "remember" : "once")} onCancel={() => decide("cancel")}>
+      {confirmation.remember !== undefined && <label className="flex cursor-pointer items-start gap-2 text-sm">
+        <Checkbox className="mt-0.5 shrink-0" checked={confirmation.remember}
+          aria-label={`Don't ask again for ${confirmation.name}`}
+          onCheckedChange={checked => setConfirmation(current => current && {...current, remember: checked === true})} />
+        <span>Don't ask again for {confirmation.name}
+          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+            Applies to answers and selected text across chats on this Mac. Change this in Settings → Speech.
+          </span>
+        </span>
+      </label>}
+    </ConfirmationDialog>}
     <Dialog open={missing} onClose={()=>setMissing(false)} className={dialogStyles.conversationDialog}>
       <DialogOverlay className={dialogStyles.conversationDialog_backdrop}/>
       <div className={dialogStyles.conversationDialog_viewport}><DialogContent className={dialogStyles.conversationDialog_panel}>
@@ -177,36 +532,23 @@ export function LocalSpeechProvider({children,conversationId,onDiscover,onSettin
   </SpeechContext.Provider>;
 }
 
-export function SpeechPlaybackControls(){
-  const speech=useLocalSpeech();const state=speech?.playback;if(!speech||!state)return null;
-  const preparing=state.phase==="preparing"||state.phase==="buffering";
-  return <div className="grid gap-2 text-xs">
-    <div className="flex items-center gap-2"><Volume2 className="size-4 shrink-0 text-primary" aria-hidden="true"/><div className="min-w-0 flex-1"><p className="font-medium" role="status">{state.phase==="playing"?"Reading on this Mac":state.phase==="paused"?"Reading paused":state.phase==="finished"?"Reading finished":state.phase==="failed"?"Reading unavailable":"Preparing audio on this Mac…"}</p>{state.label&&<p className="mt-1 truncate font-medium">{state.label}</p>}{state.job&&<p className="mt-1 truncate text-muted-foreground">{state.job.model_name} · {state.job.voice_name}</p>}</div><Button size="icon-xs" variant="ghost" aria-label="Close read aloud" onClick={speech.stop}><X aria-hidden="true"/></Button></div>
-    {state.job && state.job.total_chunks>1 && <div className="flex items-center gap-3 text-muted-foreground tabular-nums">
-      <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-        <div className="h-full bg-primary" style={{width: (state.passage ?? 0)*100/state.job.total_chunks+"%"}}/>
-      </div>
-      {state.passage ? `Passage ${state.passage} of ${state.job.total_chunks}` : `${state.job.total_chunks} passages`}
-    </div>}
-    <div className="flex flex-wrap items-center gap-1">
-      {preparing && <span className="flex items-center gap-1.5 pr-2 text-muted-foreground"><Loader2 className="size-3 animate-spin" aria-hidden="true"/>{state.job?`${state.job.ready_chunks} / ${state.job.total_chunks} passages ready`:"Loading voice…"}</span>}
-      {preparing || state.phase==="playing"?<Button size="sm" variant="ghost" onClick={speech.pause}><Pause aria-hidden="true"/>Pause</Button>:state.phase==="paused"?<Button size="sm" variant="ghost" onClick={speech.resume}><Play aria-hidden="true"/>Resume</Button>:null}
-      {!['finished','failed'].includes(state.phase)&&<Button size="sm" variant="ghost" onClick={speech.stop}><Square aria-hidden="true"/>Stop reading</Button>}
-      {state.job?.state==="completed"&&<Button size="sm" variant="ghost" onClick={speech.download}><Download aria-hidden="true"/>Download audio</Button>}
-      <Button size="sm" variant="ghost" onClick={speech.openSettings}><Settings2 aria-hidden="true"/>Speech settings</Button>
-    </div>
-    {state.error&&<p role="alert" className="text-destructive">{state.error}</p>}
-  </div>;
+export function SpeechPlaybackControls() {
+  const speech = useLocalSpeech();
+  return speech?.playback ? <SpeechPlayer speech={speech}/> : null;
 }
 
 export function ReadAloudButton({source,selection}:{source:AnswerSource;selection?:string}){
-  const speech=useLocalSpeech();if(!speech||!source.body.trim())return null;
+  const speech = useLocalSpeech();
+  const [open, setOpen] = useState(false);
+  if(!speech||!source.body.trim())return null;
+  const presets = speech.settings && !selection && speechPresetsForDestination(speech.settings);
+  const chosen = presets && presets.find(item => item.id === speech.presetId);
   const tooLong=Boolean(selection && Array.from(selection).length>6000);
-  const active=!selection && speech.playback?.sourceId===source.messageId&&!['finished','failed'].includes(speech.playback.phase);
+  const active = !selection && readingAnswer(speech.playback, source);
   const preparing=active&&['preparing','buffering'].includes(speech.playback!.phase);
-  const label=tooLong?"Select up to 6,000 characters to read aloud":selection?"Read selected text aloud":active?"Stop reading this answer":"Read aloud on this Mac";
-  return (
-    <Tooltip content={label} suppressRestoredFocus>
+  const label=tooLong?"Select up to 6,000 characters to read aloud":selection?"Read selected text aloud":active?"Stop reading this answer":"Read aloud";
+  return <>
+    <Tooltip content={chosen && label === "Read aloud" ? "Read with " + chosen.name : label} suppressRestoredFocus>
       <Button
         size={selection ? "icon-xs" : "icon-sm"}
         variant="ghost"
@@ -219,5 +561,18 @@ export function ReadAloudButton({source,selection}:{source:AnswerSource;selectio
         {preparing ? <Loader2 className="animate-spin" aria-hidden="true" /> : active ? <Square aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
       </Button>
     </Tooltip>
-  );
+    {presets && presets.length > 0 && <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon-xs" aria-label="Choose a voice preset"
+          className={cn("-ml-1.5 w-5", chosen && "text-primary")}><ChevronDown aria-hidden="true"/></Button>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" className="grid gap-3">
+        <SpeechPresetPicker settings={speech.settings!} value={speech.presetId}
+          onChange={speech.setPresetId} label="Voice for this window"/>
+        <Button size="sm" onClick={() => { setOpen(false); speech.read(source); }}>
+          <Volume2 aria-hidden="true"/>Read this answer
+        </Button>
+      </PopoverContent>
+    </Popover>}
+  </>;
 }
