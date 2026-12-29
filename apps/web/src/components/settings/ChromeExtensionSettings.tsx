@@ -57,6 +57,10 @@ export function ChromeExtensionSettings({ setup = false }: { setup?: boolean } =
         {" "}Pairing a new browser replaces the previous connection.
       </p>
       <p className="text-xs leading-relaxed text-muted-foreground">
+        Ask Cove can use voices from Speech settings. Before each cloud reading, the panel asks
+        you to confirm which provider receives the text. Speech keys stay on this Mac.
+      </p>
+      <p className="text-xs leading-relaxed text-muted-foreground">
         Pairing connects Chrome to this Mac. To enable selection tools on a webpage, click
         {" "}<strong>Extensions → Ask Cove</strong> in that tab. Select text and click a color to highlight it,
         or right-click the selection and choose <strong>Save to Reading Inbox</strong>.

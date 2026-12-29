@@ -40,7 +40,7 @@ Cloud speech uses your macOS system proxy. If the system lists an unavailable au
 
 Cove asks before each cloud reading by default. To skip the prompt for a provider, select **Don't ask again** and confirm **Send**. This applies to answers and selected text you choose to read across chats on this Mac, even after a restart. To restore the prompt, open **Settings > Speech**, select that provider, check **Ask before sending answers** and save.
 
-For Debate, confirm once each time you enable read aloud. Cloud speech never applies to local-only answers, Mini Apps, phone or extension readings. A failed request stops the reading. Accepted provider requests may still be billed after you stop. See [Privacy](privacy.md#speech).
+For Debate, confirm once each time you enable read aloud. Local-only desktop answers, Mini Apps and phone readings use local speech. [Ask Cove for Chrome](chrome-extension.md#reading-aloud) asks before each cloud reading, independently of desktop approvals. A failed synthesis stops the reading until you choose to retry. Accepted provider requests may still be billed after you stop. See [Privacy](privacy.md#speech).
 
 ## Local speech
 

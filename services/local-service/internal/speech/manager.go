@@ -27,6 +27,30 @@ type installJob struct {
 	done   chan struct{}
 	status localmodels.Status
 }
+
+// Serialize speech operations while allowing request-scoped work to stop
+// waiting behind a slow settings or Keychain operation.
+type operationLock struct {
+	once sync.Once
+	held chan struct{}
+}
+
+func (l *operationLock) Lock()   { _ = l.LockContext(context.Background()) }
+func (l *operationLock) Unlock() { <-l.held }
+func (l *operationLock) LockContext(ctx context.Context) error {
+	l.once.Do(func() { l.held = make(chan struct{}, 1) })
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case l.held <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			l.Unlock()
+			return err
+		}
+		return nil
+	}
+}
+
 type Manager struct {
 	cloud      cloudSpeech
 	files      persistence.ModelBundles
@@ -36,7 +60,7 @@ type Manager struct {
 	client     *http.Client
 	network    *downloadnetwork.Service
 	mu         sync.Mutex
-	operations sync.Mutex
+	operations operationLock
 	installs   map[string]*installJob
 	jobs       map[string]*Job
 	active     *Job
@@ -313,6 +337,11 @@ func (manager *Manager) SaveSettings(ctx context.Context, value persistence.Spee
 	value.ApprovalRevisions = stored.ApprovalRevisions
 	// Revoke further transmissions from the old destination before changing it.
 	if err := manager.cancelMatching(ctx, func(job *Job) bool {
+		if job.browserCloud {
+			// The panel can explicitly select a different provider. A save
+			// alone is not a change to the approved default destination.
+			return stored.Provider != value.Provider
+		}
 		if job.Provider != "" && job.Provider != value.Provider {
 			return true
 		}
