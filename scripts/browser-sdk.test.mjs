@@ -951,7 +951,7 @@ test("host SDK functions and author declarations match the method registry", asy
   }
   const methods = Object.entries(cove).flatMap(([group, members]) =>
     members && typeof members === "object" ? publicMethods(members, group) : []);
-  assert.equal(cove.sdkVersion, "1.26.0-dev");
+  assert.equal(cove.sdkVersion, "1.26.0");
   assert.deepEqual(methods.sort(), Object.keys(sdkMethods).sort());
 
   // Parse the author kit separately so its global `cove` never enters the host's type environment.
