@@ -127,6 +127,10 @@ try {
   pass("No-open launch descriptor starts preview without logging credentials");
   assert.equal(await app("window.wasmAnswer"), 42);
   pass("The packaged WebAssembly export round-trips through the SQLite SDK");
+  for (const method of ["ai.generate", "ai.generateLocal"]) {
+    assert.equal(await app(`cove.${method}('').catch(error => error.code)`), "invalid_arguments");
+  }
+  pass("Invalid prompts fail before the default preview checks model availability");
   await app("document.getElementById('local-ai').click()");
   await until(() => app("document.getElementById('status').textContent.includes('AI is disabled in this preview')"), "local generation disabled by default");
   assert.equal(await app("window.modelErrorCode"), "model_unavailable");
@@ -268,14 +272,16 @@ try {
   pass("Invalid intermediate edits preserve the last valid preview and clear after repair");
   await stop();
   await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify({...manifest, capabilities: []}));
-  await start(true);
-  for (const method of ["ai.generate", "ai.generateLocal", "chat.addToDraft"]) {
-    assert.equal(await app(`cove.${method}('Test').catch(error => error.code)`), "permission_denied");
+  for (const simulate of [false, true]) {
+    await start(simulate);
+    for (const method of ["ai.generate", "ai.generateLocal", "chat.addToDraft"]) {
+      assert.equal(await app(`cove.${method}('Test').catch(error => error.code)`), "permission_denied");
+    }
+    assert.equal(await evaluate("document.getElementById('review').open"), false);
+    assert.equal(await evaluate("document.getElementById('taskState').textContent"), "No model task in this session.");
+    await stop();
   }
-  assert.equal(await evaluate("document.getElementById('review').open"), false);
-  assert.equal(await evaluate("document.getElementById('taskState').textContent"), "No model task in this session.");
   pass("Missing model and draft capabilities return permission errors before review or execution");
-  await stop();
   await writeFile(path.join(appDirectory, "manifest.json"), JSON.stringify(manifest));
   await start(true);
   assert.equal(await app("cove.ai.generateLocal('').catch(error => error.code)"), "invalid_arguments");

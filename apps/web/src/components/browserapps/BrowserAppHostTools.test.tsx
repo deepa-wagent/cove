@@ -95,9 +95,9 @@ test("media export keeps file contents in the workspace until reviewed", async (
   expect(reply).toHaveBeenCalledWith(expect.objectContaining({id:"media.export",value:{downloaded:true}}),window.location.origin);
   expect(create).toHaveBeenCalledWith(expect.objectContaining({type:"application/pdf"}));
   expect(download).toHaveBeenCalledOnce();
-  // Complete the delayed cleanup before another test replaces the URL stub.
+  await act(async () => { await vi.advanceTimersByTimeAsync(999); });
   expect(revoke).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:download");
   expect(authorize).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(authorize.mock.calls)).not.toContain(dataUrl);

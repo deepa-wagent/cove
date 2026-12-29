@@ -234,9 +234,9 @@ function requestError(code, message) {
   return Object.assign(new Error(message), {code});
 }
 function checkModelRequest(prompt) {
-  if (config.disabled) throw requestError("model_unavailable", "AI is disabled in this preview; restart with --simulate or --model-endpoint, or install in Cove and choose a model");
   if (!config.manifest.capabilities.includes("ai.generate")) throw requestError("permission_denied", "Declare ai.generate in manifest.json before using AI");
   if (typeof prompt !== "string" || !prompt || bytes(prompt) > 32768) throw requestError("invalid_arguments", "Invalid model input.");
+  if (config.disabled) throw requestError("model_unavailable", "AI is disabled in this preview; restart with --simulate or --model-endpoint, or install in Cove and choose a model");
 }
 async function approve(prompt) {
   if (reviewing) throw requestError("busy", "Another model request is being reviewed.");
