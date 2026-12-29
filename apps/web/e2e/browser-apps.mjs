@@ -26,11 +26,11 @@ export async function runBrowserAppsAcceptance({
   debugURL,
   requests,
 }) {
-  async function install(version, target = "", missingScript = false) {
+  async function importNotes(version, extraScript = "") {
     const manifest = {
       format: "cove.browser-app/1",
       publisher: "acceptance",
-      app: missingScript ? "missing-resource" : "notes",
+      app: extraScript ? "missing-resource" : "notes",
       name: "Browser Notes",
       version,
       entry: "index.html",
@@ -60,7 +60,7 @@ export async function runBrowserAppsAcceptance({
     async function refresh(){const rows=await cove.sql.query("SELECT text FROM notes");document.getElementById("state").textContent=rows.map(row=>row.text).join(", ")||"Ready";return rows;}
     cove.actions.register("notes.list",async()=>({items:(await refresh()).map(row=>({label:row.text,content:row.text,previews:[{label:"Day",image:${JSON.stringify(previews.png)}},{label:"Night",image:${JSON.stringify(previews.webp)}}]}))}));
     document.getElementById("save").onclick=async()=>{await cove.sql.execute("INSERT INTO notes VALUES(${version === "1.1.0" ? "?,?" : "?"})",${version === "1.1.0" ? '["A saved note",""]' : '["A saved note"]'});await refresh()};
-    await refresh();</script>${missingScript ? '<script src="missing-bootstrap.js"></script>' : ''}`;
+    await refresh();</script>${extraScript}`;
     const form = new FormData();
     for (const [name, bytes] of [
       ["manifest.json", JSON.stringify(manifest)],
@@ -76,11 +76,14 @@ export async function runBrowserAppsAcceptance({
     ])
       form.set("file:" + name, new Blob([bytes]), name);
     const { "Content-Type": ignored, ...uploadHeaders } = headers;
-    const response = await fetch(origin + "/api/browser-apps/import", {
+    return fetch(origin + "/api/browser-apps/import", {
       method: "POST",
       headers: uploadHeaders,
       body: form,
     });
+  }
+  async function install(version, target = "", extraScript = "") {
+    const response = await importNotes(version, extraScript);
     assert.equal(response.status, 200);
     const preview = await response.json();
     return api("/api/browser-apps/install", "POST", {
@@ -945,7 +948,17 @@ export async function runBrowserAppsAcceptance({
 
   await runLivePanel({ api, cdp, origin, headers, click, evaluate, until, fillInput, loadPage, requests });
 
-  const broken = await install("1.0.0", "", true);
+  const rejected = await importNotes("1.0.0", '<script src="missing-bootstrap.js"></script>');
+  assert.equal(rejected.status, 400);
+  assert.match((await rejected.json()).error.message, /missing local script "missing-bootstrap\.js"/);
+
+  // Exercise runtime error reporting with a script requested after startup.
+  const broken = await install("1.0.0", "", `<script type="module">
+    await cove.ready;
+    const script = document.createElement("script");
+    script.src = "missing-bootstrap.js";
+    document.head.append(script);
+  </script>`);
   await loadPage("Page.navigate", { url: origin + "/apps/" + broken.id });
   await until("[...document.querySelectorAll('[role=alert]')].some(node=>node.textContent.includes('An App resource could not load.'))");
   assert.equal(await app("cove.ready.then(()=>true)"), true);
