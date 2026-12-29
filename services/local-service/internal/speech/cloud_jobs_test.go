@@ -469,15 +469,31 @@ func TestElevenLabsTuningChangesCachedSpeech(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := s.CloudProfiles["elevenlabs"]
-	p.ElevenLabs = &persistence.ElevenLabsVoiceSettings{SimilarityBoost: .75, Style: .25}
-	s.CloudProfiles["elevenlabs"] = p
-	if err := m.SaveSettings(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	read(false)
-	read(true)
-	if calls.Load() != 2 {
-		t.Fatal("equal saved settings caused extra synthesis")
+	// Each row differs from the previous one in a single field. The last
+	// row must also remain distinct from a voice with no overrides.
+	for _, tc := range []struct {
+		name   string
+		tuning persistence.ElevenLabsVoiceSettings
+	}{
+		{"custom", persistence.ElevenLabsVoiceSettings{SimilarityBoost: .75, Style: .25}},
+		{"stability", persistence.ElevenLabsVoiceSettings{Stability: .5, SimilarityBoost: .75, Style: .25}},
+		{"speaker boost", persistence.ElevenLabsVoiceSettings{Stability: .5, SimilarityBoost: .75, Style: .25, UseSpeakerBoost: true}},
+		{"zero stability", persistence.ElevenLabsVoiceSettings{SimilarityBoost: .75, Style: .25, UseSpeakerBoost: true}},
+		{"zero similarity", persistence.ElevenLabsVoiceSettings{Style: .25, UseSpeakerBoost: true}},
+		{"zero style", persistence.ElevenLabsVoiceSettings{UseSpeakerBoost: true}},
+		{"boost off", persistence.ElevenLabsVoiceSettings{}},
+	} {
+		before := calls.Load()
+		p.ElevenLabs = &tc.tuning
+		s.CloudProfiles["elevenlabs"] = p
+		if err := m.SaveSettings(ctx, s); err != nil {
+			t.Fatal(tc.name, err)
+		}
+		read(false)
+		read(true)
+		if calls.Load() != before+1 {
+			t.Fatalf("%s should synthesize exactly once", tc.name)
+		}
 	}
 	p.ElevenLabs.Style = 1.01
 	if validateCloudProfile("elevenlabs", p) == nil {
@@ -522,5 +538,51 @@ func TestAnyToSpeechPlaybackRateReusesOriginalAudio(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatal("changing playback speed repeated synthesis")
+	}
+}
+
+func TestElevenV3PlaybackRateSeparatesActiveJobsButReusesCachedAudio(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ready := make(chan struct{})
+	var calls atomic.Int32
+	m, _ := newCloudJobManager(t, func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		select {
+		case <-ready:
+			return speechProviderReply("audio/pcm", "\x10\x00")
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+	})
+	enableCloudReading(t, m)
+	preview := func(speed float64) JobStatus {
+		t.Helper()
+		p := CloudProfile{ModelID: "eleven_v3", VoiceID: "base", Speed: speed}
+		job, err := m.Start(ctx, "reader", Request{Provider: "elevenlabs", CloudPreview: &p, Text: "Sample"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	first := preview(.8)
+	if again := preview(.8); again.ID != first.ID {
+		t.Fatal("identical preview did not join active synthesis")
+	}
+	second := preview(1.2)
+	if first.ID == second.ID || first.PlaybackRate != .8 || second.PlaybackRate != 1.2 {
+		t.Fatal("changing playback rate reused an active job")
+	}
+	if err := m.Stop(ctx, "reader", first.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("late stop found the old job", err)
+	}
+	close(ready)
+	if _, err := m.WaitForAudio(ctx, "reader", second.ID); err != nil {
+		t.Fatal(err)
+	}
+	before := calls.Load()
+	cached := preview(1)
+	if _, err := m.WaitForAudio(ctx, "reader", cached.ID); err != nil || !cached.Cached || cached.PlaybackRate != 1 || calls.Load() != before {
+		t.Fatal("completed audio was not reused at the new rate", err)
 	}
 }

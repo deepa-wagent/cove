@@ -220,13 +220,19 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 		keys[i] = p.key
 		models[p.model.ID] = true
 	}
+	first := parts[0]
+	playbackRate := 1.0
+	if localPlaybackSpeed(input.Provider, first.model.ID) || (first.model.Engine == "pocket" && len(models) == 1) {
+		playbackRate = first.profile.Speed
+	}
 	// A repeated click while synthesis is in flight joins the existing job.
-	// Admission and consent checks above still apply to every caller.
+	// Local speed is absent from the audio cache key, but a running job
+	// has its own playback rate and can be stopped by its original caller.
 	manager.mu.Lock()
 	active := manager.active
 	if keys[0].owner != "" && active != nil && !active.cleanupPending &&
 		active.auto == input.Auto && active.streaming == input.Streaming &&
-		active.StartSentence == input.StartSentence && active.Volume == settings.Volume &&
+		active.StartSentence == input.StartSentence && active.Volume == settings.Volume && active.PlaybackRate == playbackRate &&
 		slices.Equal(active.keys, keys) && slices.Equal(active.Sentences, sentences) {
 		active.accessed = time.Now()
 		status := active.snapshot()
@@ -246,15 +252,11 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 		return JobStatus{}, err
 	}
 	jobCtx, cancel := context.WithTimeout(manager.ctx, 5*time.Minute)
-	first := parts[0]
 	status := JobStatus{
 		ID: id, Provider: input.Provider, State: "preparing", ModelID: first.model.ID, ModelName: first.model.Name,
 		VoiceName: first.voice.Name, Language: first.language, TotalChunks: len(parts),
-		Characters: utf8.RuneCountInString(text), PlaybackRate: 1, Volume: settings.Volume,
+		Characters: utf8.RuneCountInString(text), PlaybackRate: playbackRate, Volume: settings.Volume,
 		Sentences: sentences, StartSentence: input.StartSentence, Cached: true,
-	}
-	if localPlaybackSpeed(input.Provider, first.model.ID) || (first.model.Engine == "pocket" && len(models) == 1) {
-		status.PlaybackRate = first.profile.Speed
 	}
 	job := &Job{JobStatus: status, owner: owner, conversationID: input.ConversationID, cancel: cancel,
 		done: make(chan struct{}), accessed: time.Now(), models: models, keys: keys, auto: input.Auto, streaming: input.Streaming}

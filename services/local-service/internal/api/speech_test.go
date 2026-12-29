@@ -258,3 +258,35 @@ func TestSpeechProviderAPIProtectsSettingsAndKeys(t *testing.T) {
 		t.Fatal("confirmed provider or remember choice lost", got.Code)
 	}
 }
+
+func TestElevenLabsTuningRequiresAllFields(t *testing.T) {
+	service := &speechAPIChat{}
+	server := NewServer(Config{LaunchToken: "launch-token", Chat: service})
+	token, csrf := launchBrowserSession(t, server)
+	call := speechRequests(server)
+	const valid = `{"stability":0,"similarity_boost":0,"style":0,"use_speaker_boost":false}`
+	for _, tuning := range []string{
+		valid,
+		`{}`,
+		`{"stability":0,"similarity_boost":0,"style":0}`,
+		`{"stability":null,"similarity_boost":0,"style":0,"use_speaker_boost":false}`,
+		`{"stability":0,"similarity_boost":0,"style":0,"use_speaker_boost":false,"extra":1}`,
+	} {
+		want := 400
+		if tuning == valid {
+			want = 200
+		}
+		profile := `{"model_id":"eleven_flash_v2_5","voice_id":"base","speed":1,"elevenlabs":` + tuning + `}`
+		settings := `{"cloud_profiles":{"elevenlabs":` + profile + `}}`
+		preview := `{"provider":"elevenlabs","text":"Sample","cloud_profile":` + profile + `}`
+		if got := call("PUT", "/api/speech/settings", settings, token, csrf); got.Code != want {
+			t.Errorf("settings with %s returned %d, want %d", tuning, got.Code, want)
+		}
+		if got := call("POST", "/api/speech/preview", preview, token, csrf); got.Code != want {
+			t.Errorf("preview with %s returned %d, want %d", tuning, got.Code, want)
+		}
+	}
+	if service.calls != 2 {
+		t.Error("invalid tuning reached the speech service")
+	}
+}

@@ -170,6 +170,46 @@ function reader(conversationId = "chat", options = settings) {
     onDiscover={vi.fn()} onSettings={vi.fn()}><Reader/></LocalSpeechProvider>;
 }
 
+test.each(["already playing", "earlier", "later", "different job", "stop", "failed"])("release only abandoned preview jobs (%s)", async order => {
+  let first!: (job: SpeechJob) => void;
+  let second!: (job: SpeechJob) => void;
+  let fail!: (error: Error) => void;
+  vi.mocked(api.previewSpeech)
+    .mockReturnValueOnce(new Promise(resolve => { first = resolve; }))
+    .mockReturnValueOnce(new Promise((resolve, reject) => { second = resolve; fail = reject; }));
+  render(reader());
+  const preview = (speed: number) => control.preview({
+    text: "Sample", provider: "anytospeech", cloud_profile: {model_id: "auto", voice_id: "Kore", speed},
+  });
+  const shared = order === "earlier" || order === "later" || order === "already playing";
+  const old = shared ? {...job, playback_rate: 1.5} : {...job, id: "old"};
+  await act(async () => preview(old.playback_rate));
+  await waitFor(() => expect(api.previewSpeech).toHaveBeenCalledOnce());
+  if (order === "already playing") await act(async () => first(old));
+  await act(async () => preview(1.5));
+  await waitFor(() => expect(api.previewSpeech).toHaveBeenCalledTimes(2));
+  if (order !== "later" && order !== "already playing") await act(async () => first(old));
+  if (order === "failed") {
+    await act(async () => fail(new Error("Preview failed")));
+    expect(api.stopSpeech).toHaveBeenCalledExactlyOnceWith("old");
+    return;
+  }
+  if (order === "stop") act(() => control.stop());
+  await act(async () => second({...job, playback_rate: 1.5}));
+  if (order === "later") await act(async () => first(old));
+  if (order === "stop") {
+    expect(api.stopSpeech).toHaveBeenCalledWith("old");
+    expect(api.stopSpeech).toHaveBeenCalledWith(job.id);
+    expect(players).toHaveLength(0);
+    return;
+  }
+  if (order === "different job") expect(api.stopSpeech).toHaveBeenCalledExactlyOnceWith("old");
+  else expect(api.stopSpeech).not.toHaveBeenCalled();
+  expect(players.at(-1)?.playbackRate).toBe(1.5);
+  act(() => control.stop());
+  expect(api.stopSpeech).toHaveBeenLastCalledWith(job.id);
+});
+
 test("seek, skip, speed, volume and replay share one downloaded reading", async () => {
   vi.mocked(api.getSpeechJob).mockResolvedValue(timed);
   const user = userEvent.setup();
