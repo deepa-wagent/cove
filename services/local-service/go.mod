@@ -10,6 +10,7 @@ require (
 	github.com/ledongthuc/pdf v0.0.0-20261020125853-5e46805f718e
 	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/webrtc/v4 v4.2.30
+	github.com/tetratelabs/wazero v1.12.0
 	github.com/tokenfunplus/cove-intent v0.1.0
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/crypto v0.61.0

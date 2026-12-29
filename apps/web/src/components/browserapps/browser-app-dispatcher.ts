@@ -161,7 +161,7 @@ export function createAppRpcDispatcher(host: Host) {
       if (isCurrent()) host.send({
         ...response,
         error: error instanceof Error ? error.message : "App request failed",
-        code: (error as { envelope?: { error?: { code?: string } } })?.envelope?.error?.code,
+        code: (error as { envelope?: { error?: { code?: string } } })?.envelope?.error?.code ?? (error as {code?:string})?.code,
       });
     } finally {
       inflight.delete(id);

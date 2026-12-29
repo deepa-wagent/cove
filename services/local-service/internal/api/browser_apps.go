@@ -490,11 +490,20 @@ func (s *Server) serveBrowserResource(w http.ResponseWriter, r *http.Request, as
 	resourceHeaders(w)
 	origin := "http://" + r.Host
 	prefix := origin + assetPath + release + "/"
+	stored, err := s.browserAppsRuntime.Store.Release(release)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	scripts := ""
+	if stored.HasWasm {
+		scripts = "'wasm-unsafe-eval' "
+	}
 	ancestors := origin
 	if embedOrigin != "" {
 		ancestors += " " + embedOrigin
 	}
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+prefix+" "+origin+"/cove-sdk.js; style-src 'unsafe-inline' "+prefix+"; img-src "+prefix+" data:; font-src "+prefix+"; media-src "+prefix+" data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+ancestors)
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+scripts+prefix+" "+origin+"/cove-sdk.js; style-src 'unsafe-inline' "+prefix+"; img-src "+prefix+" data:; font-src "+prefix+"; media-src "+prefix+" data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+ancestors)
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	appruntime.ServeResourceContent(w, r, name, raw)
 }
@@ -546,12 +555,7 @@ func (s *Server) browserTaskHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	id := "browser:" + copy
 	if r.Method != "POST" {
-		rows, err := rt.Tasks.ListRuntimeTasks(r.Context(), id)
-		if err == nil {
-			for i := range rows {
-				rows[i] = rt.Chat.ProjectAppTask(id, rows[i])
-			}
-		}
+		rows, err := rt.Chat.ListProjectedAppTasks(r.Context(), rt.Tasks, id)
 		browserReply(w, map[string]any{"tasks": rows}, err)
 		return
 	}

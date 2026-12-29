@@ -190,7 +190,7 @@ func (s *Service) Install(ctx context.Context, owner, preview, target, name stri
 	if err != nil {
 		return Installed{}, err
 	}
-	release, err := s.Store.SaveRelease(persistence.BrowserRelease{PublisherKey: pkg.PublisherKey, Publisher: pkg.Manifest.Publisher, App: pkg.Manifest.App, Version: pkg.Manifest.Version, Digest: pkg.Digest(), Manifest: raw}, pkg.Files)
+	release, err := s.Store.SaveRelease(persistence.BrowserRelease{PublisherKey: pkg.PublisherKey, Publisher: pkg.Manifest.Publisher, App: pkg.Manifest.App, Version: pkg.Manifest.Version, Digest: pkg.Digest(), Manifest: raw, HasWasm: pkg.HasWasm}, pkg.Files)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -569,13 +569,13 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	if s.Tasks != nil {
-		rows, err := s.Tasks.ListRuntimeTasks(ctx, owner)
-		if err != nil {
-			return err
-		}
 		if s.Chat != nil {
+			rows, err := s.Chat.ListProjectedAppTasks(ctx, s.Tasks, owner)
+			if err != nil {
+				return err
+			}
 			for _, row := range rows {
-				if s.Chat.ProjectAppTask(owner, row).PendingSave {
+				if row.PendingSave {
 					if err := s.Chat.DiscardAppTaskResult(ctx, owner, row.ID); err != nil {
 						return err
 					}

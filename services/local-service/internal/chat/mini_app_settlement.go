@@ -149,6 +149,25 @@ func (s *Service) findProjectedAppTask(ctx context.Context, store AppTaskStore, 
 	return s.projectAppTaskLocked(instance, task), found, err
 }
 
+type runtimeTaskHistory interface {
+	ListRuntimeTasks(context.Context, string) ([]persistence.AppTask, error)
+}
+
+// ListProjectedAppTasks holds the same worker lock as single-task polling.
+// A staged journal is indistinguishable from a failed save until commit.
+func (s *Service) ListProjectedAppTasks(ctx context.Context, store runtimeTaskHistory, instance string) ([]persistence.AppTask, error) {
+	s.appTask.Lock()
+	defer s.appTask.Unlock()
+	rows, err := store.ListRuntimeTasks(ctx, instance)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		rows[i] = s.projectAppTaskLocked(instance, rows[i])
+	}
+	return rows, nil
+}
+
 func (s *Service) projectAppTaskLocked(instance string, task persistence.AppTask) persistence.AppTask {
 	pending := s.appTask.pending
 	if pending == nil || pending.instance != instance || pending.id != task.ID {

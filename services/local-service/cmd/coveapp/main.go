@@ -24,6 +24,9 @@ var starter []byte
 
 const usage = `Browser Apps:
   coveapp --version
+  coveapp doctor [--lang LANGUAGE] [--host COVE_APP_OR_COVEAPP]
+  coveapp init DIRECTORY --lang java|kotlin|go|swift|python|rust|dart
+  coveapp build [DIRECTORY]   Compile a trusted source project to DIRECTORY/dist
   coveapp validate DIRECTORY_OR_PACKAGE
   coveapp dev DIRECTORY [--no-open] [--launch-file PRIVATE_JSON] [--data-dir EMPTY_PREVIEW_DIRECTORY]
                         [--simulate | --model-endpoint LOOPBACK_URL [--model-id MODEL]]
@@ -31,7 +34,7 @@ const usage = `Browser Apps:
   coveapp keygen PRIVATE_KEY_FILE
   coveapp sign DIRECTORY PRIVATE_KEY_FILE OUTPUT.coveapp
 
-Browser Apps use manifest.json and packaged HTML/CSS/JavaScript. A folder can
+Browser Apps use manifest.json and packaged web assets. A built folder can
 also be imported directly in Cove. AI is disabled in dev unless explicitly selected.
 
 Legacy declarative fixture commands (not browser Apps):
@@ -59,6 +62,26 @@ func run(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		_, err := fmt.Fprintln(out, usage)
 		return err
+	}
+	if args[0] == "doctor" {
+		return doctor(args[1:], out)
+	}
+	if args[0] == "init" && len(args) == 4 {
+		if args[2] == "--lang" {
+			return initProject(args[1], args[3], out)
+		}
+		if args[1] == "--lang" {
+			return initProject(args[3], args[2], out)
+		}
+	}
+	if args[0] == "build" {
+		if len(args) == 1 {
+			return buildProject(".", out)
+		}
+		if len(args) == 2 {
+			return buildProject(args[1], out)
+		}
+		return errors.New("Usage: coveapp build [DIRECTORY]")
 	}
 	if args[0] == "keygen" {
 		if len(args) != 2 {
