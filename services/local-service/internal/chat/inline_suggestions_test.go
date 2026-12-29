@@ -205,3 +205,19 @@ func TestInlineRequiresInstalledModel(t *testing.T) {
 		t.Fatal("read personal data before installation")
 	}
 }
+
+func TestSuggestInlinePreservesRequestedToolOrder(t *testing.T) {
+	s, _ := newInlineTestService(t)
+	const draft = "Transcribe este audio y luego extrae el texto de la imagen."
+	got, err := s.SuggestInline(t.Context(), SuggestionScope{}, draft, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []InlineMatch{
+		{Kind: "skill", ID: "transcribe", Name: "Transcribe audio"},
+		{Kind: "skill", ID: "ocr", Name: "Extract text"},
+	}
+	if !slices.Equal(got.Matches, want) {
+		t.Fatalf("got inline suggestions %v, want %v", got.Matches, want)
+	}
+}

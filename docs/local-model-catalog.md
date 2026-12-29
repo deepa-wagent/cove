@@ -10,7 +10,7 @@ These are planning estimates. The [local acceptance observations](local-inferenc
 
 | Model | Task | Selected files | File source | Model license |
 | --- | --- | --- | --- | --- |
-| [Cove Intent](https://huggingface.co/TokenFunPlus/cove-intent) | local draft suggestions | 156,387 bytes (revision 1) | [Publisher](https://huggingface.co/TokenFunPlus/cove-intent/tree/1b9a2e2f9e09641c995104b58390a9cf1e053b4b) | [MIT](https://github.com/tokenfunplus/cove-intent/blob/3a9694dec50b65417454d48d1a2bb57b207d4797/LICENSE) |
+| [Cove Intent](https://huggingface.co/TokenFunPlus/cove-intent) | local draft suggestions | 291,740 bytes (revision 2) | [Publisher](https://huggingface.co/TokenFunPlus/cove-intent/tree/d4e8e4442e7c6386df6e52e2e97b21f00dd369fb/v2) | [MIT](https://github.com/tokenfunplus/cove-intent/blob/5e945e676f478d86b82ac077eafaa0930b37e98c/LICENSE) |
 | [PP-LCNet x1.0 Doc Ori](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) | `local.orient` | 6.789 MB | [Publisher](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/tree/7330ab7039123e46af2dc03154b9969aa412c61d) | [Apache-2.0](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) |
 | [SLANet Plus](https://huggingface.co/PaddlePaddle/SLANet_plus_onnx) | `local.table` | 7.784 MB | [Publisher](https://huggingface.co/PaddlePaddle/SLANet_plus_onnx/tree/7dbe640e127602bf506815e822c09758de73c482) | [Apache-2.0](https://huggingface.co/PaddlePaddle/SLANet_plus_onnx) |
 | [GTCRN](https://github.com/Xiaobin-Rong/gtcrn) | `local.denoise` | 0.536 MB | [Community conversion](https://huggingface.co/OpenVoiceOS-Model-Exports/gtcrn/tree/eeba5e9636e7e0aad93b25fad17471a9646d2640) | [MIT](https://huggingface.co/OpenVoiceOS-Model-Exports/gtcrn) |

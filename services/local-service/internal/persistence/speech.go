@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,15 +16,47 @@ type SpeechProfile struct {
 	Temperature float64 `json:"temperature"`
 }
 
+type ElevenLabsVoiceSettings struct {
+	Stability       float64 `json:"stability"`
+	SimilarityBoost float64 `json:"similarity_boost"`
+	Style           float64 `json:"style"`
+	UseSpeakerBoost bool    `json:"use_speaker_boost"`
+}
+
+// The group is optional, but each override is required when it is present.
+// Explicit zero and false are meaningful choices distinct from missing fields.
+func (v *ElevenLabsVoiceSettings) UnmarshalJSON(data []byte) error {
+	var fields struct {
+		Stability       *float64 `json:"stability"`
+		SimilarityBoost *float64 `json:"similarity_boost"`
+		Style           *float64 `json:"style"`
+		UseSpeakerBoost *bool    `json:"use_speaker_boost"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&fields); err != nil {
+		return err
+	}
+	if fields.Stability == nil || fields.SimilarityBoost == nil || fields.Style == nil || fields.UseSpeakerBoost == nil {
+		return fmt.Errorf("incomplete ElevenLabs voice settings")
+	}
+	*v = ElevenLabsVoiceSettings{
+		Stability: *fields.Stability, SimilarityBoost: *fields.SimilarityBoost,
+		Style: *fields.Style, UseSpeakerBoost: *fields.UseSpeakerBoost,
+	}
+	return nil
+}
+
 // Only preferences are stored in SQLite. Speech credentials use distinct Keychain accounts.
 type CloudSpeechProfile struct {
-	AutoReadApproved       bool              `json:"auto_read_approved,omitempty"`
-	SkipAnswerConfirmation bool              `json:"skip_answer_confirmation,omitempty"`
-	Latency                string            `json:"latency,omitempty"`
-	ModelID                string            `json:"model_id"`
-	VoiceID                string            `json:"voice_id"`
-	Speed                  float64           `json:"speed"`
-	LanguageVoices         map[string]string `json:"language_voices,omitempty"`
+	ElevenLabs             *ElevenLabsVoiceSettings `json:"elevenlabs,omitempty"`
+	AutoReadApproved       bool                     `json:"auto_read_approved,omitempty"`
+	SkipAnswerConfirmation bool                     `json:"skip_answer_confirmation,omitempty"`
+	Latency                string                   `json:"latency,omitempty"`
+	ModelID                string                   `json:"model_id"`
+	VoiceID                string                   `json:"voice_id"`
+	Speed                  float64                  `json:"speed"`
+	LanguageVoices         map[string]string        `json:"language_voices,omitempty"`
 }
 
 type SpeechPreset struct {

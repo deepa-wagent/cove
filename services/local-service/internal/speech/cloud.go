@@ -31,7 +31,7 @@ type CloudProvider struct {
 
 var cloudCatalog = []CloudProvider{
 	{ID: "elevenlabs", Name: "ElevenLabs", Models: []string{"eleven_flash_v2_5", "eleven_multilingual_v2", "eleven_v3", "eleven_v4", "eleven_v4_turbo"}, MinSpeed: 0.7, MaxSpeed: 1.2, VoiceRequired: true},
-	{ID: "anytospeech", Name: "AnyToSpeech", Models: []string{"auto"}, MinSpeed: 1, MaxSpeed: 1, VoiceRequired: true},
+	{ID: "anytospeech", Name: "AnyToSpeech", Models: []string{"auto"}, MinSpeed: 0.5, MaxSpeed: 2, VoiceRequired: true},
 	{ID: "fish-audio", Name: "Fish Audio", Models: []string{"s3-pro", "s3-pro-free", "s2.1-pro", "s2-pro", "drama-3"}, MinSpeed: 0.5, MaxSpeed: 2},
 }
 
@@ -100,6 +100,11 @@ func validateCloudSettings(s *persistence.SpeechSettings) error {
 	return nil
 }
 
+// These voices use the original audio for export and change pace in the player.
+func localPlaybackSpeed(provider, model string) bool {
+	return provider == "anytospeech" || (provider == "elevenlabs" && model == "eleven_v3")
+}
+
 func validateCloudProfile(id string, profile CloudProfile) error {
 	p, err := cloudProvider(id)
 	if err != nil {
@@ -107,6 +112,16 @@ func validateCloudProfile(id string, profile CloudProfile) error {
 	}
 	if !slices.Contains(p.Models, profile.ModelID) || math.IsNaN(profile.Speed) || profile.Speed < p.MinSpeed || profile.Speed > p.MaxSpeed {
 		return errors.New("Choose a model and speed supported by this speech provider.")
+	}
+	if v := profile.ElevenLabs; v != nil {
+		if id != "elevenlabs" || (profile.ModelID != "eleven_flash_v2_5" && profile.ModelID != "eleven_multilingual_v2") {
+			return errors.New("Custom voice settings require ElevenLabs Flash v2.5 or Multilingual v2.")
+		}
+		for _, value := range []float64{v.Stability, v.SimilarityBoost, v.Style} {
+			if math.IsNaN(value) || value < 0 || value > 1 {
+				return errors.New("ElevenLabs voice settings must be between 0 and 1.")
+			}
+		}
 	}
 	if profile.Latency != "" && (id != "fish-audio" || !slices.Contains([]string{"normal", "balanced", "low"}, profile.Latency)) {
 		return errors.New("Choose a supported Fish Audio latency setting.")

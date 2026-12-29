@@ -40,9 +40,11 @@ test("drafts stay quiet until a verified install and become quiet again after re
   expect(screen.queryByText(/private URL/)).toBeNull();
   await user.click(screen.getByText("Install Cove Intent"));
   expect(await screen.findByText("Installed · Revision 1")).toBeTruthy();
+  expect(screen.queryByText(/nine languages/)).toBeTruthy();
   expect(await screen.findByText("Transcribe audio")).toBeTruthy();
   await user.click(screen.getByText("Check and update"));
   expect(await screen.findByText("Installed · Revision 2")).toBeTruthy();
+  expect(screen.queryByText(/nine languages/)).toBeNull();
   await user.click(screen.getByText("Check and update"));
   expect((await screen.findByRole("alert")).textContent).toMatch(/still in use/);
   expect(screen.queryByText(/private URL/)).toBeNull();

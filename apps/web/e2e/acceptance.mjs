@@ -378,7 +378,7 @@ try {
     const moduleDir = execFileSync(path.join(repoRoot, "scripts/go"),
       ["list", "-m", "-f", "{{.Dir}}", "github.com/tokenfunplus/cove-intent"],
       { cwd: path.join(repoRoot, "services/local-service"), encoding: "utf8" }).trim();
-    const release = path.join(moduleDir, "release");
+    const release = path.join(moduleDir, "release", "v2");
     const { sha256 } = JSON.parse(await readFile(path.join(release, "manifest.json"), "utf8"));
     const model = await readFile(path.join(release, "model.json"));
     await writeFile(path.join(temp, "cove-intent.model"), Buffer.concat([Buffer.from(sha256 + "\n"), model]), { mode: 0o600 });

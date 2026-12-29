@@ -251,6 +251,13 @@ func (m *Manager) passages(ctx context.Context, s persistence.SpeechSettings, in
 			p.key = cacheKey{owner: owner, conversation: input.ConversationID, provider: input.Provider,
 				model: p.model.ID, voice: p.voice.ID, profile: p.profile, language: p.language, latency: p.cloud.Latency,
 				revision: s.ApprovalRevisions[input.Provider], text: sha256.Sum256([]byte(p.text))}
+			if localPlaybackSpeed(input.Provider, p.model.ID) {
+				p.key.profile.Speed = 1
+			}
+			if v := p.cloud.ElevenLabs; v != nil {
+				// Compare values across settings reloads, including explicit zeroes.
+				p.key.customVoice, p.key.elevenLabs = true, *v
+			}
 		}
 	}
 	return parts, sentences, nil
