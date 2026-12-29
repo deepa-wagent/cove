@@ -164,3 +164,46 @@ func testCancelBeforeResponseHeaders(t *testing.T, modelID string) {
 		t.Fatal("Stop left the local worker alive before response headers")
 	}
 }
+
+type remoteProbe struct{ provider.Provider }
+
+var errRemoteReached = errors.New("remote provider reached")
+
+func (remoteProbe) Stream(context.Context, provider.CompletionInput) (provider.CompletionStream, error) {
+	return nil, errRemoteReached
+}
+
+func TestRoutedCloudStreamBypassesBusyLocalInference(t *testing.T) {
+	m := New(t.TempDir(), "unused")
+	defer m.Close()
+	router := RoutedProvider{Local: m, Remote: remoteProbe{}}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := m.acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer m.release()
+	local, stop := context.WithCancel(ctx)
+	defer stop()
+	queued := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		_, err := router.Stream(local, provider.CompletionInput{
+			Profile:  provider.Profile{ID: ProviderID, Kind: provider.KindLocal, Model: ChatID},
+			Activity: func(string) { close(queued) },
+		})
+		result <- err
+	}()
+	select {
+	case <-queued:
+	case <-ctx.Done():
+		t.Fatal("local request did not reach the scheduler")
+	}
+	if _, err := router.Stream(ctx, provider.CompletionInput{Profile: provider.Profile{Kind: provider.KindOpenAICompatible}}); !errors.Is(err, errRemoteReached) {
+		t.Fatalf("cloud stream blocked behind local inference: %v", err)
+	}
+	stop()
+	if err := <-result; !errors.Is(err, context.Canceled) || !m.InferenceBusy() {
+		t.Fatal("cancelling a queued stream changed the owner's lease", err)
+	}
+}

@@ -44,6 +44,14 @@ func TestEditedGenerationUsesSourceAttachmentsAndOnlyRequestedActiveModels(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
+	if replay, err := service.StartGenerationBatch(ctx, request); err != nil || replay.Batch.ID != started.Batch.ID {
+		t.Fatal("could not replay the original edit", err)
+	}
+	wrongSource := request
+	wrongSource.EditOfBatchID = "another-turn"
+	if _, err := service.StartGenerationBatch(ctx, wrongSource); !errors.Is(err, ErrGenerationRequestConflict) {
+		t.Fatal("replayed an edit of a different turn", err)
+	}
 	if len(started.Batch.Targets) != 1 || started.Batch.Targets[0].ModelID != "model-b" || started.Batch.ConversationID == conversation.ID {
 		t.Fatalf("edited selection = %#v", started.Batch)
 	}

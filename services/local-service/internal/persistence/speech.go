@@ -14,15 +14,43 @@ type SpeechProfile struct {
 	NoiseScale  float64 `json:"noise_scale"`
 	Temperature float64 `json:"temperature"`
 }
+
+// Only preferences are stored in SQLite. Speech credentials use distinct Keychain accounts.
+type CloudSpeechProfile struct {
+	AutoReadApproved       bool              `json:"auto_read_approved,omitempty"`
+	SkipAnswerConfirmation bool              `json:"skip_answer_confirmation,omitempty"`
+	Latency                string            `json:"latency,omitempty"`
+	ModelID                string            `json:"model_id"`
+	VoiceID                string            `json:"voice_id"`
+	Speed                  float64           `json:"speed"`
+	LanguageVoices         map[string]string `json:"language_voices,omitempty"`
+}
+
+type SpeechPreset struct {
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	Favorite     bool                `json:"favorite,omitempty"`
+	Provider     string              `json:"provider,omitempty"`
+	ModelID      string              `json:"model_id"`
+	Profile      *SpeechProfile      `json:"profile,omitempty"`
+	CloudProfile *CloudSpeechProfile `json:"cloud_profile,omitempty"`
+}
+
 type SpeechSettings struct {
-	Mode           string                   `json:"mode"`
-	ModelID        string                   `json:"model_id"`
-	EnglishModelID string                   `json:"english_model_id"`
-	ChineseModelID string                   `json:"chinese_model_id"`
-	Profiles       map[string]SpeechProfile `json:"profiles"`
-	IncludeCode    bool                     `json:"include_code"`
-	Volume         float64                  `json:"volume"`
-	Threads        int                      `json:"threads"`
+	ApprovalRevisions   map[string]string             `json:"approval_revisions,omitempty"`
+	AutoRead            string                        `json:"auto_read,omitempty"`
+	ContinueAcrossChats bool                          `json:"continue_across_chats,omitempty"`
+	Presets             []SpeechPreset                `json:"presets,omitempty"`
+	Provider            string                        `json:"provider,omitempty"`
+	CloudProfiles       map[string]CloudSpeechProfile `json:"cloud_profiles,omitempty"`
+	Mode                string                        `json:"mode"`
+	ModelID             string                        `json:"model_id"`
+	EnglishModelID      string                        `json:"english_model_id"`
+	ChineseModelID      string                        `json:"chinese_model_id"`
+	Profiles            map[string]SpeechProfile      `json:"profiles"`
+	IncludeCode         bool                          `json:"include_code"`
+	Volume              float64                       `json:"volume"`
+	Threads             int                           `json:"threads"`
 }
 
 func (store *SQLiteStore) GetSpeechSettings(ctx context.Context) (SpeechSettings, error) {

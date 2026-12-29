@@ -155,6 +155,7 @@ export function ModelComparisonResultGrid({
           activity: live?.activity,
           answer: message ? {
             messageId: message.id,
+            generationId: generation.id,
             conversationId: message.conversation_id,
             body: message.body,
             snapshot,

@@ -28,6 +28,7 @@ import { BookOpen, Check, Copy, Highlighter, MessageSquarePlus, SquarePen } from
 import { ChatHighlightsButton, SaveAnswerButton, useHighlightSource } from "./ChatHighlights";
 import { highlightKey, quoteReference, type HighlightRef } from "@/lib/chat/answer-highlights";
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
+import { useSpeechHighlight } from "./SpeechHighlight";
 
 import { useSourceNavigation } from "./SourceDocuments";
 const SuggestedAppAction = lazy(async () => ({
@@ -37,6 +38,8 @@ const Reader = lazy(() => import("../studio/Reader"));
 const BrowserAppReplyViews=lazy(()=>import("@/components/browserapps/BrowserAppReplyViews").then(module=>({default:module.BrowserAppReplyViews})));
 
 export interface AnswerSource {
+  generationId?: string;
+  title?: string;
   messageId: string;
   conversationId: string;
   body: string;
@@ -49,6 +52,8 @@ export interface AnswerSource {
 export const AnswerToolsContext = createContext<
   | {
       busy: boolean;
+      conversationTitle?: string;
+      conversationId?: string;
       ask: (source: AnswerSource, quote: string, question?: string) => void;
       edit: (source: AnswerSource) => void;
       append?: (source: AnswerSource, text: string) => boolean;
@@ -87,6 +92,9 @@ export function AnswerActions({
   const studio = useStudio();
   const askLabel = source.body.length > 8000 ? toolCopy.askExcerpt : toolCopy.askAnswer;
   const root = useRef<HTMLDivElement>(null);
+  useSpeechHighlight(source, root);
+  const speechSource = source.title || !tools?.conversationTitle || tools.conversationId !== source.conversationId
+    ? source : {...source, title:tools.conversationTitle};
   const prose = useMemo(() => {
     if (copyMode === "app") return "";
     return answerProse(source.body, copyMode === "interactive");
@@ -172,7 +180,7 @@ export function AnswerActions({
             </Tooltip>
           )}
           {reading && <Suspense fallback={null}><Reader source={source} prose={prose} close={() => read(false)} /></Suspense>}
-          <ReadAloudButton source={source} />
+          <ReadAloudButton source={speechSource} />
           {tools && prose.trim() && <SaveAnswerButton id={source.messageId} />}
           {tools && (
             <>
@@ -275,7 +283,7 @@ export function AnswerActions({
             </Button>
           ))}
           <SelectionTaskButton text={selection.text} disabled={tools.busy}/>
-          <ReadAloudButton source={source} selection={selection.text}/>
+          <ReadAloudButton source={speechSource} selection={selection.text}/>
         </div>
       )}
     </>

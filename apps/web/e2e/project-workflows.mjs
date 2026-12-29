@@ -514,10 +514,28 @@ export async function runProjectWorkflows({
   );
   await navigation.manageProject("Workflow B");
   await button("Dissolve and keep conversations", '[role="dialog"] button');
+  // Check the service's refusal and the message shown to the user together.
+  // A different error can also leave both the dialog and the generation open.
+  await evaluate(`(() => {
+    const original = window.fetch;
+    window.fetch = async (input, init) => {
+      const response = await original(input, init);
+      if (init?.method === "DELETE" && new URL(response.url).pathname === ${JSON.stringify(`/api/projects/${projectB.id}`)}) {
+        window.fetch = original;
+        const { error } = await response.clone().json();
+        window.dissolutionResult = { status: response.status, code: error?.code, message: error?.message };
+      }
+      return response;
+    };
+  })()`);
   await button("Confirm dissolution", '[role="dialog"] button');
-  await until(
-    "document.querySelector('[role=dialog] [role=alert]')?.textContent.includes('active work')",
+  const refusal = await until("window.dissolutionResult");
+  assert.equal(refusal.status, 409);
+  assert.equal(refusal.code, "project_busy");
+  const alert = await until(
+    "document.querySelector('[role=dialog] [role=alert]')?.textContent.trim()",
   );
+  assert.equal(alert, refusal.message);
   const activeMember = (await api("/api/conversations")).find(
     (c) => c.project_id === projectB.id,
   );

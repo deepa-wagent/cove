@@ -137,7 +137,15 @@ Project Instructions, Project Background and all current fixed Project Sources a
 
 Project data, extracted sections and original-byte blobs are stored unencrypted in local SQLite. Saved Batches retain independent text snapshots and references to shared original bytes. Removing a live source or editing a Project affects new turns; historical snapshots remain until their owning history is deleted. Clearing chat history retains live Projects and fixed sources. Dissolving a Project preserves its Conversations. Deleting current Project members can leave snapshots in Conversations previously moved or branched elsewhere; confirmations explain those retained copies. External exports, backups and Provider-held content are outside local deletion.
 
-Local read aloud sends assistant text to local speech workers only. They inherit no Provider Keys and use installed local model/voice paths. Installing models contacts their public download source. Audio is temporary, browser-session owned, never stored in conversation history, and removed on Stop, relevant deletion, expiry, or restart. Explicit WAV downloads remain in the chosen destination. See [Local speech](local-speech.md) for limits and lifecycle details.
+## Speech
+
+**On this Mac** is the default. Local workers use installed voices and receive no Provider Keys. Installation contacts public model hosts. Local-only answers, readings for Mini Apps, phone and extension use local speech.
+
+**Cloud speech** is optional. Testing a key or loading voices contacts the selected provider without sending a sample. Cove stores the key separately in macOS Keychain. Preview sends the sample to the named provider. Cove asks before sending an answer or selection unless you choose to remember approval for that provider. This choice applies across chats on this Mac and can be changed in [Speech settings](local-speech.md#connections-and-privacy). Enabling automatic Debate reading asks once for new completed participant turns until disabled. Your speech provider receives the reading text, model and voice choices and normal connection metadata. Its own data retention and pricing apply. Stopping local playback cannot retract text already submitted.
+
+**Automatic reading** is off by default. Enabling it for a cloud provider requires separate approval. In streaming mode that provider can receive text before the answer is finished. Stopping or deleting the answer cannot recall it. Changing or removing a speech key revokes its saved approvals. Connection diagnostics check access without sending a sample. Session usage counts omit the text and key.
+
+Cove keeps audio outside conversation history. Stop releases the current job files. Complete passages can remain in memory for up to 30 minutes of inactivity for replay in the same browser session and conversation. Deleting the chat or shutting down the service clears those entries. You can opt to keep playing while changing chats. WAV, MP3 and M4A exports are encoded locally. Downloaded files use the conversation title when available and remain wherever you save them. See [Speech](local-speech.md).
 
 ## Browser Mini Apps
 

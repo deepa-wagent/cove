@@ -125,3 +125,8 @@
     outline-offset: -2px;
   }
 }
+
+::highlight(cove-read-aloud) {
+  background-color: color-mix(in srgb, var(--primary) 24%, transparent);
+  color: var(--foreground);
+}

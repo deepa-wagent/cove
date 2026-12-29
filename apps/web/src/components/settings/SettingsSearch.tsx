@@ -1,11 +1,11 @@
 import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from "@headlessui/react";
-import { ArrowUpRight, Search } from "lucide-react";
+import { ArrowUpRight, Search, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
-import type { SettingsSection } from "./settings-navigation";
+import type { SettingsTab } from "./settings-navigation";
 
 export type SettingDestination = {
-  section: SettingsSection;
+  section: SettingsTab;
   label: string;
   terms: string;
   anchor?: string;
@@ -23,7 +23,8 @@ const destinations: SettingDestination[] = [
   { section: "general", label: "Model parameters", terms: "temperature top p tokens max defaults", anchor: "parameters" },
   { section: "general", label: "Chrome extension", terms: "browser pair pairing code revoke access", anchor: "chrome" },
   { section: "provider", label: "Providers and API keys", terms: "connection endpoint model account test local server ollama lm studio llama.cpp gguf" },
-  { section: "local-models", label: "Local models and speech", terms: "install discover download offline voice audio image documents" },
+  { section: "local-models", label: "Local models", terms: "install discover download offline memory ram image documents" },
+  { section: "speech", label: "Read aloud and voices", terms: "tts text to speech text-to-speech audio volume speed preview local cloud provider api key elevenlabs eleven labs anytospeech any to speech fish audio fish.audio fishaudio automatic auto read streaming continue across chats voice library presets favorites recent usage diagnostics permissions latency" },
   { section: "network", label: "Download proxy", terms: "http socks connection" },
   { section: "web-search", label: "Web search and limits", terms: "provider api key internet results depth" },
   { section: "chat-data", label: "Export conversations", terms: "history backup json markdown", anchor: "export" },
@@ -31,14 +32,14 @@ const destinations: SettingDestination[] = [
 ];
 
 export function SettingsSearch({ sections, navigate }: {
-  sections: { id: SettingsSection; label: string }[];
+  sections: { id: SettingsTab; label: string; icon: LucideIcon }[];
   navigate: (destination: SettingDestination) => void;
 }) {
   const [query, setQuery] = useState("");
   const words = query.trim().toLowerCase().split(/\s+/);
-  const labels = new Map(sections.map(section => [section.id, section.label]));
+  const byId = new Map(sections.map(section => [section.id, section]));
   const matches = destinations.filter(item => {
-    const text = [labels.get(item.section), item.label, item.terms].join(" ").toLowerCase();
+    const text = [byId.get(item.section)?.label, item.label, item.terms].join(" ").toLowerCase();
     return words.every(word => text.includes(word));
   });
   return (
@@ -50,20 +51,24 @@ export function SettingsSearch({ sections, navigate }: {
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <ComboboxInput as={Input} data-settings-search="" aria-label="Search settings" placeholder="Search settings"
-            autoComplete="off" spellCheck={false}
-            className="h-9 rounded-lg bg-muted/60 pl-9 text-[13px] max-sm:text-xs"
+            autoComplete="off" spellCheck={false} aria-keyshortcuts="Meta+k Control+k"
+            className="peer h-9 rounded-lg bg-muted/60 pl-9 text-[13px] focus:bg-background max-sm:text-xs md:pr-14"
             displayValue={() => ""} onChange={event => setQuery(event.target.value)} />
+          <kbd aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-card px-1.5 font-sans text-[11px] text-muted-foreground peer-focus:hidden md:block">⌘ K</kbd>
         </div>
         <ComboboxOptions modal={false}
           className="absolute inset-x-3 top-full z-30 max-h-[min(360px,50dvh)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-popover outline-none sm:inset-x-auto sm:right-0 sm:mt-2 sm:w-86">
-          {matches.map(item => (
-            <ComboboxOption key={item.label} value={item}
+          {matches.map(item => {
+            const section = byId.get(item.section);
+            if (!section) return null;
+            return <ComboboxOption key={item.label} value={item} aria-label={`${item.label} in ${section.label}`}
               className="group flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] data-focus:bg-accent data-focus:text-primary">
+              <section.icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-data-focus:text-primary" />
               <span className="font-medium">{item.label}</span>
-              <span className="ml-auto text-right text-xs text-muted-foreground group-data-focus:text-primary">{labels.get(item.section)}</span>
+              <span className="ml-auto text-right text-xs text-muted-foreground group-data-focus:text-primary">{section.label}</span>
               <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 opacity-0 group-data-focus:opacity-100" />
-            </ComboboxOption>
-          ))}
+            </ComboboxOption>;
+          })}
           {!matches.length && <p role="status" className="px-3 py-4 text-sm text-muted-foreground">No matching settings</p>}
         </ComboboxOptions>
       </div>

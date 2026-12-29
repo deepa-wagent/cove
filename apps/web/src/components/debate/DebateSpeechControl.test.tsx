@@ -135,7 +135,7 @@ test("turning off before admission finishes cancels a late speech job", async ()
   await user.click(screen.getByRole("button", { name: "Turn on debate read aloud" }));
   await screen.findByText(/Waiting for the next turn/);
   rendered.rerender(surface(view([turn(1)])));
-  await screen.findByText("Preparing audio on this Mac…");
+  await screen.findByText("Preparing audio…");
   await user.click(screen.getByRole("button", { name: "Turn off debate read aloud" }));
   await act(async () => resolve(job));
   await waitFor(() => expect(api.stopSpeech).toHaveBeenCalledWith("speech"));
@@ -186,3 +186,49 @@ test("a queued streaming turn that settles during playback is read without anoth
   await user.click(screen.getByRole("button",{name:"Preview fixture"}));await waitFor(()=>expect(screen.getByRole("button",{name:"Turn on debate read aloud"})).toBeTruthy());
   rendered.rerender(fixtureSurface(view([turn(1)])));expect(api.readDebateTurn).not.toHaveBeenCalled();expect(api.stopSpeech).not.toHaveBeenCalled();
  });
+
+test("cloud reading needs confirmation per enable and sends the chosen provider with new turns", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.getSpeechConfiguration).mockResolvedValue({
+    models: [], settings: {...configuration.settings, provider: "fish-audio"},
+    providers: [{id:"fish-audio", name:"Fish Audio", configured:true, models:["s3-pro"], min_speed:.5, max_speed:2, voice_required:false}],
+  });
+  const rendered = render(surface(view([turn(1)])));
+  await user.click(screen.getByRole("button", { name:"Turn on debate read aloud" }));
+  await screen.findByText(/each new completed model turn/);
+  expect(screen.queryByRole("checkbox", {name:/ask again/})).toBeNull();
+  expect(api.readDebateTurn).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", {name:"Send to Fish Audio"}));
+  await screen.findByText(/Waiting for the next turn/);
+  rendered.rerender(surface(view([turn(1), turn(2)])));
+  await waitFor(() => expect(api.readDebateTurn).toHaveBeenCalledExactlyOnceWith({debate_id:"debate", turn_id:"turn-2", provider:"fish-audio"}));
+  await user.click(screen.getByRole("button", {name:"Turn off debate read aloud"}));
+  await user.click(screen.getByRole("button", {name:"Turn on debate read aloud"}));
+  await user.click(await screen.findByRole("button",{name:"Cancel"}));
+  expect(screen.getByRole("button",{name:"Turn on debate read aloud"}).getAttribute("aria-pressed")).toBe("false");
+});
+
+test("assigns a preset to only its chosen seat without changing the destination", async ({onTestFinished}) => {
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  onTestFinished(() => { HTMLElement.prototype.scrollIntoView = original; });
+  const user = userEvent.setup();
+  const settings = {...configuration.settings, presets:[{id:"host",name:"Host",model_id:"voice",
+    profile:{voice_id:"heart",speed:1,noise_scale:.6,temperature:.3}}]};
+  const renderView = (turns: DebateTurn[]) => <LocalSpeechProvider settings={settings}
+    conversationId="debate" onDiscover={onDiscover} onSettings={onSettings}>
+    <DebateSpeechControl view={view(turns)}/>
+  </LocalSpeechProvider>;
+  const page=render(renderView([turn(1)]));
+  await user.click(screen.getByRole("button",{name:"Debate voices"}));
+  await user.click(screen.getByRole("combobox",{name:/Seat 1/}));
+  await user.click(await screen.findByRole("option",{name:/Host/}));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button",{name:"Turn on debate read aloud"}));
+  await screen.findByText(/Waiting for the next turn/);
+  page.rerender(renderView([turn(1),turn(2),turn(3)]));
+  await waitFor(()=>expect(api.readDebateTurn).toHaveBeenCalledWith({debate_id:"debate", turn_id:"turn-2", preset_id:"host"}));
+  await waitFor(()=>expect(players.length).toBe(1));
+  await act(async()=>{players[0].onended?.();});
+  await waitFor(()=>expect(api.readDebateTurn).toHaveBeenCalledWith({debate_id:"debate",turn_id:"turn-3"}));
+});

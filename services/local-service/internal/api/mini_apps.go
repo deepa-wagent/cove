@@ -181,13 +181,13 @@ func appReply(w http.ResponseWriter, value any, err error) {
 	case errors.Is(err, miniapps.ErrDenied):
 		writeError(w, 403, "permission_denied", "This operation is unavailable for the instance and its current permissions.")
 	case errors.Is(err, chat.ErrAppTaskSavePending):
-		writeError(w, 409, "task_save_pending", "A Mini App result is waiting to be saved. Open Activity to retry saving or discard its unsaved output before starting another app model task.")
+		writeError(w, 409, "task_save_pending", "A Mini App result is waiting to be saved. Open Activity to retry saving or discard its unsaved output before starting another task in this app.")
 	case errors.Is(err, miniapps.ErrConflict), errors.Is(err, chat.ErrAppTaskConflict):
 		writeError(w, 409, "conflict", "The instance, record, or operation has changed. Refresh and review it again.")
 	case errors.Is(err, miniapps.ErrNotFound), errors.Is(err, sql.ErrNoRows):
 		writeError(w, 404, "not_found", "The requested Mini App item was not found.")
-	case errors.Is(err, chat.ErrGenerationBatchInProgress):
-		writeError(w, 409, "busy", "Another model task is active.")
+	case errors.Is(err, chat.ErrAppTaskBusy):
+		writeError(w, 409, "busy", "A model task is already running in this app.")
 	case errors.Is(err, chat.ErrAppBrowserModel), errors.Is(err, chat.ErrAppDestination), errors.Is(err, chat.ErrLocalOnly):
 		writeError(w, 409, "model_unavailable", err.Error())
 	default:

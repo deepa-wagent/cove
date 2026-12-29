@@ -196,6 +196,10 @@ export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
     >
       <DialogOverlay className={workspaceStyles.mobileSidebarDialog_backdrop} />
       <DialogContent
+        onCloseAutoFocus={event => {
+          // Settings takes focus while the sidebar is still animating out.
+          if (workspace.settingsEntry) event.preventDefault();
+        }}
         className={cn(
           workspaceStyles.conversationSidebar,
           workspaceStyles.mobileSidebarDialog_panel,

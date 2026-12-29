@@ -197,6 +197,7 @@ func run() error {
 	localSpeech := speech.New(applicationDataDirectory, speechDirectory, store)
 	defer localSpeech.Close()
 	localSpeech.SetDownloadNetwork(network)
+	localSpeech.SetCloudCredentials(secretStore)
 	chatService.SetSpeech(localSpeech)
 	searchService := websearch.NewService(store, secretStore, nil)
 	chatService.SetWebSearchService(searchService)

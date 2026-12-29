@@ -44,15 +44,20 @@ export const settingsStyles = {
   `),
   settingsDialog_navigation: cn(String.raw`
     settings-dialog__navigation flex min-h-0 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-sidebar p-3
-    [&_button]:h-auto [&_button]:shrink-0 [&_button]:justify-start [&_button]:gap-3 [&_button]:rounded-xl [&_button]:px-3 [&_button]:py-2.5
+    [&_button]:h-auto [&_button]:min-w-0 [&_button]:shrink-0 [&_button]:justify-start [&_button]:gap-2.5 [&_button]:rounded-xl [&_button]:px-2.5 [&_button]:py-2.5
     [&_button]:font-semibold [&_button]:text-[length:var(--label-size)] [&_button_svg]:stroke-[1.75] [&_button_svg]:text-muted-foreground
     [&_button[aria-selected="true"]_svg]:text-primary
     [&_button[aria-selected="true"]]:border-border [&_button[aria-selected="true"]]:bg-card
     [&_button[aria-selected="true"]]:text-primary [&_button[aria-selected="true"]]:shadow-xs
-    max-md:grid max-md:grid-cols-3 max-md:gap-0.5 max-md:border-r-0 max-md:border-b max-md:p-1.5
+    md:[&_button]:whitespace-normal
+    max-md:grid max-md:grid-cols-12 max-md:gap-0.5 max-md:border-r-0 max-md:border-b max-md:p-1.5
     max-md:[&_button]:justify-center max-md:[&_button]:gap-1 max-md:[&_button]:rounded-lg
     max-md:[&_button]:px-0 max-md:[&_button]:py-2.5 max-md:[&_button]:text-xs
-    max-md:[&_button_svg]:size-3.5 max-[374px]:[&_button_svg]:hidden
+    max-md:[&_button_svg]:size-3.5
+  `),
+  settingsDialog_icon: cn(String.raw`
+    grid shrink-0 place-items-center rounded-lg max-[460px]:hidden
+    md:size-7 md:bg-muted/70 md:group-aria-selected/button:bg-accent
   `),
   settingsDialog_sections: cn(String.raw`
     settings-dialog__sections min-h-0 flex-1 overflow-y-auto overscroll-contain min-w-0 px-8 py-6 [&_h2]:tracking-[-0.032em] [&_>_.settings-dialog\_\_section]:hidden

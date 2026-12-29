@@ -176,7 +176,7 @@ func testLocalModelRemovalAdmission(t *testing.T, modelID string) {
 	case <-time.After(25 * time.Millisecond):
 	}
 	service.activeMu.Lock()
-	service.active["new-generation"] = &activeGeneration{}
+	service.active["new-generation"] = &activeGeneration{localModelID: modelID}
 	service.activeMu.Unlock()
 	service.startMu.Unlock()
 	select {

@@ -181,7 +181,7 @@ export function AppModelTask({
     mutationFn: async () => {
       if (savePending)
         throw new Error(
-          "Save the waiting result before starting another model task.",
+          "Save or discard the waiting result before starting another task in this app.",
         );
       if (!profile || !model) throw new Error("Choose a model.");
       setBrowserError(undefined);
@@ -396,6 +396,7 @@ export function AppModelTask({
       />
       {!savePending && (
         <AppTaskSaveBlockedNotice
+          instance={start.error ? instance.id : taskOwner}
           error={start.error ?? browserError}
           onCleared={() => {
             if (taskSavePendingError(start.error)) start.reset();

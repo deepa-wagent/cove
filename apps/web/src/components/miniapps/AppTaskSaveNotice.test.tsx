@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { request } from "@/api/client";
@@ -114,9 +114,12 @@ test("discard requires confirmation and removes only the selected unsaved output
   );
 });
 
-test("the blocked notice identifies the app and opens Activity through draft-aware navigation", async () => {
+test("the blocked notice identifies only this app and opens Activity through draft-aware navigation", async () => {
   vi.mocked(request).mockResolvedValue({
-    activity: [{ instance_name: "My reading book", status: "save_failed" }],
+    activity: [
+      { instance_id: "notes", instance_name: "Other app", status: "save_failed" },
+      { instance_id: "book", instance_name: "My reading book", status: "save_failed" },
+    ],
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -124,11 +127,14 @@ test("the blocked notice identifies the app and opens Activity through draft-awa
   render(
     <QueryClientProvider client={client}>
       <AppTaskSaveBlockedNotice
+        instance="book"
         error={{ envelope: { error: { code: "task_save_pending" } } }}
       />
     </QueryClientProvider>,
   );
   await screen.findByText(/My reading book/);
+  expect(screen.queryByText(/Other app/)).toBeNull();
+  expect(request).toHaveBeenCalledWith("/api/mini-apps/activity?limit=100&instance=book");
   const link = screen.getByRole("link", { name: "Open Activity" });
   expect(link.getAttribute("href")).toBe("/apps?section=activity");
   const navigation = vi.fn();
@@ -163,20 +169,41 @@ test("a failed discard closes the confirmation and exposes the recoverable stora
 });
 
 
-test("a successful live activity refresh clears an obsolete task-save block", async () => {
-  vi.mocked(request).mockResolvedValue({ activity: [] });
-  const cleared = vi.fn();
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
-    <AppTaskSaveBlockedNotice error={{ envelope: { error: { code: "task_save_pending" } } }} onCleared={cleared} />
-  </QueryClientProvider>);
-  await waitFor(() => expect(cleared).toHaveBeenCalled());
+test("a refresh clears only the resolved app when two results need saving", async () => {
+  const notes = { instance_id: "notes", instance_name: "Other app", status: "save_failed" };
+  vi.mocked(request).mockResolvedValue({
+    activity: [
+      notes,
+      { instance_id: "book", instance_name: "My reading book", status: "save_failed" },
+    ],
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  const error = { envelope: { error: { code: "task_save_pending" } } };
+  const bookCleared = vi.fn();
+  const notesCleared = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <AppTaskSaveBlockedNotice instance="book" error={error} onCleared={bookCleared} />
+      <AppTaskSaveBlockedNotice instance="notes" error={error} onCleared={notesCleared} />
+    </QueryClientProvider>,
+  );
+  await screen.findByText(/My reading book/);
+  await screen.findByText(/Other app/);
+  expect(bookCleared).not.toHaveBeenCalled();
+  act(() => {
+    client.setQueryData(["mini-app-host-activity", "book"], { activity: [notes] });
+  });
+  await waitFor(() => expect(bookCleared).toHaveBeenCalledOnce());
+  expect(notesCleared).not.toHaveBeenCalled();
 });
 
 test("a failed live activity refresh does not clear an unresolved task-save block", async () => {
   vi.mocked(request).mockRejectedValue(new Error("Activity unavailable"));
   const cleared = vi.fn();
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
-    <AppTaskSaveBlockedNotice error={{ envelope: { error: { code: "task_save_pending" } } }} onCleared={cleared} />
+    <AppTaskSaveBlockedNotice instance="book" error={{ envelope: { error: { code: "task_save_pending" } } }} onCleared={cleared} />
   </QueryClientProvider>);
   await waitFor(() => expect(request).toHaveBeenCalled());
   expect(cleared).not.toHaveBeenCalled();

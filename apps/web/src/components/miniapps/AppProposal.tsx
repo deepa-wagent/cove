@@ -98,7 +98,7 @@ function ProposalForm({
     mutationFn: async () => {
       if (savePending)
         throw new Error(
-          "Save the waiting result before requesting another suggestion.",
+          "Save or discard the waiting result before requesting another suggestion in this app.",
         );
       if (!profile || !model || !allowed.length || !question.trim())
         throw new Error("Choose a model and actions, then enter a question.");
@@ -233,6 +233,7 @@ function ProposalForm({
       />
       {!savePending && (
         <AppTaskSaveBlockedNotice
+          instance={instance.id}
           error={start.error}
           onCleared={() => start.reset()}
         />

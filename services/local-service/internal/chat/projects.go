@@ -174,7 +174,7 @@ func (s *Service) MoveProjectConversation(ctx context.Context, id, project strin
 	if s.phone != nil && s.phone.id == id {
 		return ErrGenerationInProgress
 	}
-	if e := s.requireGenerationIdle(ctx); e != nil {
+	if e := s.requireConversationIdle(ctx, id); e != nil {
 		return e
 	}
 	p, e := s.projectStore()
@@ -210,23 +210,22 @@ func (s *Service) DeleteProject(ctx context.Context, id string, rev int64, remov
 	if current.Revision != rev || current.LibraryToken != libraryToken || (removeConversations && current.MembershipToken != membershipToken) {
 		return persistence.ErrProjectChanged
 	}
-	if !removeConversations {
-		if s.privacy.Local(id) && !confirmedLocalExit(confirmLocalExit) {
-			return ErrProjectLocalExit
+	if !removeConversations && s.privacy.Local(id) && !confirmedLocalExit(confirmLocalExit) {
+		return ErrProjectLocalExit
+	}
+	for _, archived := range []bool{false, true} {
+		items, err := p.ListProjectConversations(ctx, archived, id)
+		if err != nil {
+			return err
 		}
-		if e = s.requireGenerationIdle(ctx); e != nil {
-			return e
-		}
-	} else {
-		for _, archived := range []bool{false, true} {
-			items, err := p.ListProjectConversations(ctx, archived, id)
+		for _, c := range items {
+			if removeConversations {
+				err = s.stopConversationWork(ctx, c.ID)
+			} else {
+				err = s.requireConversationIdle(ctx, c.ID)
+			}
 			if err != nil {
 				return err
-			}
-			for _, c := range items {
-				if err = s.stopConversationWork(ctx, c.ID); err != nil {
-					return err
-				}
 			}
 		}
 	}

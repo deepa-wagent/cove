@@ -16,6 +16,12 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
 
+func (s *Service) hasPendingAppTaskSave() bool {
+	s.appTask.settlements.Lock()
+	defer s.appTask.settlements.Unlock()
+	return len(s.appTask.pendingIDs()) > 0
+}
+
 type failingAppSettlementStore struct {
 	*persistence.SQLiteStore
 	attempts       atomic.Int32
@@ -141,17 +147,43 @@ func TestReadAppTaskWaitsForRuntimeSettlementBeforeReportingFailure(t *testing.T
 		found bool
 		err   error
 	}
-	read := make(chan response, 1)
+	readTask := func(instance string) <-chan response {
+		out := make(chan response, 1)
+		go func() {
+			task, found, err := service.ReadAppTask(ctx, instance, input.ID)
+			out <- response{task, found, err}
+		}()
+		return out
+	}
+	history := make(chan response, 1)
 	go func() {
-		task, found, err := service.ReadAppTask(ctx, input.Instance, input.ID)
-		read <- response{task, found, err}
+		rows, err := service.ListRuntimeTasks(ctx, input.Instance)
+		if err != nil || len(rows) != 1 {
+			history <- response{err: err}
+			return
+		}
+		history <- response{rows[0], true, nil}
 	}()
+	read := readTask(input.Instance)
 	select {
+	case other := <-readTask("browser:other"):
+		if other.err != nil || other.found {
+			t.Fatalf("another instance saw this settlement: %#v", other)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("a paused save blocked another instance")
+	}
+	select {
+	case result := <-history:
+		t.Fatalf("History returned before settlement: %#v", result)
 	case result := <-read:
 		t.Fatalf("The read returned before settlement: %#v", result)
 	case <-time.After(50 * time.Millisecond):
 	}
 	release.Do(func() { close(store.release) })
+	if saved := <-history; saved.err != nil || !saved.found || saved.task.PendingSave || saved.task.State != "completed" {
+		t.Fatalf("Expected the committed task history: %#v", saved)
+	}
 	result := <-read
 	if result.err != nil || !result.found || result.task.State != "completed" || result.task.PendingSave || result.task.Result != "Saved answer" {
 		t.Fatalf("Expected the committed task result: %#v", result)
@@ -180,16 +212,20 @@ func TestBrowserTaskCountsIncludesMemoryOnlySettlement(t *testing.T) {
 	store := failingRuntimeSettlementStore{tasks}
 	service := NewService(store, nil, nil)
 	saved := appTaskSettlement{instance: "browser:notes", id: "task", fingerprint: "frozen", state: "completed", result: "Test output"}
-	for _, owner := range []string{saved.instance, "browser:other", "preview"} {
+	for _, owner := range []string{saved.instance, "browser:second", "browser:other", "preview"} {
 		if err := tasks.BeginAppTask(ctx, owner, saved.id, saved.fingerprint, "{}"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	service.appTask.Lock()
-	err = service.settleAppTaskLocked(store, saved)
-	service.appTask.Unlock()
-	if err == nil {
-		t.Fatal("expected an unsaved result")
+	for _, owner := range []string{saved.instance, "browser:second"} {
+		result := saved
+		result.instance = owner
+		w := service.appTask.lock(owner)
+		err = w.settleAppTaskLocked(store, result)
+		w.unlock()
+		if err == nil {
+			t.Fatal("expected an unsaved result")
+		}
 	}
 	task, found, err := service.ReadAppTask(ctx, saved.instance, saved.id)
 	if err != nil || !found || !task.PendingSave {
@@ -199,7 +235,8 @@ func TestBrowserTaskCountsIncludesMemoryOnlySettlement(t *testing.T) {
 	assertCounts := func() {
 		t.Helper()
 		counts, err := service.BrowserTaskCounts(ctx)
-		if err != nil || len(counts) != 2 ||
+		if err != nil || len(counts) != 3 ||
+			counts["second"] != (persistence.BrowserTaskCounts{Waiting: 1}) ||
 			counts["notes"] != (persistence.BrowserTaskCounts{Waiting: 1}) ||
 			counts["other"] != (persistence.BrowserTaskCounts{Background: 1}) {
 			t.Fatalf("incorrect library task counts: %v (%v)", counts, err)
@@ -601,9 +638,9 @@ func TestDiscardPendingOutputNeverOverwritesAnAlreadyCommittedResult(t *testing.
 	}
 	waitForAppWorker(t, service)
 	// Reproduce an ambiguous commit whose acknowledgment and receipt check failed.
-	service.appTask.Lock()
-	service.appTask.pending = &appTaskSettlement{instance: input.Instance, id: input.ID, state: "completed", result: "Frozen candidate"}
-	service.appTask.Unlock()
+	w := service.appTask.lock(input.Instance)
+	w.pending = &appTaskSettlement{instance: input.Instance, id: input.ID, state: "completed", result: "Frozen candidate"}
+	w.unlock()
 	if err := service.DiscardAppTaskResult(t.Context(), input.Instance, input.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -652,9 +689,9 @@ func TestRuntimeVerifiedPendingResultRecoversAcrossServiceRestart(t *testing.T) 
 	}
 	// Drop the in-memory result without StopAppTask's best-effort retry, as a
 	// process interruption would. Recovery must come exclusively from the journal.
-	service.appTask.Lock()
-	service.appTask.pending = nil
-	service.appTask.Unlock()
+	w := service.appTask.lock(input.Instance)
+	w.pending = nil
+	w.unlock()
 	if err := tasks.CloseTasks(); err != nil {
 		t.Fatal(err)
 	}
@@ -708,11 +745,16 @@ func TestRuntimeDiscardHasSameOutcomeAfterRetryOrRestart(t *testing.T) {
 			if err := stageRuntimeSettlement(t.Context(), store, saved); err != nil {
 				t.Fatal(err)
 			}
-			service.appTask.pending = &saved
+			w := service.appTask.lock(saved.instance)
+			w.pending = &saved
+			w.unlock()
 			if err := service.DiscardAppTaskResult(t.Context(), saved.instance, saved.id); !errors.Is(err, ErrAppTaskSavePending) {
 				t.Fatal(err)
 			}
-			if service.appTask.pending.state != "cancelled" || service.appTask.pending.result != "" {
+			w = service.appTask.lock(saved.instance)
+			pending := w.pending
+			w.unlock()
+			if pending == nil || pending.state != "cancelled" || pending.result != "" {
 				t.Fatal("discard resurrected completed output")
 			}
 			if restart {
@@ -734,5 +776,38 @@ func TestRuntimeDiscardHasSameOutcomeAfterRetryOrRestart(t *testing.T) {
 				t.Fatal("inconsistent discard outcome", row, err)
 			}
 		})
+	}
+}
+
+func TestAppTaskPendingSavesRecoverIndependentlyByInstance(t *testing.T) {
+	s, store, upstream, in := settlementFixture(t)
+	addAppTaskInstance(t, store.SQLiteStore, "notes")
+	store.alwaysFail.Store(true)
+	for _, instance := range []string{"book", "notes"} {
+		in.Instance = instance
+		upstream.stream = &fakeStream{events: []provider.Event{
+			{Type: provider.EventDelta, Delta: instance}, {Type: provider.EventCompleted},
+		}}
+		if _, err := s.StartAppTask(t.Context(), in, func() error { return nil }); err != nil {
+			t.Fatal("another instance's pending result blocked admission", err)
+		}
+		waitForAppWorker(t, s)
+	}
+	store.alwaysFail.Store(false)
+	if err := s.RetryAppTaskSave(t.Context(), "book", in.ID); err != nil {
+		t.Fatal(err)
+	}
+	book, found, err := s.ReadAppTask(t.Context(), "book", in.ID)
+	if err != nil || !found || book.PendingSave || book.Result != "book" || book.State != "completed" {
+		t.Fatal(book, err)
+	}
+	notes, found, err := s.ReadAppTask(t.Context(), "notes", in.ID)
+	if err != nil || !found || !notes.PendingSave || notes.Result != "notes" || notes.State != "save_failed" {
+		t.Fatal(notes, err)
+	}
+	s.StopAppTask("", "")
+	notes, found, err = s.ReadAppTask(t.Context(), "notes", in.ID)
+	if err != nil || !found || notes.PendingSave || notes.Result != "notes" || notes.State != "completed" || upstream.streamCalls() != 2 {
+		t.Fatal("shutdown failed to save the remaining result without repeating inference", notes, err)
 	}
 }

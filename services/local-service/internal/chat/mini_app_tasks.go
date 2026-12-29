@@ -13,8 +13,8 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
 
-// App tasks share model admission with conversations and debates. The instance
-// owns the frozen input and candidate output, independent of chat history.
+// AppTaskInput belongs to the invoking instance. Its frozen input and candidate
+// output are independent of conversation history and other app instances.
 type AppTaskInput struct {
 	// InstanceChanges protects the final grant check and worker registration
 	// against instance revocation. Catalog discovery runs outside this lock.
@@ -33,15 +33,8 @@ type AppTaskStore interface {
 	BeginAppTask(context.Context, string, string, string, string) error
 	FinishAppTask(context.Context, string, string, string, string, string) error
 }
-type appTaskWorker struct {
-	browser *browserAppTask
-	pending *appTaskSettlement
-	sync.Mutex
-	instance, id string
-	cancel       context.CancelFunc
-	done         chan struct{}
-}
 
+var ErrAppTaskBusy = errors.New("a model task is already running in this app")
 var ErrAppTaskConflict = errors.New("the operation ID was used for a different model request")
 var ErrAppBrowserModel = errors.New("this model requires a verified browser generation")
 var ErrAppDestination = errors.New("the selected model destination has changed")
@@ -51,7 +44,10 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 	if !ok || s.profiles == nil || s.provider == nil {
 		return persistence.AppTask{}, errors.New("model tasks unavailable")
 	}
-	check := func() (persistence.AppTask, error) {
+	check := func(w *appTaskWorker) (persistence.AppTask, error) {
+		if s.appTask.closed {
+			return persistence.AppTask{}, context.Canceled
+		}
 		if in.ViewLifetime != nil {
 			if err := in.ViewLifetime.Err(); err != nil {
 				return persistence.AppTask{}, err
@@ -60,28 +56,23 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 		if err := authorize(); err != nil {
 			return persistence.AppTask{}, err
 		}
-		task, found, err := s.findProjectedAppTask(ctx, store, in.Instance, in.ID)
+		task, found, err := w.findProjectedAppTask(ctx, store, in.ID)
 		if found && (task.Fingerprint != in.Fingerprint || task.State == "expired") {
 			return persistence.AppTask{}, ErrAppTaskConflict
 		}
 		if found || err != nil {
 			return task, err
 		}
-		if s.hasPendingAppTaskSave() {
+		if w.pending != nil {
 			return persistence.AppTask{}, ErrAppTaskSavePending
 		}
-		if err := s.requireGenerationIdle(ctx); err != nil {
-			return persistence.AppTask{}, err
-		}
-		// A worker may have finished while the shared idle check waited for its
-		// lock. Its pending settlement is established before releasing that slot.
-		if s.hasPendingAppTaskSave() {
-			return persistence.AppTask{}, ErrAppTaskSavePending
+		if w.cancel != nil {
+			return persistence.AppTask{}, ErrAppTaskBusy
 		}
 		return persistence.AppTask{}, nil
 	}
-	unlock := s.lockAppAdmission(in.InstanceChanges)
-	existing, err := check()
+	w, unlock := s.lockAppAdmission(in)
+	existing, err := check(w)
 	unlock()
 	if err != nil || existing.ID != "" {
 		return existing, err
@@ -91,9 +82,9 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 	}
 
 	c, resolveErr := s.resolveAppTarget(ctx, in)
-	unlock = s.lockAppAdmission(in.InstanceChanges)
+	w, unlock = s.lockAppAdmission(in)
 	defer unlock()
-	if existing, err := check(); err != nil || existing.ID != "" {
+	if existing, err := check(w); err != nil || existing.ID != "" {
 		return existing, err
 	}
 	if resolveErr != nil {
@@ -121,23 +112,18 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 	}
 	params = effectiveGenerationParameters(params, c.profile.Kind)
 	if c.isSecure() {
-		return s.beginBrowserAppTask(ctx, in, snapshotFor(c.profile, c.metadata.PrivacyMode), params.MaxTokens)
+		return s.beginBrowserAppTask(ctx, w, in, snapshotFor(c.profile, c.metadata.PrivacyMode), params.MaxTokens)
 	}
 	if err := store.BeginAppTask(ctx, in.Instance, in.ID, in.Fingerprint, in.Request); err != nil {
 		return persistence.AppTask{}, err
 	}
-	lifetime := in.ViewLifetime
-	if lifetime == nil {
-		lifetime = context.Background()
+	run, cancel := context.WithTimeout(in.lifetime(), s.timeout)
+	localModel := ""
+	if c.profile.Kind == provider.KindLocal {
+		localModel = c.profile.Model
 	}
-	run, cancel := context.WithTimeout(lifetime, s.timeout)
-	done := make(chan struct{})
-	w := &s.appTask
-	w.Lock()
-	w.instance, w.id, w.cancel, w.done = in.Instance, in.ID, cancel, done
-	w.Unlock()
+	w.start(in.ID, localModel, cancel)
 	go func() {
-		defer cancel()
 		input := provider.CompletionInput{Profile: c.profile, Secret: c.secret, Messages: []provider.ProviderMessage{{Role: "user", Content: in.Prompt}}, GenerationParameters: providerGenerationParameters(params)}
 		// Cove-managed workers and llama.cpp endpoints support constrained JSON decoding.
 		if len(in.CandidateSchema) > 0 && (c.profile.Kind == provider.KindLocal || c.metadata.Owner == "llamacpp" || c.metadata.Owner == "llama.cpp") {
@@ -150,31 +136,36 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 		if err == nil && in.ValidateProposal != nil {
 			result, err = in.ValidateProposal(result)
 		}
-		w.Lock()
-		defer w.Unlock()
+		w := s.appTask.lock(in.Instance)
+		defer w.unlock()
 		state, detail := "completed", ""
 		if run.Err() == context.Canceled {
 			state, result = "cancelled", ""
 		} else if err != nil || run.Err() != nil {
 			state, result, detail = "failed", "", "The model task did not complete."
 		}
-		s.settleAppTaskLocked(store, appTaskSettlement{instance: in.Instance, id: in.ID, fingerprint: in.Fingerprint, state: state, result: result, detail: detail})
-		w.instance, w.id, w.cancel, w.done = "", "", nil, nil
-		close(done)
+		w.settleAppTaskLocked(store, appTaskSettlement{instance: in.Instance, id: in.ID, fingerprint: in.Fingerprint, state: state, result: result, detail: detail})
+		w.release()
 	}()
 	return persistence.AppTask{ID: in.ID, State: "running"}, nil
 }
 
-func (s *Service) lockAppAdmission(changes sync.Locker) func() {
-	// Wait for any grant changes before entering Chat's shared start section.
-	if changes != nil {
-		changes.Lock()
+func (in AppTaskInput) lifetime() context.Context {
+	if in.ViewLifetime != nil {
+		return in.ViewLifetime
 	}
+	return context.Background()
+}
+
+func (s *Service) lockAppAdmission(in AppTaskInput) (*appTaskWorker, func()) {
+	// Wait for revocations and this instance's settlement before taking startMu.
+	w := s.appTask.lockWithChanges(in.Instance, in.InstanceChanges)
 	s.startMu.Lock()
-	return func() {
+	return w, func() {
 		s.startMu.Unlock()
-		if changes != nil {
-			changes.Unlock()
+		w.unlock()
+		if in.InstanceChanges != nil {
+			in.InstanceChanges.Unlock()
 		}
 	}
 }
@@ -237,26 +228,4 @@ func readAppStream(ctx context.Context, stream provider.CompletionStream, allowT
 			return "", errors.New("model stopped")
 		}
 	}
-}
-
-func (s *Service) appTaskBusy() bool {
-	s.appTask.Lock()
-	defer s.appTask.Unlock()
-	return s.appTask.cancel != nil
-}
-
-// Empty filters are used at shutdown. Cancellation completes before resources are released.
-func (s *Service) StopAppTask(instance, id string) {
-	w := &s.appTask
-	w.Lock()
-	if w.cancel == nil || (instance != "" && instance != w.instance) || (id != "" && id != w.id) {
-		w.Unlock()
-		s.flushPendingAppTaskOnStop(instance, id)
-		return
-	}
-	w.cancel()
-	done := w.done
-	w.Unlock()
-	<-done
-	s.flushPendingAppTaskOnStop(instance, id)
 }

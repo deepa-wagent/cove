@@ -98,7 +98,7 @@ export function AppTaskSaveNotice({
       <ConfirmationDialog
         open={confirmDiscard}
         title="Discard this unsaved result?"
-        description="This removes only the unsaved model output and releases other app tasks. Saved records and attachments stay in place. The model will not run again."
+        description="This removes only the unsaved model output. Saved records and attachments stay in place. The model will not run again."
         confirmLabel="Discard result"
         destructive
         busy={busy}
@@ -110,22 +110,24 @@ export function AppTaskSaveNotice({
 }
 
 export function AppTaskSaveBlockedNotice({
+  instance,
   error,
   onCleared,
 }: {
+  instance: string;
   error: unknown;
   onCleared?: () => void;
 }) {
   const pending = taskSavePendingError(error);
   const activity = useQuery({
-    queryKey: ["mini-app-host-activity"],
-    queryFn: () => miniApps.hostActivity(),
+    queryKey: ["mini-app-host-activity", instance],
+    queryFn: () => miniApps.hostActivity(instance),
     enabled: pending,
     retry: false,
     refetchInterval: pending ? 1500 : false,
   });
   const owner = activity.data?.activity.find(
-    (item) => item.status === "save_failed",
+    (item) => item.instance_id === instance && item.status === "save_failed",
   );
   useEffect(() => {
     if (pending && activity.isSuccess && !activity.isFetching && !owner)
@@ -143,9 +145,9 @@ export function AppTaskSaveBlockedNotice({
     <p role="alert" className="text-sm leading-relaxed text-muted-foreground">
       {owner
         ? `A result from ${owner.instance_name} is waiting to be saved. `
-        : "An app result is waiting to be saved. "}
+        : "A result from this app is waiting to be saved. "}
       Open Activity to retry saving or discard the unsaved output before
-      starting another app task.{" "}
+      starting another task in this app.{" "}
       <TextLink
         className="font-medium text-primary underline underline-offset-4"
         href="/apps?section=activity"

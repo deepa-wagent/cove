@@ -189,20 +189,24 @@ func TestSwitchingModelsRetainsOnlyTheCurrentInferenceWorker(t *testing.T) {
 
 func TestPrepareTaskModelSkipsBusyAndUnrelatedWorkers(t *testing.T) {
 	ctx := t.Context()
-	m := &Manager{lifetime: ctx, gate: make(chan struct{}, 1), workers: map[string]*worker{}}
-	m.gate <- struct{}{}
+	m := New(t.TempDir(), "unused")
+	defer m.Close()
+	if err := m.acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if m.PrepareTaskModel(ctx, ChatID) {
 		t.Fatal("busy lease")
 	}
 	m.release()
 	m.workers[EmbeddingID] = &worker{}
+	defer delete(m.workers, EmbeddingID)
 	if m.PrepareTaskModel(ctx, ChatID) || m.PrepareTaskModel(ctx, EmbeddingID) || m.workers[EmbeddingID] == nil {
 		t.Fatal("preparation displaced another worker")
 	}
 	delete(m.workers, EmbeddingID)
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
-	if m.PrepareTaskModel(stopped, ChatID) || len(m.gate) != 0 {
+	if m.PrepareTaskModel(stopped, ChatID) || m.InferenceBusy() {
 		t.Fatal("cancelled preparation acquired the lease")
 	}
 }

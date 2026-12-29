@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/downloadnetwork"
+	"github.com/tokenfunplus/cove/services/local-service/internal/modelexec"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
@@ -139,7 +140,7 @@ type Manager struct {
 	mu                   sync.Mutex
 	mutations            sync.Mutex
 	jobs                 map[string]*download
-	gate                 chan struct{}
+	scheduler            *modelexec.Scheduler
 	workers              map[string]*worker
 	lifetime             context.Context
 	cancel               context.CancelFunc
@@ -169,7 +170,7 @@ func New(root, executable string) *Manager {
 	if imageExecutable == "" {
 		imageExecutable = filepath.Join(filepath.Dir(executable), "..", "diffusion", "cove-image-worker")
 	}
-	manager := &Manager{imageExecutable: imageExecutable, bundles: persistence.ModelBundles{Root: filepath.Join(root, "models")}, files: persistence.ModelFiles{Root: filepath.Join(root, "models")}, executable: executable, client: client, jobs: map[string]*download{}, gate: make(chan struct{}, 1), workers: map[string]*worker{}, lifetime: ctx, cancel: cancel, metrics: map[string]Measurement{}}
+	manager := &Manager{imageExecutable: imageExecutable, bundles: persistence.ModelBundles{Root: filepath.Join(root, "models")}, files: persistence.ModelFiles{Root: filepath.Join(root, "models")}, executable: executable, client: client, jobs: map[string]*download{}, scheduler: modelexec.NewScheduler(ctx), workers: map[string]*worker{}, lifetime: ctx, cancel: cancel, metrics: map[string]Measurement{}}
 	speechDirectory := os.Getenv("COVE_SPEECH_RUNTIME")
 	if speechDirectory == "" {
 		speechDirectory = filepath.Join(filepath.Dir(executable), "..", "speech")
@@ -402,27 +403,11 @@ func (manager *Manager) Remove(ctx context.Context, id string) error {
 	return nil
 }
 func (manager *Manager) acquire(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	select {
-	case manager.gate <- struct{}{}:
-		if err := ctx.Err(); err != nil {
-			manager.release()
-			return err
-		}
-		if manager.lifetime.Err() != nil {
-			manager.release()
-			return errors.New("Local inference has stopped.")
-		}
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-manager.lifetime.Done():
-		return errors.New("Local inference has stopped.")
-	}
+	return manager.scheduler.AcquireLocal(ctx)
 }
-func (manager *Manager) release() { <-manager.gate }
+func (manager *Manager) release()            { manager.scheduler.ReleaseLocal() }
+func (manager *Manager) InferenceBusy() bool { return manager.scheduler.LocalBusy() }
+
 func (manager *Manager) Close() {
 	defer manager.client.CloseIdleConnections()
 	manager.cancel()
@@ -431,14 +416,11 @@ func (manager *Manager) Close() {
 	for _, m := range Registry {
 		_ = manager.CancelDownload(ctx, m.ID)
 	}
-	select {
-	case manager.gate <- struct{}{}:
-		defer manager.release()
+	manager.scheduler.DrainLocal(ctx, func() {
 		for id := range manager.workers {
 			manager.stopWorker(id)
 		}
-	case <-ctx.Done():
-	}
+	})
 }
 
 func (manager *Manager) reapIdle() {
@@ -449,15 +431,13 @@ func (manager *Manager) reapIdle() {
 		case <-manager.lifetime.Done():
 			return
 		case <-ticker.C:
-			select {
-			case manager.gate <- struct{}{}:
+			if manager.scheduler.TryLocal(manager.lifetime) {
 				for id, w := range manager.workers {
 					if time.Since(w.lastUsed) > 2*time.Minute {
 						manager.stopWorker(id)
 					}
 				}
 				manager.release()
-			default:
 			}
 		}
 	}

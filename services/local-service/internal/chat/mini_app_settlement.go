@@ -9,9 +9,8 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
-// There is at most one unsaved result. App model admission stops until its owner
-// saves it, while ordinary conversations can continue using the released slot.
-var ErrAppTaskSavePending = errors.New("a Mini App result is waiting to be saved; retry saving it before starting another app model task")
+// An unsaved result fences new work only on its own instance.
+var ErrAppTaskSavePending = errors.New("retry saving the pending Mini App result before starting another task in this app")
 
 type appTaskSettlement struct {
 	instance, id, state, result, detail string
@@ -83,7 +82,9 @@ func finishAppTaskWithRetry(ctx context.Context, store AppTaskStore, saved appTa
 
 // The worker lock is held until the terminal state is saved or its exact frozen
 // result has a live pending owner. Never replay inference to recover a DB write.
-func (s *Service) settleAppTaskLocked(store AppTaskStore, saved appTaskSettlement) error {
+func (w *appTaskWorker) settleAppTaskLocked(store AppTaskStore, saved appTaskSettlement) error {
+	w.registry.settlements.RLock()
+	defer w.registry.settlements.RUnlock()
 	ctx, cancel := context.WithTimeout(context.Background(), appTaskSaveTimeout)
 	defer cancel()
 	// A private write-ahead record survives SQLite lock failures and restart.
@@ -91,43 +92,66 @@ func (s *Service) settleAppTaskLocked(store AppTaskStore, saved appTaskSettlemen
 	// memory-only and never acknowledges durability.
 	_ = stageRuntimeSettlement(ctx, store, saved)
 	if err := finishAppTaskWithRetry(ctx, store, saved); err != nil {
-		s.appTask.pending = &saved
+		w.pending = &saved
 		return err
 	}
 	return nil
 }
 
-func (s *Service) hasPendingAppTaskSave() bool {
-	s.appTask.Lock()
-	defer s.appTask.Unlock()
-	return s.appTask.pending != nil
+// Caller holds settlements exclusively so journal staging and the pending
+// projection cannot change while counting the library's waiting results.
+func (r *appTaskRegistry) pendingIDs() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	pending := make(map[string]string)
+	for instance, w := range r.workers {
+		if w.pending != nil {
+			pending[instance] = w.pending.id
+		}
+	}
+	return pending
 }
 
-// BrowserTaskCounts projects the same pending settlement as task details, without
-// reading the task input or result. Synchronize with the worker so the library
-// does not count a temporary journal entry as a failed save.
 func (s *Service) BrowserTaskCounts(ctx context.Context) (map[string]persistence.BrowserTaskCounts, error) {
 	store, ok := s.store.(interface {
-		BrowserTaskCounts(context.Context, string, string) (map[string]persistence.BrowserTaskCounts, error)
+		BrowserTaskCounts(context.Context, map[string]string) (map[string]persistence.BrowserTaskCounts, error)
 	})
 	if !ok {
 		return nil, errors.New("model tasks unavailable")
 	}
-	s.appTask.Lock()
-	defer s.appTask.Unlock()
-	if pending := s.appTask.pending; pending != nil {
-		return store.BrowserTaskCounts(ctx, pending.instance, pending.id)
+	s.appTask.settlements.Lock()
+	defer s.appTask.settlements.Unlock()
+	return store.BrowserTaskCounts(ctx, s.appTask.pendingIDs())
+}
+
+// ListRuntimeTasks takes one instance snapshot after any in-flight settlement.
+// The temporary journal should not appear as a failed save during a commit.
+func (s *Service) ListRuntimeTasks(ctx context.Context, instance string) ([]persistence.AppTask, error) {
+	store, ok := s.store.(interface {
+		ListRuntimeTasks(context.Context, string) ([]persistence.AppTask, error)
+	})
+	if !ok {
+		return nil, errors.New("runtime task history unavailable")
 	}
-	return store.BrowserTaskCounts(ctx, "", "")
+	w := s.appTask.lock(instance)
+	defer w.unlock()
+	rows, err := store.ListRuntimeTasks(ctx, instance)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		rows[i] = w.projectAppTaskLocked(rows[i])
+	}
+	return rows, nil
 }
 
 // ProjectAppTask is called only after the API checks the stored task's ordinary
 // visibility. Pending output is labelled durable only when the runtime store
 // confirms its private journal; memory-only fallback remains explicitly labelled.
 func (s *Service) ProjectAppTask(instance string, task persistence.AppTask) persistence.AppTask {
-	s.appTask.Lock()
-	defer s.appTask.Unlock()
-	return s.projectAppTaskLocked(instance, task)
+	w := s.appTask.lock(instance)
+	defer w.unlock()
+	return w.projectAppTaskLocked(task)
 }
 
 // ReadAppTask reads an authorized task after any in-flight settlement, so a
@@ -137,21 +161,21 @@ func (s *Service) ReadAppTask(ctx context.Context, instance, id string) (persist
 	if !ok {
 		return persistence.AppTask{}, false, errors.New("model tasks unavailable")
 	}
-	return s.findProjectedAppTask(ctx, store, instance, id)
+	w := s.appTask.lock(instance)
+	defer w.unlock()
+	return w.findProjectedAppTask(ctx, store, id)
 }
 
 // Replay and observation read the durable state and pending projection under
 // the same lock used by the worker to stage and commit a settlement.
-func (s *Service) findProjectedAppTask(ctx context.Context, store AppTaskStore, instance, id string) (persistence.AppTask, bool, error) {
-	s.appTask.Lock()
-	defer s.appTask.Unlock()
-	task, found, err := store.FindAppTask(ctx, instance, id)
-	return s.projectAppTaskLocked(instance, task), found, err
+func (w *appTaskWorker) findProjectedAppTask(ctx context.Context, store AppTaskStore, id string) (persistence.AppTask, bool, error) {
+	task, found, err := store.FindAppTask(ctx, w.instance, id)
+	return w.projectAppTaskLocked(task), found, err
 }
 
-func (s *Service) projectAppTaskLocked(instance string, task persistence.AppTask) persistence.AppTask {
-	pending := s.appTask.pending
-	if pending == nil || pending.instance != instance || pending.id != task.ID {
+func (w *appTaskWorker) projectAppTaskLocked(task persistence.AppTask) persistence.AppTask {
+	pending := w.pending
+	if pending == nil || pending.id != task.ID {
 		return task
 	}
 	durable := task.PendingSave
@@ -173,10 +197,12 @@ func (s *Service) RetryAppTaskSave(ctx context.Context, instance, id string) err
 	if !ok {
 		return ErrAppTaskConflict
 	}
-	s.appTask.Lock()
-	defer s.appTask.Unlock()
-	pending := s.appTask.pending
-	if pending == nil || pending.instance != instance || pending.id != id {
+	w := s.appTask.lock(instance)
+	defer w.unlock()
+	s.appTask.settlements.RLock()
+	defer s.appTask.settlements.RUnlock()
+	pending := w.pending
+	if pending == nil || pending.id != id {
 		if durable, ok := store.(durableRuntimeTaskStore); ok && runtimeTaskOwner(instance) {
 			return durable.RetryRuntimeSettlement(ctx, instance, id)
 		}
@@ -192,7 +218,7 @@ func (s *Service) RetryAppTaskSave(ctx context.Context, instance, id string) err
 	if _, found, err := store.FindAppTask(ctx, instance, id); err != nil {
 		return err
 	} else if !found {
-		s.appTask.pending = nil
+		w.pending = nil
 		return ErrAppTaskConflict
 	}
 	bounded, cancel := context.WithTimeout(ctx, appTaskSaveTimeout)
@@ -200,7 +226,7 @@ func (s *Service) RetryAppTaskSave(ctx context.Context, instance, id string) err
 	if err := finishAppTaskWithRetry(bounded, store, *pending); err != nil {
 		return ErrAppTaskSavePending
 	}
-	s.appTask.pending = nil
+	w.pending = nil
 	return nil
 }
 
@@ -212,9 +238,11 @@ func (s *Service) DiscardAppTaskResult(ctx context.Context, instance, id string)
 	if !ok {
 		return ErrAppTaskConflict
 	}
-	s.appTask.Lock()
-	defer s.appTask.Unlock()
-	pending := s.appTask.pending
+	w := s.appTask.lock(instance)
+	defer w.unlock()
+	s.appTask.settlements.RLock()
+	defer s.appTask.settlements.RUnlock()
+	pending := w.pending
 	task, found, err := store.FindAppTask(ctx, instance, id)
 	if err != nil {
 		return err
@@ -222,7 +250,7 @@ func (s *Service) DiscardAppTaskResult(ctx context.Context, instance, id string)
 	if !found {
 		return ErrAppTaskConflict
 	}
-	if pending == nil || pending.instance != instance || pending.id != id {
+	if pending == nil || pending.id != id {
 		if durable, ok := store.(durableRuntimeTaskStore); ok && runtimeTaskOwner(instance) && task.PendingSave {
 			return durable.DiscardRuntimeSettlement(ctx, instance, id)
 		}
@@ -233,7 +261,7 @@ func (s *Service) DiscardAppTaskResult(ctx context.Context, instance, id string)
 	}
 	if task.State != "running" && !task.PendingSave {
 		// A terminal write may have committed before the connection failed.
-		s.appTask.pending = nil
+		w.pending = nil
 		return nil
 	}
 	bounded, cancel := context.WithTimeout(ctx, appTaskSaveTimeout)
@@ -242,7 +270,7 @@ func (s *Service) DiscardAppTaskResult(ctx context.Context, instance, id string)
 	if runtimeTaskOwner(instance) {
 		// Once explicitly discarded, retries must settle cancellation just as a
 		// restart replays it. Never resurrect the previously completed output.
-		s.appTask.pending = &discarded
+		w.pending = &discarded
 	}
 	if err := stageRuntimeSettlement(bounded, store, discarded); err != nil {
 		return ErrAppTaskSavePending
@@ -250,7 +278,7 @@ func (s *Service) DiscardAppTaskResult(ctx context.Context, instance, id string)
 	if err := finishAppTaskWithRetry(bounded, store, discarded); err != nil {
 		return ErrAppTaskSavePending
 	}
-	s.appTask.pending = nil
+	w.pending = nil
 	return nil
 }
 
@@ -261,21 +289,23 @@ func (s *Service) flushPendingAppTaskOnStop(instance, id string) {
 	if !ok {
 		return
 	}
-	s.appTask.Lock()
-	defer s.appTask.Unlock()
-	pending := s.appTask.pending
-	if pending == nil || instance != "" && pending.instance != instance || id != "" && pending.id != id {
+	w := s.appTask.lock(instance)
+	defer w.unlock()
+	pending := w.pending
+	if pending == nil || id != "" && pending.id != id {
 		return
 	}
+	s.appTask.settlements.RLock()
+	defer s.appTask.settlements.RUnlock()
 	ctx, cancel := context.WithTimeout(context.Background(), appTaskSaveTimeout)
 	defer cancel()
 	if _, found, err := store.FindAppTask(ctx, pending.instance, pending.id); err != nil {
 		return
 	} else if !found {
-		s.appTask.pending = nil
+		w.pending = nil
 		return
 	}
 	if finishAppTaskWithRetry(ctx, store, *pending) == nil {
-		s.appTask.pending = nil
+		w.pending = nil
 	}
 }
