@@ -8,6 +8,9 @@ export function IntentModelControls({ compact = false }: { compact?: boolean }) 
     <div className="space-y-3 text-xs leading-5 text-muted-foreground">
       {!compact && <p>Match drafts to skills, installed apps and saved memories on this device.
         Installing or updating contacts GitHub and Hugging Face. No chats or corrections are included.</p>}
+      {model?.installed && model.revision === 1 && !compact && (
+        <p>Update Cove Intent to enable suggestions in nine languages.</p>
+      )}
       <div className="flex flex-wrap gap-2">
         {!model ? (
           <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void manageIntentModel("status")}>

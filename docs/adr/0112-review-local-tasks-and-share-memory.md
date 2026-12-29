@@ -15,6 +15,11 @@ in [ADR 0105](0105-save-canvas-versions-and-explicit-memories.md) and ADR 0106.
   only a count for memory matches. The inline path starts no model worker.
   Suggesting new memories from a draft is a separate browser preference,
   off by default. Neither path saves or attaches a memory.
+- Keep the original model download path at revision 1. Clients with the
+  multilingual router accept that installed revision offline and use the
+  separate `v2/` channel for explicit installs and updates. The new format
+  prevents an older router from opening incompatible weights on rollback.
+  After a rollback, reinstall the original model to enable matching.
 - Keep skill recipes local to their scope, with at most eight known steps.
   A trigger only proposes a task. Foreground task transforms use zero
   temperature to reduce variation in numbers and times. This leaves regular

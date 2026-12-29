@@ -46,7 +46,7 @@ func TestInstallRestartRemove(t *testing.T) {
 	if active != nil || s.Status().Installed {
 		t.Fatal("should start offline")
 	}
-	data, m, err := intent.Export(1)
+	data, m, err := intent.Export(intent.FirstRevision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestBadReleasesNeverReplaceActiveModel(t *testing.T) {
 		if u != registry+"manifest.json" {
 			t.Fatal("downloaded old version")
 		}
-		return manifest(intent.Manifest{Format: intent.Format, Revision: 1, SHA256: m.SHA256})
+		return manifest(intent.Manifest{Format: intent.Format, Revision: intent.FirstRevision, SHA256: m.SHA256})
 	})
 	if status, err := s.Update(t.Context()); err != nil || status.Revision != old.Revision {
 		t.Fatal("downgrade", err)
@@ -172,12 +172,13 @@ func TestBadReleasesNeverReplaceActiveModel(t *testing.T) {
 }
 
 func TestRestrictedRedirect(t *testing.T) {
-	source, _ := http.NewRequest("GET", "https://huggingface.co/TokenFunPlus/cove-intent/resolve/main/model.json", nil)
+	source, _ := http.NewRequest("GET", "https://huggingface.co/TokenFunPlus/cove-intent/resolve/main/v2/model.json", nil)
 	for _, url := range []string{
 		"https://other.example/model.json",
-		"http://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent/commit/model.json",
-		"https://huggingface.co/api/resolve-cache/models/another-owner/cove-intent/commit/model.json",
-		"https://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent-other/commit/model.json",
+		"https://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent/commit/model.json",
+		"http://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent/commit/v2/model.json",
+		"https://huggingface.co/api/resolve-cache/models/another-owner/cove-intent/commit/v2/model.json",
+		"https://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent-other/commit/v2/model.json",
 		"https://huggingface.co/not-our-repository",
 	} {
 		r, _ := http.NewRequest("GET", url, nil)
@@ -185,7 +186,7 @@ func TestRestrictedRedirect(t *testing.T) {
 			t.Fatal("unsafe redirect")
 		}
 	}
-	r, _ := http.NewRequest("GET", "https://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent/commit/model.json", nil)
+	r, _ := http.NewRequest("GET", "https://huggingface.co/api/resolve-cache/models/TokenFunPlus/cove-intent/commit/v2/model.json", nil)
 	if err := allowModelCache(r, []*http.Request{source}); err != nil {
 		t.Fatal(err)
 	}
@@ -221,5 +222,66 @@ func TestVerifiedMirrorNeedsDurableSaveBeforeActivation(t *testing.T) {
 	s.store = original
 	if got, err := s.Install(t.Context()); err != nil || got.Revision != manifest.Revision || active == nil {
 		t.Fatal("verified model was not activated", err)
+	}
+}
+
+func TestUpgradeLegacyCacheOnRequest(t *testing.T) {
+	// A canonical v1 cache is available offline before the user chooses Update.
+	legacy := []byte(`{"format":"cove-intent-v1","revision":1,"labels":["skill","app","memory"],"weights":{"":[0,0,0],"read":[1,2,3]}}`)
+	store := persistence.IntentModelFile{Root: t.TempDir()}
+	if err := store.Save(t.Context(), legacy); err != nil {
+		t.Fatal(err)
+	}
+	var active *intent.Model
+	open := func() *Service { return New(store, nil, func(m *intent.Model) { active = m }) }
+	s := open()
+	if active == nil || s.Status() != (Status{Revision: 1, Installed: true}) {
+		t.Fatal("lost legacy cache")
+	}
+	before := active
+	data, m, err := intent.Export(intent.BundledRevision())
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := json.Marshal(m)
+	const v2 = "https://raw.githubusercontent.com/tokenfunplus/cove-intent/main/release/v2/"
+	const mirror = "https://huggingface.co/TokenFunPlus/cove-intent/resolve/main/v2/model.json"
+	mock(s, t, func(url string) []byte {
+		if url != v2+"manifest.json" {
+			t.Fatalf("unexpected channel %s", url)
+		}
+		return []byte(`{"format":"cove-intent-v1","revision":2,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}`)
+	})
+	if _, err := s.Update(t.Context()); !errors.Is(err, ErrInvalid) || active != before || s.Status().Revision != 1 {
+		t.Fatal("wrong channel replaced active model", err)
+	}
+	mock(s, t, func(url string) []byte {
+		switch url {
+		case v2 + "manifest.json":
+			return meta
+		case mirror:
+			return legacy // stale mirror must not block verified fallback
+		case v2 + "model.json":
+			return data
+		}
+		t.Fatalf("unexpected channel %s", url)
+		return nil
+	})
+	got, err := s.Update(t.Context())
+	if err != nil || got.Revision != m.Revision || !got.Installed || active == nil || active == before {
+		t.Fatal(got, err)
+	}
+	active = nil
+	s = open()
+	if s.Status() != got || active == nil {
+		t.Fatal("cannot reload upgraded model")
+	}
+	items := []intent.Candidate{{Kind: intent.Skill, ID: "transcribe"}, {Kind: intent.Skill, ID: "ocr"}}
+	matches := active.Suggest("Transcribe este audio y luego extrae el texto de la imagen.", items)
+	if len(matches) != 2 || matches[0].ID != "transcribe" || matches[1].ID != "ocr" {
+		t.Fatalf("missing ordered multilingual suggestions: %v", matches)
+	}
+	if _, err := s.Remove(); err != nil || open().Status().Installed || active != nil {
+		t.Fatal("legacy cache resurfaced", err)
 	}
 }

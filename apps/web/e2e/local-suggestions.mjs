@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { markVisibleAction } from "./visible-action.mjs";
 
+const toolPair = "Transcribe este audio y luego extrae el texto de la imagen.";
+const toolButtons = 'button[aria-label^="Open suggested tool:"]';
+
+async function verifyToolPair({ api, until, evaluate, requests }) {
+  const status = await api("/api/local-suggestions/intent-status", "POST", {});
+  assert(status.installed && status.revision >= 2);
+  await until("document.querySelectorAll(" + JSON.stringify(toolButtons) + ").length === 2");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll(" + JSON.stringify(toolButtons) + "), b => b.ariaLabel)"),
+    ["Open suggested tool: Transcribe audio", "Open suggested tool: Extract text"]);
+  assert.equal(requests.length, 0);
+}
+
 export async function runLocalSuggestionsAcceptance({
   api, cdp, click, until, fill, snapshot, evaluate, requests, origin, headers,
 }) {
@@ -44,6 +56,11 @@ export async function runLocalSuggestionsAcceptance({
       preview: (await imported.json()).id, name: copy, grants: [],
     });
   }
+
+  await fill("#generation-input", toolPair);
+  await verifyToolPair({ api, until, evaluate, requests });
+  await fill("#generation-input", "");
+  await until("document.querySelectorAll(" + JSON.stringify(toolButtons) + ").length === 0");
 
   // A panel in a new domain needs no host-specific action or training.
   const example = "Plot an asteroid trajectory";
@@ -192,7 +209,6 @@ export async function runLocalSuggestionsAcceptance({
 // Only the explicitly selected intent-install scenario contacts the live registry.
 export async function runIntentInstallAcceptance({ api, cdp, click, until, fill, snapshot, evaluate, requests, pause }) {
   const status = () => api("/api/local-suggestions/intent-status", "POST", {});
-  const prompt = "Transcribe this voice memo";
   const inlineCount = () => evaluate("performance.getEntriesByType('resource').filter(r => r.name.endsWith('/local-suggestions/inline')).length");
   async function button(label, section = "local-models") {
     assert(await markVisibleAction(cdp, "#settings-" + section + " button", label, "data-intent-action"), "Missing " + label);
@@ -201,7 +217,7 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   }
   const close = () => click('button[aria-label="Close settings"]');
   assert.deepEqual(await status(), { installed: false, revision: 0 });
-  await fill("#generation-input", prompt);
+  await fill("#generation-input", toolPair);
   await pause(750);
   assert.equal(await inlineCount(), 0);
   assert.equal(await evaluate("document.body.innerText.includes('Install Cove Intent')"), false);
@@ -219,10 +235,10 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   await button("Install Cove Intent");
   // Allow the service's 20-second download budget, including mirror fallback.
   await until("document.body.innerText.includes('Installed · Revision')", 25000);
-  assert((await status()).installed);
   await snapshot("intent-installed");
   await close();
-  await until("performance.getEntriesByType('resource').some(r => r.name.endsWith('/local-suggestions/inline'))");
+  await verifyToolPair({ api, until, evaluate, requests });
+  await snapshot("intent-multilingual");
   await click('button[aria-label="Settings"]');
   await click("#settings-tab-general");
   await click('[data-setting="intent-model"]');
@@ -234,7 +250,7 @@ export async function runIntentInstallAcceptance({ api, cdp, click, until, fill,
   await snapshot("intent-removed");
   await close();
   const count = await inlineCount();
-  await fill("#generation-input", prompt + " please");
+  await fill("#generation-input", toolPair + " please");
   await pause(750);
   assert.equal(await inlineCount(), count);
   assert.equal(requests.length, 0);

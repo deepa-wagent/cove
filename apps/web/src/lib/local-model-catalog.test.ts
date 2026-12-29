@@ -76,7 +76,11 @@ test("two-gigabyte text models label their language coverage and quantization", 
 test("Cove Intent points to the reviewed model in the publisher's organization", () => {
   const model = localModelCatalog.find(entry => entry.id === "cove-intent")!;
   expect(model.modelUrl).toBe("https://huggingface.co/TokenFunPlus/cove-intent");
-  expect(model.filesUrl).toBe(`${model.modelUrl}/tree/${model.revision}`);
+  expect(model.filesUrl).toBe(`https://huggingface.co/TokenFunPlus/cove-intent/tree/${model.revision}/v2`);
+  expect(model.weightMB).toBe(0.291740);
+  for (const query of ["English", "Chinese", "Japanese", "Korean", "Spanish", "French", "Italian", "Arabic", "Russian"]) {
+    expect(filterLocalModels({ query, purpose: "classify", language: "multilingual", maxWeightMB: 1 })).toContain(model);
+  }
 });
 
 test("source entries expose bounded file selections, HTTPS provenance, and pinned revisions where supplied", () => {

@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	registry = "https://raw.githubusercontent.com/tokenfunplus/cove-intent/main/release/"
+	// Clients with the original router keep using the root release files.
+	registry = "https://raw.githubusercontent.com/tokenfunplus/cove-intent/main/release/v2/"
 	hubModel = "TokenFunPlus/cove-intent"
-	weights  = "https://huggingface.co/" + hubModel + "/resolve/main/model.json"
+	weights  = "https://huggingface.co/" + hubModel + "/resolve/main/v2/model.json"
 )
 
 var (
@@ -92,7 +93,7 @@ func (s *Service) Remove() (Status, error) {
 func allowModelCache(r *http.Request, via []*http.Request) error {
 	if len(via) != 1 || via[0].URL.String() != weights || r.URL.User != nil || r.URL.Scheme != "https" ||
 		r.URL.Host != "huggingface.co" || path.Clean(r.URL.Path) != r.URL.Path ||
-		!strings.HasPrefix(r.URL.Path, "/api/resolve-cache/models/"+hubModel+"/") || !strings.HasSuffix(r.URL.Path, "/model.json") {
+		!strings.HasPrefix(r.URL.Path, "/api/resolve-cache/models/"+hubModel+"/") || !strings.HasSuffix(r.URL.Path, "/v2/model.json") {
 		return http.ErrUseLastResponse
 	}
 	r.Header.Del("Referer")
@@ -130,7 +131,7 @@ func (s *Service) download(ctx context.Context, updating bool) (Status, error) {
 	var remote intent.Manifest
 	dec := json.NewDecoder(bytes.NewReader(meta))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&remote) != nil || dec.Decode(new(any)) != io.EOF || remote.Format != intent.Format || remote.Revision == 0 || len(remote.SHA256) != 64 {
+	if dec.Decode(&remote) != nil || dec.Decode(new(any)) != io.EOF || remote.Format != intent.Format || remote.Revision < intent.FirstRevision || len(remote.SHA256) != 64 {
 		return Status{}, ErrInvalid
 	}
 	if _, err := hex.DecodeString(remote.SHA256); err != nil {
