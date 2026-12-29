@@ -67,6 +67,19 @@ test("search jumps to a setting without exposing form values or invoking the act
   expect(screen.getByRole("textbox", { name: "Draft" })).toHaveProperty("value", "Unpublished draft");
 });
 
+test("a closing sidebar cannot return focus to the composer over Settings", async () => {
+  const { container } = render(<>
+    <textarea />
+    <SettingsDialog open onClose={vi.fn()}>
+      <section data-settings-section="general">General content</section>
+    </SettingsDialog>
+  </>);
+  const general = screen.getByRole("tab", { name: "General", selected: true });
+  expect(document.activeElement).toBe(general);
+  container.querySelector("textarea")!.focus();
+  expect(document.activeElement).toBe(general);
+});
+
 test("the dialog shortcut focuses search and finds speech providers", async () => {
   const user = userEvent.setup();
   const close = vi.fn();

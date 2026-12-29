@@ -154,7 +154,11 @@ export function SettingsDialogContent({
   function focusTab(tab: SettingsTab) {
     tabRefs.current[sections.findIndex(item => item.id === tab)]?.focus();
   }
+  const previousTab = useRef(activeTab);
   useLayoutEffect(() => {
+    // Let the dialog attach its focus trap before it focuses the initial tab.
+    if (previousTab.current === activeTab) return;
+    previousTab.current = activeTab;
     if (contentRef.current) contentRef.current.scrollTop = 0;
     // A deep link or a control in the model panel can switch the selected tab.
     const focused = document.activeElement;

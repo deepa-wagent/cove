@@ -1489,6 +1489,8 @@ try {
   );
   await until(`!!document.querySelector('.settings-dialog__panel')`);
   await snapshot("settings-general-dark-390");
+  assert(await evaluate(`document.activeElement === document.querySelector('#settings-tab-general')`),
+    "Closing the mobile sidebar should leave focus on the selected Settings tab");
   for (const type of ["keyDown", "keyUp"]) {
     await cdp("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   }
