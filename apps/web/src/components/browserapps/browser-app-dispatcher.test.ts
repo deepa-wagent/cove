@@ -151,6 +151,30 @@ test("unavailable local models and denied draft attachments have actionable code
   expect(rpc).not.toHaveBeenCalled();
 });
 
+test.each(["ai.generate", "ai.generateLocal"])("%s checks the UTF-8 prompt limit before lookup or approval", async method => {
+  const { app, dispatcher, ask, rpc, send } = setup();
+  app.providerId = "external";
+  app.cloudEnabled = true;
+  const lookup = vi.spyOn(client, "request").mockResolvedValue({ name: "External", endpoint: "https://example.invalid" });
+  rpc.mockResolvedValue({ state: "completed", result: "Done" });
+  const request = { method, documentId: "current" };
+  const limit = "\u{1F30A}".repeat(8192);
+  for (const prompt of [undefined, 42, "", "a".repeat(32769), limit + "a"]) {
+    send.mockClear();
+    await dispatcher.dispatch({ ...request, id: "invalid", params: { prompt } });
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "invalid", code: "invalid_arguments" }));
+  }
+  expect(lookup).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+
+  if (method === "ai.generateLocal") app.providerId = "cove-local";
+  await dispatcher.dispatch({ ...request, id: "valid", params: { prompt: limit } });
+  expect(ask).toHaveBeenCalledTimes(method === "ai.generate" ? 1 : 0);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith(app, method, expect.objectContaining({ prompt: limit }));
+  expect(send).toHaveBeenCalledWith({ type: "response", id: "valid", value: "Done" });
+});
+
 test("model permission and review failures keep distinct SDK error codes", async () => {
   const { app, dispatcher, ask, rpc, send } = setup();
   const request = { method: "ai.generate", params: { prompt: "Test" } };

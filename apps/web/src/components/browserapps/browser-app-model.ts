@@ -34,6 +34,9 @@ export async function generateForApp({
     throw appRequestError("permission_denied", "This app must declare ai.generate in its manifest");
   if (!app.grants.includes("ai.generate"))
     throw appRequestError("permission_denied", "Allow ai.generate in App settings");
+  const { prompt } = params;
+  if (typeof prompt !== "string" || !prompt || prompt.length > 32768 || new TextEncoder().encode(prompt).length > 32768)
+    throw appRequestError("invalid_arguments", "Invalid model input.");
 
   // Keep the requested role when Chat restricts an ordinary call to this Mac.
   const role = method === "ai.generate" ? resolveModelRole(app, params.role) : undefined;
@@ -59,7 +62,7 @@ export async function generateForApp({
     approved = await ask({
       title: "Send prompt to " + profile.name + "?",
       confirmLabel: "Send prompt",
-      description: `${app.name}${role ? " (" + role.id + ")" : ""} will send this prompt to ${target.model_id} at ${destination}.\n\n${String(params.prompt)}`,
+      description: `${app.name}${role ? " (" + role.id + ")" : ""} will send this prompt to ${target.model_id} at ${destination}.\n\n${prompt}`,
     });
     if (!isCurrent()) throw new Error("App changed before prompt approval");
     if (!approved) throw appRequestError("cancelled", "Model request declined");
@@ -67,7 +70,7 @@ export async function generateForApp({
   if (!isCurrent()) throw new Error("App changed before model execution");
   const id = crypto.randomUUID();
   const task = await browserApps.rpc<Task>(app, local ? "ai.generateLocal" : method, {
-    prompt: params.prompt, id, expectedTarget: target,
+    prompt, id, expectedTarget: target,
     ...(!local && { approved, destination }), ...(role && { role: role.id }),
   });
   if (task.browser) {

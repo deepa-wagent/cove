@@ -339,7 +339,9 @@ The desktop host checks the module header, section and function boundaries
 and declaration counts at import. It enables WebAssembly compilation only
 for pages in releases that include a packaged module. The browser validates
 instructions and types when it compiles the module. JavaScript string
-evaluation and network access remain blocked.
+evaluation and network access remain blocked. A package containing any `.wasm`
+file runs on desktop only and is excluded from phone pairing, even when
+it also has a JavaScript entry point.
 
 Use a local ES module import to read the packaged bytes inside the sandbox.
 For a file named `math.wasm` next to the entry page, the default export of
