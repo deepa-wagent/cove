@@ -5,7 +5,7 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.30 ships SDK 1.25. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.31 ships SDK 1.26. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
@@ -16,7 +16,10 @@ The author kit includes [reviewed local tools](#compose-local-tools-sdk-123),
 [live camera looks](#live-camera-looks) and
 [photo storage and export](#photo-storage-and-export).
 
-Beta 30 includes [original audio import and WAV export](#original-audio-import-and-wav-export-sdk-124)
+Beta 31 lets Mini Apps [check export formats](#check-export-formats) on
+the current Mac or paired phone before rendering a video.
+
+Beta 30 introduced [original audio import and WAV export](#original-audio-import-and-wav-export-sdk-124)
 in SDK 1.24 and [reviewed tab management](#review-and-move-tabs-in-ask-cove)
 in SDK 1.25. Published beta.29 hosts cannot install a manifest that declares
 `audio.open` or manage tabs.
@@ -39,6 +42,7 @@ in SDK 1.25. Published beta.29 hosts cannot install a manifest that declares
 | beta.28 | Reviewed local tools, paired phone capture, live camera looks, per-copy photo storage and reviewed export (SDK 1.23). |
 | beta.29 | Reviewed MP4 and WebM export on Mac and the bundled phone page. Hosted phone pages update independently. |
 | beta.30 | Original audio import and WAV export (SDK 1.24), reviewed Ask Cove tab operations (SDK 1.25), live Chat selections, camera references and managed speech effects. |
+| beta.31 | Check supported export formats on each surface with `cove.media.supportsExport` (SDK 1.26). |
 
 Set `min_host_version` to the earliest released host that accepts your manifest and supports your required workflow. Choose the corresponding author kit when targeting older releases. The beta.15 parser predates `min_host_version`, `assistant` and `views`. Each later kit includes the earlier SDK operations.
 
@@ -131,7 +135,7 @@ share it with a new panel.
 
 ### Live panels under a Chat answer
 
-The published Beta 30 author kit (SDK 1.25) includes live Chat panels,
+The Beta 31 author kit (SDK 1.26) includes live Chat panels,
 selection sharing and reviewed edits. Use the kit for your installed Cove
 release. For older hosts that reject `views.chat`, provide a separate
 package without that field.

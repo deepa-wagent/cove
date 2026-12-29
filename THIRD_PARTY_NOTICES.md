@@ -6,6 +6,8 @@ The JavaScript dependency graph is recorded in `pnpm-lock.yaml`; the Go dependen
 
 Major components include React, Headless UI, Lucide, Tailwind CSS, Vite, TypeScript, Vitest, the NearAI inference SDK and its cryptographic dependencies, modernc.org/sqlite, and Keybase's Go Keychain adapter. The NearAI SDK and transitive cryptographic packages are bundled into the Chat Surface; preserve generated license notices when distributing it.
 
+MP3 export uses [LAME](https://lame.sourceforge.net/) through [@breezystack/lamejs 1.2.7](https://github.com/shijinyu/lamejs) by Alex Zhukov (LGPL-3.0). The web build includes the installed encoder notice.
+
 Formula rendering bundles [KaTeX](https://katex.org/) 0.19.1, its stylesheet, and fonts (MIT, Khan Academy and other contributors). Its installed license is included by the production dependency notice collector.
 
 Model brand SVGs are selected assets from [LobeHub Icons](https://github.com/lobehub/lobe-icons), pinned to `@lobehub/icons-static-svg@1.103.0` (MIT, Copyright 2023 LobeHub). Their license is retained in `apps/web/public/assets/model-icons/LICENSE.txt` and included by the notice collector. Logos identify model brands and do not imply endorsement.

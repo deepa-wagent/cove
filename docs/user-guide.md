@@ -4,23 +4,19 @@ For continuous multi-model discussions, see [Debate mode](debate.md).
 
 Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. The interface is English. Messages, titles, and prompts support Unicode content.
 
-This guide covers [Beta 30](releases/0.1.0-beta.30.md). If you are staying on Beta 29, see the [previous guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.29/docs/user-guide.md).
+This guide covers [Beta 31](releases/0.1.0-beta.31.md). For Beta 30, see the [previous guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.30/docs/user-guide.md).
 
-## New in Beta 30
+## New in Beta 31
 
-- Choose **Try Cove without a model** to change a sample budget or **Explore Mini Apps** to open your library. The example creates no chat. On this Mac suggests a model for your device and lets you choose a task. Local server setup also supports llama.cpp.
-- **Studio → Recent work** reopens saved canvases, memories, recent chats, paused debates and the working draft in this window. Personal Recent work also shows Mini App tasks and summaries you chose to save.
-- **Settings → General** includes Dune and Lagoon in light and dark editions. Under **Chat appearance → Answer size**, preview Small, Medium (default) or Large for chat and comparison replies. The choice is saved in this browser.
-- In a project, **Local chat only** restricts new chat requests and retries to managed models. Review the [scope and exceptions](adr/0116-enforce-project-chat-policy-at-admission.md) before using web imports, Debates or external apps.
-- **Use as context** selects a reply. **Send to** chooses the next recipients independently. Use **Sync scroll** to follow long replies together or focus a column. At 5,000 turns, **Full text** opens saved message bodies in a searchable view.
-- In a blind comparison, set **Task for this vote** before picking. Open **Studio → Arena → Compare by task** for pick rates and available time and price estimates. Save a combination to reuse in Compare.
-- **Studio → Insights → Local quality study** lets you measure a trial in one browser. It starts off. You can also start before first setup. Stop recording or delete results there. See [what counts](adr/0119-resume-work-and-measure-local-outcomes.md).
-- Import a package to see **Preview sample data** when supplied. In **App actions**, run `library.resume` when available and choose **Show on My apps**. Remove the snapshot from the app menu. In a Chat panel, choose **Send to another app**, select a receiving copy, edit the text and choose **Share text and open**. Save changes before switching panels.
-- In the Mac menu, choose **Backups → Back Up Now…** or **Restore Backup…**. Save drafts first. [Backup and recovery](adr/0118-back-up-and-restore-local-work.md) explains automatic upgrade copies, what stays out and how to restore.
+- Use **Settings → Speech** to choose a local voice or connect Fish Audio, ElevenLabs or AnyToSpeech. Save voice presets, assign voices to Debate seats and export readings as WAV, MP3 or M4A. [Cloud reading](local-speech.md#cloud-voices) sends text to the selected provider and may incur charges.
+- In [Ask Cove 0.15.0 for Chrome](chrome-extension.md#reading-aloud), choose a voice and confirm each cloud reading. The toolbar speaker stays local.
+- Open separate chats or run tasks in different Mini App copies at the same time. Requests that share a managed local inference runtime take turns.
+- Open **On this Mac → Discover** to filter by memory and download size. Update Cove Intent for local draft suggestions in nine languages.
+- In Settings, press Command-K or Control-K to find a section.
 
 ## Install and upgrade
 
-**Back up every data directory before opening Beta 30.** Beta 30 keeps Beta 29’s schema 38 and makes a local backup of an existing installation on first launch. The upgrade from Beta 27 or 28 moves the database from schema 37 to 38 for shared memories and local tasks. Beta 28 and earlier cannot open the upgraded database.
+**Back up every data directory before opening Beta 31.** Beta 31 keeps schema 38 from Betas 29 and 30 and makes a local backup of an existing installation on first launch. The upgrade from Beta 27 or 28 moves the database from schema 37 to 38 for shared memories and local tasks. Beta 28 and earlier cannot open the upgraded database.
 
 1. Quit Cove. Quitting the Mac app leaves separately started services running. Run `make stop-local` in **every checkout** where you used `make start-local`. Each checkout stops only its own service. Stop any manually launched services too.
 2. Confirm in Activity Monitor that all relevant `cove-local-service` processes have exited before copying or restoring data. If a stop fails, wait for exit and retry before proceeding.
@@ -630,7 +626,7 @@ Deleting a conversation or clearing history removes its saved attachment records
 
 Start with the [FAQ and troubleshooting guide](faq.md) for installation, Keychain access, unavailable models, and Local Service recovery.
 
-Read the [beta release notes](releases/0.1.0-beta.30.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
+Read the [beta release notes](releases/0.1.0-beta.31.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
 
 ## Let a model search the web
 

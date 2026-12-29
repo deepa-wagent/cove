@@ -2,18 +2,31 @@
 
 ## Unreleased
 
-- Stream speech, replay recent passages locally, seek by sentence or time and export WAV, MP3 or M4A. Save voice presets for Chat and assign voices to Debate seats. Automatic reading is off by default and requires separate approval for cloud providers.
-- Check speech connections and view session usage in Settings. Replacing or removing a key resets its cloud approvals.
+## 0.1.0-beta.31 - 2026-12-29
 
-- Cloud speech follows macOS system proxies. In Settings → Speech, set the Fish Audio model, voice model ID, speed and latency before connecting. Key checks work without access to the voice library.
+### Before upgrading
 
-- Choose local voices, ElevenLabs, AnyToSpeech or Fish Audio in **Settings → Speech**. Preview a voice and choose language defaults. Remember approval for answers and selections per provider or keep the prompt for each reading. Debate asks each time you enable read aloud. Local reading remains the default.
-- Find settings with Command-K or Control-K while Settings is open. A compact navigation layout keeps all sections visible on narrow screens.
+- Beta 31 keeps schema 38 from Betas 29 and 30. [Back up each data directory](docs/releases/0.1.0-beta.31.md#before-upgrading) and leave space for a local backup on first launch. Beta 28 and earlier cannot read schema 38.
+
+### Added
+
+- Choose Fish Audio, ElevenLabs or AnyToSpeech in **Settings → Speech**. Local reading remains the default. Set voices by language, save presets for Chat and assign voices to Debate seats. Automatic cloud reading requires separate approval.
+- Stream speech, replay recent passages locally, seek by sentence or time and export WAV, MP3 or M4A. Check connections and session usage in Settings.
+- In Ask Cove 0.15.0 for Chrome, read selections, answers, articles and PDF text with a voice configured on the Mac. The panel asks before each cloud reading. The toolbar speaker stays local.
+- Install or update Cove Intent for local draft suggestions in nine languages.
+- Filter **Discover** by Mac memory independently of download size. Discover shows downloads up to 6 GB by default. Search for `Abliterated` to find four new experimental offline chat models from 2.50 to 5.63 GB.
+
+### Changed
 
 - Run separate chats, a Debate and tasks in different Mini App copies at the same time. Requests using Cove's managed local inference runtime take turns on the Mac.
-- Filter Discover by your Mac's memory independently of file size. Discover and Installed show estimated memory recommendations.
-- Search for `Abliterated` in **On this Mac → Discover** to install Qwen3 (4B or 8B) or Huihui Qwen3.5 (4B or 9B). These experimental offline chat models range from 2.50 to 5.63 GB. Discover now shows downloads up to 6 GB by default.
-- Standard and Local HTTPS pairing share a versioned phone runtime with reviewed MP4 and WebM exports. Mini Apps can check each format with `cove.media.supportsExport` in the development SDK.
+- Press Command-K or Control-K in Settings to find a section. Compact navigation keeps sections accessible on narrow screens.
+- Cloud speech follows macOS system proxies. Fish Audio key checks work without voice library access. Replacing or removing a key resets its speech approvals.
+- Standard and Local HTTPS phone pairing share a versioned runtime with reviewed MP4 and WebM exports. Mini Apps can check each format with `cove.media.supportsExport` in SDK 1.26.
+
+### Fixed
+
+- Saving desktop volume or starting another reading no longer interrupts a paid Ask Cove passage. A temporary Keychain error preserves the panel's voice choice.
+- Retry a failed local model status check without leaving Settings. Larger model downloads now support individual GGUF files over 2 GiB.
 
 ## 0.1.0-beta.30 - 2026-12-26
 
