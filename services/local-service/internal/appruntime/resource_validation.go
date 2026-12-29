@@ -16,6 +16,7 @@ import (
 )
 
 func (pkg *Package) validateResources() error {
+	var budget wasmBudget
 	for name, raw := range pkg.Files {
 		if !supportedResource(name) {
 			return fmt.Errorf("unsupported app resource type %q", name)
@@ -26,6 +27,9 @@ func (pkg *Package) validateResources() error {
 				return err
 			}
 		case ".wasm":
+			if err := budget.checkModule(raw); err != nil {
+				return fmt.Errorf("invalid WebAssembly module %q: %w", name, err)
+			}
 			pkg.HasWasm = true
 		}
 	}

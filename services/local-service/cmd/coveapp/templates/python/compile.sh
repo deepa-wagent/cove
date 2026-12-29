@@ -16,5 +16,5 @@ fi
 cat > "$1/app.js" <<'JS'
 // A classic script in the opaque sandbox has no base URL for relative imports.
 import(new URL("./python/main.js", document.baseURI).href)
-  .catch(error => globalThis.CoveBridge.finish("", error.message));
+  .catch(error => globalThis.CoveBridge.fatal(error?.message || "The Python app failed."));
 JS

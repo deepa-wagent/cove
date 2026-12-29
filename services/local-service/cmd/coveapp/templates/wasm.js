@@ -30,7 +30,7 @@
           const prefix = error ? code : "";
           deliver(app.cove_done, prefix + (error || result), id, error ? 0 : 1,
             prefix ? encoder.encode(prefix).length : 0);
-        });
+        }, () => deliver(app.cove_done, "", id, -1, 0)); // Drop the guest callback without invoking it.
       },
       finish(ptr, length, ok, codeLength = 0) {
         const text = read(ptr + codeLength, length - codeLength);

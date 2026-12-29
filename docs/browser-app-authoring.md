@@ -1987,7 +1987,7 @@ language you want. Only the author needs the corresponding tools on PATH.
 | `java` | JDK 21 and Maven 3.9 | `src/main/java/App.java` | TeaVM JavaScript |
 | `kotlin` | JDK 21 and Maven 3.9 | `src/main/kotlin/App.kt` | TeaVM JavaScript |
 | `go` | Go 1.24 or later | `main.go` | WebAssembly with the matching Go runtime |
-| `swift` | Swift.org release toolchain and matching Swift SDK for WebAssembly, tested with 6.3.3 | `Sources/App.swift` | Embedded Swift WebAssembly |
+| `swift` | Swift.org 6.3 or later and matching Swift SDK for WebAssembly, tested with 6.3.3 | `Sources/App.swift` | Embedded Swift WebAssembly |
 | `python` | Python with `transcrypt==3.9.4` in the active environment | `main.py` | Local JavaScript modules |
 | `rust` | Rust with `rustup target add wasm32-unknown-unknown` | `app.rs` | WebAssembly |
 | `dart` | Dart SDK with `dart:js_interop` and CSP compilation, tested with 3.14.5 | `main.dart` | JavaScript |
@@ -2004,7 +2004,8 @@ Edit the entry source for business logic, `web/index.html` for the interface
 and startup migrations, and `web/manifest.json` for identity and capabilities.
 The sample waits for the SDK and the language handler, calls
 `cove.sql.migrate([])` for the empty schema, then runs a parameterized SQLite
-query on each button press. Rebuild after editing. The CLI replaces an
+query on each button press. Rebuild after editing. Run one build at a time
+per project. The CLI replaces an
 unchanged previous `dist` after validation. Move local edits back to the
 source tree first. Only distribute `dist` or its packed archive. Check the
 runtime and dependency notices required by your toolchain before distribution.
@@ -2031,6 +2032,9 @@ compilation. The loader
 imports `app.wasm?cove-bytes` as a release-local JavaScript module. Direct
 network requests, workers and JavaScript string evaluation remain blocked.
 The same 32 MiB expanded package and 512 resource limits apply.
+WebAssembly functions may declare up to 50,000 locals each. Across all
+modules, a package may contain up to 1,048,576 locals and 524,288 entries
+in top-level section vectors.
 
 Run `coveapp doctor` to check all seven toolchains. The optional `--host`
 accepts a trusted Cove application or CLI path and checks the target parser
@@ -2048,7 +2052,7 @@ and speech are included alongside SQL and AI.
 | --- | --- |
 | Java | `Cove.onRunAsync` with TeaVM `JSPromise` and `Cove.RequestException` |
 | Kotlin | `Cove.onRunAsync` with suspending helpers and `Cove.RequestException` |
-| Go | `cove.Decode[T]` and `errors.As` with `*cove.SDKError` |
+| Go | `cove.OnRunAsync(func(input string, complete cove.Callback) { ... })` for timers or goroutines, `cove.Decode[T]` and `errors.As` with `*cove.SDKError` |
 | Swift | `Cove.task { await Cove.generate(input) }` with `Cove.Response` |
 | Python | `cove.on_run_async` with `await cove.generate_async(text)` and `CoveError` |
 | Rust | `cove::call_detailed` and `cove::finish_detailed` with `cove::Response` |

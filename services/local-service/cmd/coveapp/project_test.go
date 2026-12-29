@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
+	"golang.org/x/sys/unix"
 )
 
 func TestLanguageProjects(t *testing.T) {
@@ -75,6 +76,24 @@ printf '\000asm\001\000\000\000' > "$2"
 	write(filepath.Join(bin, "lib/wasm/wasm_exec.js"), "// runtime")
 	write(filepath.Join(bin, "LICENSE"), "notice")
 	write(filepath.Join(dir, "web/old.txt"), "obsolete")
+	// A second process must not touch shared compiler output or publish dist
+	// while the first owns the project. Closing its descriptor releases it.
+	other, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		other.Close()
+		t.Fatal(err)
+	}
+	err = build()
+	other.Close()
+	if err == nil || !strings.Contains(err.Error(), "another build") {
+		t.Fatalf("expected a competing build to be rejected: %v", err)
+	}
+	if _, err := os.Stat(dist); !os.IsNotExist(err) {
+		t.Fatalf("competing build changed dist: %v", err)
+	}
 	if err := build(); err != nil {
 		t.Fatal(err)
 	}

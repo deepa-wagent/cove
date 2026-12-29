@@ -142,12 +142,15 @@ unsafe extern "C" fn cove_run(ptr: *mut u8, len: usize) {
 }
 
 #[no_mangle]
-unsafe extern "C" fn cove_done(ptr: *mut u8, len: usize, id: usize, ok: bool, code_len: usize) {
+unsafe extern "C" fn cove_done(ptr: *mut u8, len: usize, id: usize, status: i32, code_len: usize) {
     let text = take_text(ptr, len);
     let done = PENDING
         .with_borrow_mut(|pending| pending[id].take())
         .unwrap();
-    done(if ok {
+    if status == -1 {
+        return; // Discarded reply from a completed run.
+    }
+    done(if status == 1 {
         Ok(text)
     } else {
         let (code, message) = text.split_at(code_len);

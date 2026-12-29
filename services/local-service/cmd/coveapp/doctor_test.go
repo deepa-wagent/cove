@@ -48,3 +48,27 @@ func TestDoctorChecksCompilerAndTargetParser(t *testing.T) {
 		t.Fatalf("%v %s", err, report.String())
 	}
 }
+
+func TestDoctorRequiresSwiftToolsVersionEvenWithMatchingSDK(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	const tool = `#!/bin/sh
+case "$1" in
+  --version) echo "Swift version $RELEASE (swift-$RELEASE-RELEASE)" ;;
+  sdk) echo "swift-$RELEASE-RELEASE_wasm-embedded" ;;
+  *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "swift"), []byte(tool), 0755); err != nil {
+		t.Fatal(err)
+	}
+	dir := probeDir(t.TempDir())
+	t.Setenv("RELEASE", "6.2.3")
+	if err := dir.checkTools("swift"); err == nil || !strings.Contains(err.Error(), "6.3") {
+		t.Fatalf("expected the minimum Swift version: %v", err)
+	}
+	t.Setenv("RELEASE", "6.3")
+	if err := dir.checkTools("swift"); err != nil {
+		t.Fatal(err)
+	}
+}

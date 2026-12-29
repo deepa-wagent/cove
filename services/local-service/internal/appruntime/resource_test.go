@@ -68,9 +68,16 @@ func TestWasmPackageAndPreview(t *testing.T) {
 	if w := fetch(signed, "manifest.json?cove-bytes"); w.Code != 404 {
 		t.Fatal("manifest exposed")
 	}
-	signed.Files["app.wasm"] = append(module, 0)
-	if _, err := FromFiles(signed.Files); err == nil {
-		t.Fatal("tampered WebAssembly module passed signature verification")
+	// A valid custom section changes the signed bytes without invalidating Wasm.
+	signed.Files["app.wasm"] = append(module, 0, 1, 0)
+	signature := signed.Files[signatureFile]
+	delete(signed.Files, signatureFile)
+	if _, err := FromFiles(signed.Files); err != nil {
+		t.Fatalf("unsigned module with a custom section was rejected: %v", err)
+	}
+	signed.Files[signatureFile] = signature
+	if _, err := FromFiles(signed.Files); err == nil || !strings.Contains(err.Error(), "signature does not match") {
+		t.Fatalf("expected signature mismatch for changed WebAssembly bytes, got %v", err)
 	}
 }
 

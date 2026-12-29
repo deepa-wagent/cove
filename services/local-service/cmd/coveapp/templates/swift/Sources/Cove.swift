@@ -146,13 +146,14 @@ public func invoke(_ ptr: UnsafeMutablePointer<UInt8>, _ count: Int) {
 }
 
 @_cdecl("cove_done")
-public func complete(_ ptr: UnsafeMutablePointer<UInt8>, _ count: Int, _ id: Int, _ ok: Int32, _ codeLength: Int) {
+public func complete(_ ptr: UnsafeMutablePointer<UInt8>, _ count: Int, _ id: Int, _ status: Int32, _ codeLength: Int) {
     defer { ptr.deallocate() }
-    let bytes = UnsafeBufferPointer(start: ptr, count: count)
-    let text = String(decoding: bytes.dropFirst(codeLength), as: UTF8.self)
     let done = Cove.pending[id]
     Cove.pending[id] = nil
-    if ok == 1 {
+    if status == -1 { return } // Discarded reply from a completed run.
+    let bytes = UnsafeBufferPointer(start: ptr, count: count)
+    let text = String(decoding: bytes.dropFirst(codeLength), as: UTF8.self)
+    if status == 1 {
         done?(.success(text))
     } else {
         let code = String(decoding: bytes.prefix(codeLength), as: UTF8.self)

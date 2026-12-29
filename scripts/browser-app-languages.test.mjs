@@ -105,6 +105,44 @@ test("delayed replies and exceptions cannot settle a later run", async () => {
   assert.equal(await next, "correct");
 });
 
+test("stale replies release native callbacks without delivering results or errors", async () => {
+  const late = Promise.withResolvers();
+  const {bridge} = fixture({
+    ready: Promise.resolve(),
+    sql: {query: kind => kind === "early" ? kind : late.promise.then(() => {
+      if (kind === "error") throw new Error("late failure");
+      return kind;
+    })},
+  });
+  const delivered = [], discarded = [], calls = [];
+  let complete;
+  bridge.onRun((input, finish) => {
+    if (input === "second") { complete = finish; return; }
+    for (const kind of ["early", "late", "error"]) {
+      calls.push(bridge.call("sql.query", JSON.stringify([kind]), json => {
+        delivered.push(kind);
+        finish(json, "");
+      }, () => discarded.push(kind)));
+    }
+  });
+  assert.equal(await bridge.run("first"), '"early"');
+  const second = bridge.run("second");
+  late.resolve();
+  await Promise.all(calls);
+  assert.deepEqual(delivered, ["early"]);
+  assert.deepEqual(discarded.sort(), ["error", "late"]);
+  complete("42", "");
+  assert.equal(await second, "42");
+});
+
+test("a fatal module initialization error disables an already registered handler", async () => {
+  const {bridge} = fixture({ready: Promise.resolve()});
+  bridge.onRun((input, finish) => finish(input, ""));
+  await bridge.ready;
+  bridge.fatal("Module initialization failed");
+  await assert.rejects(bridge.run("test"), {code: "runtime_exited", message: "Module initialization failed"});
+});
+
 test("a callback resumed after an await cannot finish a different run", async () => {
   const started = Promise.withResolvers(), resume = Promise.withResolvers();
   const {bridge} = fixture({ready: Promise.resolve(), sql: {query: () => "old"}});

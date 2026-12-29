@@ -156,8 +156,8 @@ func (dir probeDir) checkTools(lang string) error {
 	case "swift":
 		version, err := dir.run("swift", "--version")
 		release := regexp.MustCompile(`swift-[0-9.]+-RELEASE`).FindString(version)
-		if err != nil || release == "" {
-			return errors.New("install a Swift.org release toolchain")
+		if err != nil || !atLeast(release, "swift-", 6, 3) {
+			return errors.New("install a Swift.org release toolchain for Swift 6.3 or newer")
 		}
 		args := []string{"sdk", "list"}
 		if sdkDir := os.Getenv("SWIFT_SDKS_PATH"); sdkDir != "" {

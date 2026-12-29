@@ -97,7 +97,7 @@
           settle(run, json, error && failure(error, code || "request_failed")));
       });
     },
-    async call(method, argsJSON, done) {
+    async call(method, argsJSON, done, discard) {
       const run = callbackRun;
       let json = "", message = "", code = "";
       try {
@@ -107,7 +107,12 @@
         message = error?.message || "Cove request failed.";
         code = error?.code || (error instanceof SyntaxError ? "invalid_arguments" : "request_failed");
       }
-      if (run && run !== pending) return;
+      if (run && run !== pending) {
+        // Native bindings hold the callback until either delivery or discard.
+        // A stale reply must release it without running application code.
+        if (discard) await dispatch(run, discard);
+        return;
+      }
       if (run) run.errorCode = code;
       await dispatch(run, done, json, message, code);
     },

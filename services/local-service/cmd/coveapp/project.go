@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/appruntime"
+	"golang.org/x/sys/unix"
 )
 
 //go:embed templates
@@ -121,6 +122,19 @@ func buildProject(dir string, out io.Writer) error {
 	script, err := templates.ReadFile("templates/" + config.Language + "/compile.sh")
 	if err != nil {
 		return err
+	}
+	// Compilers can share project-local output such as Maven's target.
+	// Hold the directory lock through publication of both dist and its digest.
+	project, err := os.Open(root)
+	if err != nil {
+		return err
+	}
+	defer project.Close()
+	if err := unix.Flock(int(project.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return errors.New("another build is running in this project. Retry when it finishes")
+		}
+		return fmt.Errorf("lock project for build: %w", err)
 	}
 	stage, err := os.MkdirTemp(root, ".cove-build-")
 	if err != nil {
