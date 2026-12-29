@@ -9,13 +9,16 @@ import {
   DialogContent,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Cpu, Database, Globe, Network, Settings2, SlidersHorizontal, X } from "lucide-react";
+import { AudioLines, Cpu, Database, Globe, Network, Settings2, SlidersHorizontal, X } from "lucide-react";
 import { localModelsCopy } from "@/messages/local-models";
 import { Portal } from "@headlessui/react";
-import { Children, isValidElement, cloneElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Children, isValidElement, cloneElement, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SettingsSearch, type SettingDestination } from "./SettingsSearch";
 
-import { ServerModelHint, SettingsNavigation, type SettingsSection as SettingsDialogSection } from "./settings-navigation";
+import {
+  LocalSettingsView, ServerModelHint, SettingsNavigation, settingsPanel,
+  type SettingsSection as SettingsDialogSection, type SettingsTab,
+} from "./settings-navigation";
 
 export function SettingsDialog({
   open,
@@ -51,6 +54,16 @@ export function SettingsDialog({
           className={settingsStyles.settingsDialog_layer}
           onOpenAutoFocus={event => {
             if (focusActiveTab()) event.preventDefault();
+          }}
+          onKeyDown={event => {
+            if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" ||
+              event.altKey || event.shiftKey || event.nativeEvent.isComposing ||
+              event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const search = event.currentTarget.querySelector<HTMLInputElement>("[data-settings-search]");
+            search?.focus();
+            search?.select();
           }}
           onEscapeKeyDown={(event) => {
             // Radix handles Escape before the nested Combobox receives it.
@@ -106,37 +119,56 @@ export function SettingsDialogContent({
   const heading = title ?? <h2>{copy.settings}</h2>;
   // Keep visited forms mounted for the lifetime of this dialog so switching
   // sections preserves drafts without starting requests for unopened panels.
-  const [{ activeSection, visited }, setNavigation] = useState(() => ({
-    activeSection: initialSection,
+  const [{ activeTab, visited }, setNavigation] = useState<{
+    activeTab: SettingsTab;
+    visited: Set<SettingsDialogSection>;
+  }>(() => ({
+    activeTab: initialSection,
     visited: new Set([initialSection]),
   }));
-  function setActiveSection(section: SettingsDialogSection) {
-    setNavigation(current => current.activeSection === section ? current : {
-      activeSection: section,
-      visited: current.visited.has(section) ? current.visited : new Set(current.visited).add(section),
+  const activeSection = settingsPanel(activeTab);
+  const setActiveTab = useCallback((tab: SettingsTab, source?: "workspace") => {
+    const section = settingsPanel(tab);
+    setNavigation(current => {
+      // The workspace echoes the hosting section when Speech is selected.
+      if (current.activeTab === tab || (source === "workspace" && settingsPanel(current.activeTab) === section)) return current;
+      return {
+        activeTab: tab,
+        visited: current.visited.has(section) ? current.visited : new Set(current.visited).add(section),
+      };
     });
-  }
+  }, []);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const contentRef = useRef<HTMLDivElement>(null);
-  useEffect(() => setActiveSection(initialSection), [initialSection]);
-  useLayoutEffect(() => {
-    if (contentRef.current) contentRef.current.scrollTop = 0;
-  }, [activeSection]);
+  const [destination, setDestination] = useState<SettingDestination>();
+  useEffect(() => setActiveTab(initialSection, "workspace"), [initialSection, setActiveTab]);
   const sections = [
-    { id: "general" as const, icon: SlidersHorizontal, label: copy.general, hint: "Appearance, chat, Chrome" },
-    { id: "provider" as const, icon: Settings2, label: copy.providerSettings, hint: "Connections and keys" },
-    { id: "local-models" as const, icon: Cpu, label: localModelsCopy.navigation, hint: "Local models and speech" },
+    { id: "general" as const, icon: SlidersHorizontal, label: copy.general, hint: "Appearance and chat" },
+    { id: "provider" as const, icon: Settings2, label: copy.providerSettings, compact: copy.providers, hint: "Connections and keys" },
+    { id: "local-models" as const, icon: Cpu, label: localModelsCopy.navigation, hint: "Models and downloads" },
     { id: "network" as const, icon: Network, label: "Network", hint: "Download proxy" },
-    { id: "web-search" as const, icon: Globe, label: "Web search", hint: "Search provider and limits" },
+    { id: "web-search" as const, icon: Globe, label: "Web search", compact: "Search", hint: "Provider and limits" },
+    { id: "speech" as const, icon: AudioLines, label: "Speech", hint: "Voices and read aloud" },
     { id: "chat-data" as const, icon: Database, label: copy.chatData, hint: "Export or clear history" },
   ];
-  const [serverModelName, setServerModelName] = useState<string>();
-  function selectSection(section: SettingsDialogSection, serverModel?: string) {
-    setServerModelName(serverModel);
-    setActiveSection(section);
-    onSectionChange?.(section);
+  function focusTab(tab: SettingsTab) {
+    tabRefs.current[sections.findIndex(item => item.id === tab)]?.focus();
   }
-  const [destination, setDestination] = useState<SettingDestination>();
+  useLayoutEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+    // A deep link or a control in the model panel can switch the selected tab.
+    const focused = document.activeElement;
+    if (!destination && (focused === document.body || focused?.closest("[hidden]") ||
+      tabRefs.current.some(tab => tab && tab === focused))) {
+      focusTab(activeTab);
+    }
+  }, [activeTab]);
+  const [serverModelName, setServerModelName] = useState<string>();
+  function selectSection(tab: SettingsTab, serverModel?: string) {
+    setServerModelName(serverModel);
+    setActiveTab(tab);
+    onSectionChange?.(settingsPanel(tab));
+  }
   function jumpTo(item: SettingDestination) {
     selectSection(item.section);
     setDestination({ ...item });
@@ -153,18 +185,36 @@ export function SettingsDialogContent({
       const focused = document.activeElement;
       if (focused && focused !== document.body && !focused.matches("[data-settings-search], [role=option]")) return;
       const root = contentRef.current;
-      if (!root || root.dataset.activeSettingsSection !== section) return;
+      if (!root || root.dataset.activeSettingsSection !== settingsPanel(section)) return;
       const target = anchor && root.querySelector<HTMLElement>(`[data-setting="${anchor}"]`);
       if (target) {
         target.focus({ preventScroll: true });
         target.scrollIntoView?.({ block: "center" });
       } else {
         root.scrollTop = 0;
-        tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
+        focusTab(section);
       }
     }
     return () => cancelAnimationFrame(frame);
   }, [destination]);
+  const panels = Children.map(children, child => {
+    if (!isValidElement<{
+      "data-settings-section"?: SettingsDialogSection;
+      "aria-labelledby"?: string;
+      children?: ReactNode;
+      hidden?: boolean;
+      inert?: boolean;
+    }>(child)) return child;
+    const section = child.props["data-settings-section"];
+    if (!section) return child;
+    const inactive = section !== activeSection;
+    return cloneElement(child, {
+      "aria-labelledby": section === "local-models" && activeTab === "speech" ? "settings-tab-speech" : child.props["aria-labelledby"],
+      hidden: inactive,
+      inert: inactive,
+      children: visited.has(section) ? child.props.children : null,
+    });
+  });
   return (
     <>
       <header className={settingsStyles.settingsDialog_header}>
@@ -188,6 +238,7 @@ export function SettingsDialogContent({
           aria-label={copy.settingsSections}
           className={settingsStyles.settingsDialog_navigation}
           role="tablist"
+          aria-orientation="vertical"
         >
           {sections.map((section, index) => (
             <Button
@@ -195,39 +246,37 @@ export function SettingsDialogContent({
               ref={(node) => {
                 tabRefs.current[index] = node;
               }}
-              tabIndex={activeSection === section.id ? 0 : -1}
+              tabIndex={activeTab === section.id ? 0 : -1}
+              className={index < 3 ? "max-md:col-span-4" : "max-md:col-span-3"}
               onKeyDown={(event) => {
-                // The compact tab list has two rows of three buttons.
-                const row = window.matchMedia?.("(width < 48rem)").matches ? 3 : 1;
-                const offset = event.key === "ArrowDown" ? row
-                  : event.key === "ArrowUp" ? -row
-                  : event.key === "ArrowRight" ? 1
-                  : event.key === "ArrowLeft" ? -1 : 0;
-                if (!offset && event.key !== "Home" && event.key !== "End")
-                  return;
+                let next: number;
+                if (event.key === "Home") next = 0;
+                else if (event.key === "End") next = sections.length - 1;
+                else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && window.matchMedia?.("(width < 48rem)").matches) {
+                  // Compact navigation wraps between rows of three and four.
+                  next = index < 3 ? index + 3 : Math.min(index - 3, 2);
+                } else if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (index + 1) % sections.length;
+                else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (index + sections.length - 1) % sections.length;
+                else return;
                 event.preventDefault();
-                const next =
-                  event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? sections.length - 1
-                      : (index + offset + sections.length) % sections.length;
                 selectSection(sections[next].id);
                 tabRefs.current[next]?.focus();
               }}
               id={`settings-tab-${section.id}`}
-              aria-controls={`settings-${section.id}`}
-              aria-selected={activeSection === section.id}
+              aria-controls={`settings-${settingsPanel(section.id)}`}
+              aria-selected={activeTab === section.id}
               key={section.id}
               onClick={() => selectSection(section.id)}
               role="tab"
               aria-label={section.label}
               type="button"
             >
-              <section.icon size={16} aria-hidden="true" />
+              <span className={settingsStyles.settingsDialog_icon}>
+                <section.icon size={16} aria-hidden="true" />
+              </span>
               <span className="min-w-0 md:grid md:gap-0.5 md:text-left">
-                <span className={section.id === "provider" ? "hidden md:inline" : undefined}>{section.label}</span>
-                {section.id === "provider" && <span className="md:hidden">{copy.providers}</span>}
+                <span className={section.compact ? "hidden md:inline" : undefined}>{section.label}</span>
+                {section.compact && <span className="md:hidden">{section.compact}</span>}
                 <span className="hidden text-[11px] font-normal leading-4 text-muted-foreground md:block">{section.hint}</span>
               </span>
             </Button>
@@ -235,28 +284,19 @@ export function SettingsDialogContent({
         </nav>
         <div
           ref={contentRef}
-          className={settingsStyles.settingsDialog_sections}
+          className={cn(settingsStyles.settingsDialog_sections, activeTab === "speech" && "scroll-pb-32")}
           data-active-settings-section={activeSection}
         >
           <SettingsNavigation.Provider value={(section, modelName) => {
             selectSection(section, modelName);
-            tabRefs.current[sections.findIndex(item => item.id === section)]?.focus();
-          }}><ServerModelHint.Provider value={serverModelName}>{Children.map(children, child => {
-            if (!isValidElement<{
-              "data-settings-section"?: SettingsDialogSection;
-              children?: ReactNode;
-              hidden?: boolean;
-              inert?: boolean;
-            }>(child)) return child;
-            const section = child.props["data-settings-section"];
-            if (!section) return child;
-            const inactive = section !== activeSection;
-            return cloneElement(child, {
-              hidden: inactive,
-              inert: inactive,
-              children: visited.has(section) ? child.props.children : null,
-            });
-          })}</ServerModelHint.Provider></SettingsNavigation.Provider>
+            focusTab(section);
+          }}>
+            <ServerModelHint.Provider value={serverModelName}>
+              <LocalSettingsView.Provider value={{ speech: activeTab === "speech", select: setActiveTab }}>
+                {panels}
+              </LocalSettingsView.Provider>
+            </ServerModelHint.Provider>
+          </SettingsNavigation.Provider>
         </div>
       </div>
     </>

@@ -81,6 +81,7 @@ const mathAnswer = [
 ].join("\n\n");
 const taskChat = process.env.COVE_BROWSER_SCENARIO === "tasks" && !process.env.COVE_BROWSER_TASK_PACKAGES;
 const renderSingle = process.env.COVE_BROWSER_SCENARIO === "stream-render-single";
+const speechPlayback = process.env.COVE_BROWSER_SCENARIO === "speech-playback";
 const renderProbe = renderSingle || process.env.COVE_BROWSER_SCENARIO === "stream-render";
 const visualReplies = process.env.COVE_BROWSER_SCENARIO === "visual-replies";
 const provider = http.createServer(async (request, response) => {
@@ -287,6 +288,14 @@ const provider = http.createServer(async (request, response) => {
     response.end("data: " + JSON.stringify({choices:[{delta:{content}}]}) + "\n\ndata: [DONE]\n\n");
     return;
   }
+  if (speechPlayback) {
+    const delta = content => response.write("data: " + JSON.stringify({choices:[{delta:{content}}]}) + "\n\n");
+    delta("Welcome to Cove. ");
+    await new Promise(resolve => setTimeout(resolve, 3200));
+    delta("This sentence is the second passage. \u4eca\u5929\u5929\u6c14\u5f88\u597d\u3002");
+    response.end("data: [DONE]\n\n");
+    return;
+  }
   if (prompt.includes("Math fixture")) {
     const split = mathAnswer.indexOf("\\]");
     const delta = content => response.write("data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\n\n");
@@ -378,6 +387,10 @@ try {
     ? await import("./task-models.mjs")
     : undefined;
   if (taskModels) await taskModels.copyTaskModels(process.env.COVE_TASK_MODEL_DIR, temp);
+  if (speechPlayback) {
+    const { prepareVoiceModels } = await import("./speech-playback.mjs");
+    await prepareVoiceModels(temp);
+  }
   service = spawn(
     process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
     [
@@ -442,11 +455,15 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
-    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
+    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || speechPlayback || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
     })),
   });
+  if (speechPlayback) {
+    const {settings} = await api("/api/speech/settings");
+    await api("/api/speech/settings", "PUT", {...settings, auto_read:"streaming", english_model_id:"kitten-nano-en", chinese_model_id:"melo-zh-en"});
+  }
   if (visualReplies) {
     for (const title of ["A field guide to wildflowers", "The art of close reading", "Ferry routes to the island"])
       await api("/api/conversations", "POST", { title });
@@ -459,6 +476,7 @@ try {
     browserBinary,
     [
       "--headless",
+      ...(speechPlayback ? ["--mute-audio"] : []),
       "--no-first-run",
       "--disable-default-apps",
       "--disable-extensions",
@@ -870,6 +888,12 @@ try {
     }
     assert.equal(exceptions.length, 0);
     socket.close();
+  } else if (speechPlayback) {
+    const { runSpeechPlayback } = await import("./speech-playback.mjs");
+    await runSpeechPlayback({api,cdp,evaluate,until,click,fill,snapshot,pause,temp});
+    assert.equal(exceptions.length,0);
+    socket.close();
+    console.log("Speech playback passed with isolated local voices, cache reuse and three export formats.");
   } else if (process.env.COVE_BROWSER_SCENARIO === "local-capabilities") {
     await runLocalCapabilitiesAcceptance({api,cdp,evaluate,until,click,fill,snapshot});
     assert.equal(exceptions.length,0);socket.close();console.log("Local capability browser acceptance passed: retained speech drafts, empty preview text, similarity controls, and responsive layouts.");

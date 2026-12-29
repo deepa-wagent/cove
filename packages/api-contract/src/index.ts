@@ -566,7 +566,42 @@ export interface LocalModelStatus {
 export interface LocalImageResult { png_base64: string }
 export interface LocalProcessingResult { text?: string; pages?: string[]; png_base64?: string }
 export interface SpeechProfile { voice_id: string; speed: number; noise_scale: number; temperature: number }
+export type SpeechProviderId = "elevenlabs" | "anytospeech" | "fish-audio";
+export interface CloudSpeechProfile {
+  auto_read_approved?: boolean;
+  skip_answer_confirmation?: boolean;
+  latency?: "normal" | "balanced" | "low";
+  model_id: string;
+  voice_id: string;
+  speed: number;
+  language_voices?: Partial<Record<"en" | "zh" | "ja", string>>;
+}
+export interface CloudSpeechProvider {
+  id: SpeechProviderId;
+  name: string;
+  models: string[];
+  min_speed: number;
+  max_speed: number;
+  voice_required: boolean;
+  configured: boolean;
+}
+export interface SpeechPreset {
+  id: string;
+  name: string;
+  favorite?: boolean;
+  provider?: SpeechProviderId | "";
+  model_id: string;
+  profile?: SpeechProfile;
+  cloud_profile?: CloudSpeechProfile;
+}
 export interface SpeechSettings {
+  approval_revisions?: Partial<Record<SpeechProviderId, string>>;
+  auto_read?: "off" | "completed" | "streaming";
+  continue_across_chats?: boolean;
+  presets?: SpeechPreset[];
+  /** Missing or empty selects on-device speech, including pre-cloud installations. */
+  provider?: SpeechProviderId | "";
+  cloud_profiles?: Partial<Record<SpeechProviderId, CloudSpeechProfile>>;
   mode: "auto" | "manual"; model_id: string; english_model_id: string; chinese_model_id: string;
   profiles: Record<string, SpeechProfile>; include_code: boolean; volume: number; threads: number;
 }
@@ -575,14 +610,38 @@ export interface SpeechModel {
   voices: {id: string; name: string; language: string; speaker: number}[]; default_voice: string;
   installed: boolean; runtime_ready: boolean;
 }
-export interface SpeechConfiguration { settings: SpeechSettings; models: SpeechModel[] }
+export interface SpeechUsage { characters: number; requests: number; cache_hits: number }
+export interface SpeechDiagnostic { latency_ms: number; route: string; access: string; error?: string }
+export interface SpeechConfiguration {
+  settings: SpeechSettings; models: SpeechModel[]; providers?: CloudSpeechProvider[];
+  usage?: Record<string, SpeechUsage>;
+}
+export type SpeechFormat = "wav" | "mp3" | "m4a";
+export interface AnswerSpeechOptions {
+  read_start?: number;
+  read_end?: number;
+  preset_id?: string;
+  automatic?: boolean;
+  streaming?: boolean;
+  start_sentence?: number;
+  generation_id?: string;
+}
 export interface SpeechJob {
+  cached?: boolean;
+  sentences?: string[];
+  start_sentence?: number;
+  chunk_sentences?: number[];
+  chunk_end_sentences?: number[];
+  chunk_durations_ms?: number[];
+  provider?: SpeechProviderId;
   id: string; state: "preparing" | "generating" | "completed" | "failed" | "stopped";
   model_id: string; model_name: string; voice_name: string; language: string; ready_chunks: number;
   total_chunks: number; characters: number; playback_rate: number; volume: number; error?: string;
 }
-export interface SpeechPreview {text: string; model_id: string; profile: SpeechProfile; volume?: number; threads?: number}
-export interface DebateSpeechInput {debate_id: string; turn_id: string}
+export type SpeechPreview =
+  | { text: string; model_id: string; profile: SpeechProfile; volume?: number; threads?: number }
+  | { text: string; provider: SpeechProviderId; cloud_profile: CloudSpeechProfile; volume?: number };
+export interface DebateSpeechInput {provider?: SpeechProviderId; debate_id: string; turn_id: string; preset_id?: string}
 export interface LocalDocument {
   id: string; name: string; characters: number; chunks: number; model_sha256: string; index_version: string; indexed_at: string;
   needs_reindex?: boolean;

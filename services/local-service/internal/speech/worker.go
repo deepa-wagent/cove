@@ -176,6 +176,11 @@ func normalizeWave(wave []byte) ([]byte, error) {
 	} else if format != 1 || bits != 16 || len(samples)%2 != 0 {
 		return nil, invalid
 	}
+	return pcm16Wave(samples, rate), nil
+}
+
+// pcm16Wave wraps validated mono little-endian samples for playback and export.
+func pcm16Wave(samples []byte, rate uint32) []byte {
 	result := make([]byte, 44+len(samples))
 	copy(result, "RIFF")
 	binary.LittleEndian.PutUint32(result[4:], uint32(len(result)-8))
@@ -190,7 +195,7 @@ func normalizeWave(wave []byte) ([]byte, error) {
 	copy(result[36:], "data")
 	binary.LittleEndian.PutUint32(result[40:], uint32(len(samples)))
 	copy(result[44:], samples)
-	return result, nil
+	return result
 }
 func joinWaves(waves [][]byte) ([]byte, error) {
 	if len(waves) == 0 {

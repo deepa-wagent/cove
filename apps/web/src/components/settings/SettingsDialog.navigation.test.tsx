@@ -3,7 +3,7 @@ import { useState } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { SettingsDialogContent } from "./SettingsDialog";
+import { SettingsDialog, SettingsDialogContent } from "./SettingsDialog";
 import { LocalModelDiscoveryCard } from "./LocalModelDiscoveryCard";
 import { ProviderSettings } from "@/components/providers/ProviderSettings";
 import { localModelCatalog } from "@/lib/local-model-catalog";
@@ -66,6 +66,31 @@ test("search jumps to a setting without exposing form values or invoking the act
   await user.click(screen.getByRole("tab", { name: "General" }));
   expect(screen.getByRole("textbox", { name: "Draft" })).toHaveProperty("value", "Unpublished draft");
 });
+
+test("the dialog shortcut focuses search and finds speech providers", async () => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  render(<SettingsDialog open onClose={close}>
+    <section data-settings-section="general">General content</section>
+    <section data-settings-section="local-models">Model content</section>
+  </SettingsDialog>);
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  await user.keyboard("{Meta>}k{/Meta}");
+  expect(document.activeElement).toBe(search);
+  for (const term of ["ElevenLabs", "AnyToSpeech", "Fish Audio", "TTS"]) {
+    await user.clear(search);
+    await user.type(search, term);
+    expect(screen.getByRole("option", { name: "Read aloud and voices in Speech" })).toBeTruthy();
+  }
+  await user.keyboard("{Enter}");
+  const speech = screen.getByRole("tab", { name: "Speech", selected: true });
+  await waitFor(() => expect(document.activeElement).toBe(speech));
+  await user.keyboard("{Control>}k{/Control}");
+  expect(document.activeElement).toBe(search);
+  await user.keyboard("{Escape}");
+  expect(close).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(speech);
+});
 test("external local-model navigation works again after returning through the Provider tab",async()=>{
  function Settings(){const [section,setSection]=useState<"general"|"provider"|"local-models"|"web-search"|"chat-data"|"network">("provider");return <SettingsDialogContent initialSection={section} onSectionChange={setSection}><button onClick={()=>setSection("local-models")}>Manage fixture models</button></SettingsDialogContent>;}
  const user=userEvent.setup();render(<Settings/>);
@@ -105,6 +130,11 @@ test("vertical arrow keys follow the visible settings rows after a resize", asyn
   expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Network", selected: true }));
   await user.keyboard("{ArrowRight}{ArrowUp}");
   expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Provider settings", selected: true }));
+  await user.keyboard("{End}{ArrowUp}");
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "On this Mac", selected: true }));
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Speech", selected: true }));
+  await user.keyboard("{Home}{ArrowRight}");
   compact = false;
   await user.keyboard("{ArrowDown}");
   expect(document.activeElement).toBe(screen.getByRole("tab", { name: "On this Mac", selected: true }));

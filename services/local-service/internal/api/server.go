@@ -217,8 +217,13 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("GET /api/speech/settings", browserSession(http.HandlerFunc(server.speechCommand)))
 	mux.Handle("PUT /api/speech/settings", browserSession(http.HandlerFunc(server.speechCommand)))
 	mux.Handle("POST /api/speech", browserSession(http.HandlerFunc(server.speechCommand)))
+	mux.Handle("POST /api/speech/providers/{provider}/diagnostics", browserSession(http.HandlerFunc(server.speechDiagnostic)))
+	for _, pattern := range []string{"POST /api/speech/providers/{provider}/voices", "PUT /api/speech/providers/{provider}/key", "DELETE /api/speech/providers/{provider}/key"} {
+		mux.Handle(pattern, browserSession(http.HandlerFunc(server.speechProvider)))
+	}
 	mux.Handle("POST /api/speech/debate", browserSession(http.HandlerFunc(server.speechCommand)))
 	mux.Handle("POST /api/speech/preview", browserSession(http.HandlerFunc(server.speechCommand)))
+	mux.Handle("POST /api/speech/encode-m4a", browserSession(http.HandlerFunc(server.encodeSpeechM4A)))
 	mux.Handle("GET /api/speech/{speech}", browserSession(http.HandlerFunc(server.speechCommand)))
 	mux.Handle("DELETE /api/speech/{speech}", browserSession(http.HandlerFunc(server.speechCommand)))
 	mux.Handle("GET /api/speech/{speech}/chunks/{chunk}", browserSession(http.HandlerFunc(server.speechAudio)))

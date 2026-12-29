@@ -23,6 +23,7 @@ The intervention field starts on one line and grows with the draft. Use its up-a
 ![Debate Focus mode with synthetic Provider responses](images/debate-focus.png)
 
 - **Focus mode** in the workspace header hides conversation navigation and the persistent live brief, gives the transcript the main visual space, and shows participants with their speaking status. Pause, Resume, Step, Stop, rules, and interventions stay available. Open **Live brief** for attributed positions. **Exit Focus** or Escape restores the workspace; a dialog receives Escape first. Switching views preserves the intervention draft, current inference, and reading position when following is paused. Focus is window-local presentation state.
+- **Debate voices** assigns a saved voice preset to each seat for upcoming turns in the open view. Create presets for your current destination in **Settings > Speech**. Use the speaker button to enable reading. Cloud reading asks each time you enable it.
 - **Pause** finishes active work and prevents another turn. During the blind opening, all already-active opening requests may finish.
 - **Step** runs one turn while paused; an incomplete opening advances its outstanding independent seats as a group.
 - **Resume** continues a paused session. A Provider failure pauses automatically; check the connection before resuming the unfinished seat.

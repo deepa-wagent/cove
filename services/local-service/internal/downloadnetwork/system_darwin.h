@@ -14,6 +14,7 @@ typedef struct {
     int count;
     int configured;
     int failed;
+    int pac_unavailable;
 } CoveDownloadProxies;
 
 CoveDownloadProxies cove_download_system_proxy(const char *url, double timeout);

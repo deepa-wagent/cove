@@ -881,6 +881,15 @@ func (service *Service) runBatchGeneration(ctx context.Context, batchID, targetI
 			}
 			body.WriteString(event.Delta)
 			reasoning.WriteString(event.ReasoningDelta)
+			if event.Delta != "" && configuration.WebSearch == nil && configuration.MiniApp == nil {
+				// The builder shares its immutable prefix. Never include reasoning
+				// deltas or intermediate tool responses in automatic narration.
+				service.activeMu.Lock()
+				if active := service.active[generation.ID]; active != nil {
+					active.speechBody = body.String()
+				}
+				service.activeMu.Unlock()
+			}
 			if event.FinishReason != "" {
 				finishReason = event.FinishReason
 			}

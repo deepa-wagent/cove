@@ -22,27 +22,47 @@ type SpeechModel struct {
 	RuntimeReady bool           `json:"runtime_ready"`
 }
 type SpeechConfiguration struct {
-	Settings persistence.SpeechSettings `json:"settings"`
-	Models   []SpeechModel              `json:"models"`
+	Usage     map[string]speech.Usage    `json:"usage,omitempty"`
+	Providers []speech.CloudProvider     `json:"providers,omitempty"`
+	Settings  persistence.SpeechSettings `json:"settings"`
+	Models    []SpeechModel              `json:"models"`
 }
 type SpeechInput struct {
-	ConversationID string `json:"conversation_id"`
-	MessageID      string `json:"message_id"`
-	Selection      string `json:"selection,omitempty"`
+	Automatic        bool   `json:"automatic,omitempty"`
+	Streaming        bool   `json:"streaming,omitempty"`
+	GenerationID     string `json:"generation_id,omitempty"`
+	ReadStart        int    `json:"read_start,omitempty"`
+	ReadEnd          int    `json:"read_end,omitempty"`
+	StartSentence    int    `json:"start_sentence,omitempty"`
+	PresetID         string `json:"preset_id,omitempty"`
+	RememberProvider bool   `json:"remember_provider,omitempty"`
+	Provider         string `json:"provider,omitempty"`
+	ConversationID   string `json:"conversation_id"`
+	MessageID        string `json:"message_id"`
+	Selection        string `json:"selection,omitempty"`
 }
 type SpeechPreview struct {
-	Volume  *float64                  `json:"volume,omitempty"`
-	Threads *int                      `json:"threads,omitempty"`
-	Text    string                    `json:"text"`
-	ModelID string                    `json:"model_id"`
-	Profile persistence.SpeechProfile `json:"profile"`
+	CloudProfile *speech.CloudProfile      `json:"cloud_profile,omitempty"`
+	Provider     string                    `json:"provider,omitempty"`
+	Volume       *float64                  `json:"volume,omitempty"`
+	Threads      *int                      `json:"threads,omitempty"`
+	Text         string                    `json:"text"`
+	ModelID      string                    `json:"model_id"`
+	Profile      persistence.SpeechProfile `json:"profile"`
 }
 type DebateSpeechInput struct {
+	PresetID string `json:"preset_id,omitempty"`
+	Provider string `json:"provider,omitempty"`
 	DebateID string `json:"debate_id"`
 	TurnID   string `json:"turn_id"`
 }
 
 type localSpeech interface {
+	Usage() map[string]speech.Usage
+	Diagnose(context.Context, string) (speech.Diagnostic, error)
+	CloudProviders(context.Context) []speech.CloudProvider
+	Connect(context.Context, string, string, bool) ([]speech.Voice, error)
+	RemoveKey(context.Context, string) error
 	Settings(context.Context) (persistence.SpeechSettings, error)
 	SaveSettings(context.Context, persistence.SpeechSettings) error
 	Statuses() []localmodels.Status
@@ -74,7 +94,7 @@ func (service *Service) SpeechSettings(ctx context.Context) (SpeechConfiguration
 		return SpeechConfiguration{}, err
 	}
 	statuses := service.speech.Statuses()
-	result := SpeechConfiguration{Settings: settings, Models: []SpeechModel{}}
+	result := SpeechConfiguration{Settings: settings, Providers: service.speech.CloudProviders(ctx), Models: []SpeechModel{}, Usage: service.speech.Usage()}
 	for _, model := range speech.Registry {
 		entry := SpeechModel{ID: model.ID, Name: model.Name, Engine: model.Engine, Languages: model.Languages, Voices: model.Voices, DefaultVoice: model.DefaultVoice}
 		for _, status := range statuses {
@@ -97,12 +117,39 @@ func (service *Service) SaveSpeechSettings(ctx context.Context, settings persist
 	}
 	return service.SpeechSettings(ctx)
 }
+func (service *Service) ConnectSpeech(ctx context.Context, provider, key string, save bool) ([]speech.Voice, error) {
+	if service.speech == nil {
+		return nil, errors.New("Speech is unavailable.")
+	}
+	return service.speech.Connect(ctx, provider, key, save)
+}
+
+func (service *Service) DeleteSpeechKey(ctx context.Context, provider string) error {
+	if service.speech == nil {
+		return errors.New("Speech is unavailable.")
+	}
+	return service.speech.RemoveKey(ctx, provider)
+}
+
+func (service *Service) DiagnoseSpeech(ctx context.Context, provider string) (speech.Diagnostic, error) {
+	if service.speech == nil {
+		return speech.Diagnostic{}, errors.New("Speech is unavailable.")
+	}
+	return service.speech.Diagnose(ctx, provider)
+}
+
 func (service *Service) ReadAloud(ctx context.Context, owner string, input SpeechInput) (speech.JobStatus, error) {
 	if service.speech == nil {
 		return speech.JobStatus{}, errors.New("Local speech is unavailable.")
 	}
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
+	if input.Automatic {
+		return service.readAutomatic(ctx, owner, input)
+	}
+	if input.Streaming || input.ReadStart != 0 || input.ReadEnd != 0 || input.GenerationID != "" {
+		return speech.JobStatus{}, errors.New("Choose a saved answer for this reading.")
+	}
 	view, err := service.store.LoadConversation(ctx, input.ConversationID)
 	if err != nil {
 		return speech.JobStatus{}, err
@@ -116,7 +163,40 @@ func (service *Service) ReadAloud(ctx context.Context, owner string, input Speec
 				}
 				body = input.Selection
 			}
-			return service.speech.Start(ctx, owner, speech.Request{Text: body, RenderedText: input.Selection != "", ConversationID: input.ConversationID})
+			// A local-only turn stays local even after its project is moved or
+			// the user changes their default speech provider in another window.
+			var saved *persistence.ProjectContext
+			local := false
+			if message.GenerationBatchID != "" {
+				batch, err := service.store.GetGenerationBatch(ctx, message.GenerationBatchID)
+				if err != nil {
+					return speech.JobStatus{}, err
+				}
+				local, saved = batch.LocalOnly, batch.ProjectContext
+			}
+			private, err := service.projectRequiresLocal(ctx, input.ConversationID, saved)
+			if err != nil {
+				return speech.JobStatus{}, err
+			}
+			local = local || private
+			if local && input.Provider != "" {
+				return speech.JobStatus{}, errors.New("Only local speech is available for this answer.")
+			}
+			if local && input.PresetID != "" {
+				// A selected cloud shortcut must not override on-device reading.
+				current, err := service.speech.Settings(ctx)
+				if err != nil {
+					return speech.JobStatus{}, err
+				}
+				if current.Provider != "" {
+					input.PresetID = ""
+				}
+			}
+			return service.speech.Start(ctx, owner, speech.Request{
+				UseDefault: !local, Answer: true, Provider: input.Provider, RememberProvider: input.RememberProvider,
+				PresetID: input.PresetID, StartSentence: input.StartSentence,
+				Text: body, RenderedText: input.Selection != "", ConversationID: input.ConversationID,
+			})
 		}
 	}
 	return speech.JobStatus{}, errors.New("This saved answer is no longer available for reading.")
@@ -128,7 +208,10 @@ func (service *Service) PreviewSpeech(ctx context.Context, owner string, input S
 	if utf8.RuneCountInString(input.Text) > 400 {
 		return speech.JobStatus{}, errors.New("Use up to 400 characters for a voice preview.")
 	}
-	return service.speech.Start(ctx, owner, speech.Request{Text: input.Text, RenderedText: true, ModelID: input.ModelID, Profile: &input.Profile, Volume: input.Volume, Threads: input.Threads})
+	if (input.Provider != "") != (input.CloudProfile != nil) {
+		return speech.JobStatus{}, errors.New("Choose a speech provider and preview voice together.")
+	}
+	return service.speech.Start(ctx, owner, speech.Request{Provider: input.Provider, CloudPreview: input.CloudProfile, Text: input.Text, RenderedText: true, ModelID: input.ModelID, Profile: &input.Profile, Volume: input.Volume, Threads: input.Threads})
 }
 func (service *Service) ReadDebateAloud(ctx context.Context, owner string, input DebateSpeechInput) (speech.JobStatus, error) {
 	if service.speech == nil {
@@ -148,7 +231,7 @@ func (service *Service) ReadDebateAloud(ctx context.Context, owner string, input
 	if turn.State != "completed" || turn.Kind == "summary" {
 		return speech.JobStatus{}, errors.New("Only completed participant turns can be read aloud.")
 	}
-	return service.speech.Start(ctx, owner, speech.Request{Text: turn.Body, ConversationID: input.DebateID})
+	return service.speech.Start(ctx, owner, speech.Request{UseDefault: true, Provider: input.Provider, PresetID: input.PresetID, Text: turn.Body, ConversationID: input.DebateID})
 }
 func (service *Service) SpeechStatus(owner, id string) (speech.JobStatus, error) {
 	if service.speech == nil {

@@ -1,4 +1,38 @@
-# Local speech
+# Speech
+
+Open **Settings > Speech**. The active badge shows the saved destination. Selecting a different card lets you configure and preview it before saving. **On this Mac** is the default.
+
+## Cloud voices
+
+| Provider | Key and permissions | Voice and speed |
+| --- | --- | --- |
+| [ElevenLabs](https://elevenlabs.io/docs/overview/models) | API key with Voices read and Text to Speech access | Choose an account voice or enter a voice ID. Speed ranges from 0.7× to 1.2×. |
+| [AnyToSpeech](https://anytospeech.com/integrations) | Integration key with `tts:write` and `jobs:read` access | Choose a voice or enter an ID. Model and speed use service defaults. |
+| [Fish Audio](https://docs.fish.audio/features/text-to-speech) | API key with `tts:write`. Add `models:read` to browse voices. | Enter a voice model ID or leave it blank. Speed ranges from 0.5× to 2× on paid models. |
+
+1. Choose a provider. **Test & save key** checks access without synthesizing text. Fish Audio checks the key separately from loading voices. A successful test stores the key in Keychain immediately. **Discard changes** only resets preferences.
+2. With a saved key, use **Test & load voices** to refresh the list. Search by name, language or ID. ElevenLabs and Fish Audio show up to 100 voices. Use a manual ID for another accessible voice. Expand **Voices by language** for optional English, Chinese and Japanese overrides.
+3. Preview sends the sample to the named provider and may use paid credits. **Save speech settings** sets the default. Switching back to **On this Mac** keeps saved voice choices. You can replace or remove a provider key separately.
+
+### Fish Audio
+
+Configure the following fields before or after testing a key. Connecting is required to preview or activate Fish Audio.
+
+- **Speech model** selects the TTS engine. The available models are S3 Pro, S3 Pro Free, S2.1 Pro, S2 Pro and Drama 3.
+- **Voice model ID** accepts a Fish Audio voice page URL or the model ID on that page. Cove sends it as `reference_id`. **Test & load voices** can populate this field if the key also has `models:read`. A private voice can be used without browsing the public library.
+- **Reading speed** and **Latency** control pacing and the balance between quality and response time. S3 Pro Free uses 1× speed and supports balanced or normal latency. See the [Fish Audio TTS API](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech).
+
+### Connections and privacy
+
+Cloud speech uses your macOS system proxy. If the system lists an unavailable automatic proxy script alongside an explicit proxy, Cove can use the explicit proxy. Keep your local proxy app running. Settings > Network controls model downloads and Wikipedia separately.
+
+Cove asks before each cloud reading by default. To skip the prompt for a provider, select **Don't ask again** and confirm **Send**. This applies to answers and selected text you choose to read across chats on this Mac, even after a restart. To restore the prompt, open **Settings > Speech**, select that provider, check **Ask before sending answers** and save.
+
+For Debate, confirm once each time you enable read aloud. Cloud speech never applies to local-only answers, Mini Apps, phone or extension readings. A failed request stops the reading. Accepted provider requests may still be billed after you stop. See [Privacy](privacy.md#speech).
+
+The [AnyToSpeech MCP connector](https://anytospeech.com/mcp) must advertise compatible synthesis and job lookup tools. Cove accepts inline audio or a download on the same origin. MP3 conversion uses the macOS system decoder. A successful key test does not guarantee that the account can synthesize every voice or format.
+
+## Local speech
 
 Open Settings > On this Mac > Discover and choose **Speak text**. Download and install a model, then open **Speech settings**. No command line, Python environment, Provider Key, or Hugging Face login is required. The bundled workers currently support Apple Silicon with macOS 13.3 or later.
 
@@ -20,15 +54,33 @@ request Japanese reading with Supertonic 3, including kanji-only text. Cove
 shows the requested text for approval and uses the saved Supertonic 3 voice
 and volume. See the [browser App author guide](browser-app-authoring.md).
 
+## Voice presets and usage
+
+Choose a destination and set the voice, model and speed. Under **Voice library**, use **Add preset** to name the current settings. Save speech settings to keep the preset. Search or favorite a preset and use the arrow next to an answer's speaker to switch voices for this window. Recent choices stay in memory for this window. Presets are scoped to a destination and carry no approval.
+
+**Check connection** checks access, latency and routing without synthesizing a sample. A successful result does not guarantee a paid request will succeed. **Speech usage** counts attempted synthesis passages, input characters and cache hits since the service started. Providers determine actual charges. Replacing or removing a key resets that provider's automatic and manual approvals.
+
+## Reading new answers
+
+**Read new answers automatically** defaults to **Off**. Choose **After each answer finishes** or **While the answer streams**. Check the separate approval box before saving an automatic cloud mode. New text may reach the speech provider before the answer is saved. Model comparisons, restored activity and Mini App turns do not trigger automatic reading. Web research and verified responses wait for completion. The reader can hold text containing links or code until the answer finishes.
+
+Cove detects English, Chinese and Japanese by sentence. Automatic local mode needs an installed voice for each language used. Cloud profiles can set a distinct voice for each language. English abbreviations and short passages without distinctive characters can be ambiguous.
+
+## Playback
+
 The sound icon below each saved assistant answer reads its visible body. Selecting text also offers a reading action. Code is skipped unless enabled; reasoning, citation markers, formatting, images, and link addresses are not read. Missing models open a prompt linking directly to speech models in Discover and preserve the unsent draft. Unsupported language, excessive length, failed downloads, and runtime problems are reported in the interface.
 
-Playback supports Pause, Resume, Stop, and Download audio. Starting another reading replaces the current one. Closing its player, changing conversation, removing its model, or deleting its chat stops the reading. A pause holds playback while bounded synthesis may continue. Export becomes available when all audio is ready. Pocket's playback speed does not change the exported WAV. Long readings are limited to 6,000 normalized characters, 128 passages, five minutes of synthesis, and 32 MiB of audio; select a shorter passage if a limit is reached.
+Use the timeline, ten-second skip buttons or the highlighted sentence to navigate. Open the sentence list in the player to jump to another passage. Sentence timing within a synthesized passage is approximate. Use Space to pause or resume, Left and Right to skip ten seconds, and Shift with Left or Right to move between sentences when focus is outside editing controls. Browser support determines which macOS media keys are available. Live speed changes in Web Audio also affect pitch.
 
-Text and audio stay on this Mac during synthesis. Only installation contacts public model sources. Workers receive no Provider Keys or model-hub credentials. Temporary audio is private to the browser session, expires after 30 minutes without access, and is removed on service startup. Exported files remain wherever the user saves them. Removing a model keeps answers and preferences.
+![A paused bilingual reading with the current sentence highlighted and playback controls above the composer](images/speech-player.png)
+
+Enable **Continue reading across chats** to keep the current answer playing when you navigate. Starting another reading replaces it. Pause holds playback while synthesis can continue. Stop cancels the active job. **Replay** uses audio already in the player. The service can also reuse completed passages in this chat and browser session for up to 30 minutes of inactivity, subject to a 32 MiB limit. Changes to the voice, text or passage boundaries can require fresh synthesis.
+
+**Download audio** exports WAV, MP3 or M4A on this Mac. Check the filename before sharing because it can include the chat title. Playback volume and live speed adjustments do not change the file. Jobs support up to 6,000 normalized characters, 128 synthesis passages, five minutes of synthesis and 32 MiB of audio. Long readings can be split by selecting a shorter passage.
 
 ## Debate read aloud
 
-Debate's sound toggle beside Pause and Stop automatically reads new completed participant turns. It starts Off for each opened Debate view. Turning it on includes turns currently streaming and future turns, while settled history, failed attempts, reasoning, and stage summaries stay silent. Concurrent openings play in turn order; only one voice plays at a time. The player identifies the round, model, and role and uses your saved speech preferences.
+Use **Debate voices** to assign saved presets to individual seats for this view. Debate's sound toggle beside Pause and Stop automatically reads new completed participant turns. It starts Off for each opened Debate view. Turning it on includes turns currently streaming and future turns, while settled history, failed attempts, reasoning, and stage summaries stay silent. Concurrent openings play in turn order; only one voice plays at a time. The player identifies the round, model, and role and uses your saved speech preferences.
 
 Pause in the audio player holds playback; Debate Pause controls model generation separately. Generation can get ahead of listening, so a queued count appears beside the sound toggle. Turning it off, stopping Debate, leaving the view, or stopping/replacing the reading discards the pending queue. Re-enable to listen from the current live boundary. Missing voices lead to Discover or Speech settings; installation never silently turns on audio. A browser autoplay restriction offers Resume. Reading errors disable automatic playback until you enable it again. See [ADR 0056](adr/0056-read-debate-turns-with-local-speech.md).
 
@@ -40,4 +92,4 @@ Run the speech, persistence, Chat, API, and web tests plus `make check`. Native 
 
 Packaging copies only runtime binaries, libraries, notices, licenses, and source/build information, then signs each nested binary. Download archives and build tools are not runtime dependencies. See [ADR 0055](adr/0055-add-managed-local-speech-and-answer-reading.md) and the native notices in `scripts/native/SPEECH_NOTICES.md`.
 
-Voice previews use the current unsaved volume, CPU-thread choice, and model profile. Empty preview text disables playback. Switching between Installed, Discover, and Speech preserves the speech draft during that settings session and stops a preview when leaving Speech. Closing Settings ends the draft session. Interrupted bundle downloads can resume on retry; cancel or discard removes partial downloads. See [ADR 0058](adr/0058-improve-local-capability-feedback-and-recovery.md).
+Local voice previews use the current unsaved volume, CPU-thread choice, and model profile. Empty preview text disables playback. Switching between Installed, Discover, and Speech preserves the speech draft during that settings session and stops a preview when leaving Speech. Closing Settings ends the draft session. Interrupted bundle downloads can resume on retry; cancel or discard removes partial downloads. See [ADR 0058](adr/0058-improve-local-capability-feedback-and-recovery.md).

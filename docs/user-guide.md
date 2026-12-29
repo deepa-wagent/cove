@@ -668,4 +668,6 @@ Type a question above **Recent chats** and choose **Start chat** to carry the dr
 
 ### Read answers aloud
 
-In Settings > On this Mac > Discover, filter by Speak text and install a voice model. Open the Speech tab to choose English/Chinese defaults, voices, speed, volume, and available model options. Click the sound icon below an answer to read it locally. Pause, resume, stop, and WAV export are available in the player. If a model is missing, Cove links to Discover and keeps your draft. See [Local speech](local-speech.md).
+Open **Settings > Speech** to choose where to read answers aloud. For offline reading, install a voice in **On this Mac > Discover > Speak text**. To use ElevenLabs, AnyToSpeech or Fish Audio, choose the provider, test and save its key, pick a voice and save your speech settings. Previews go to the named provider and may incur charges.
+
+Click the speaker below an answer or select a passage. Cove asks before sending text to a cloud provider. Select **Don't ask again** and confirm to remember that provider for future readings. Restore the prompt in **Settings > Speech**. Local-only answers stay on this Mac. Seek by time or sentence, replay and export WAV, MP3 or M4A from the player. In **Settings > Speech**, save voice presets and choose whether to read new answers after completion or as they arrive. Automatic cloud reading needs separate approval. See [Speech](local-speech.md) for key permissions, per-language voices and Debate reading.

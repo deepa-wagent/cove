@@ -10,6 +10,7 @@
     "test:browser": "node e2e/acceptance.mjs"
   },
   "dependencies": {
+    "@breezystack/lamejs": "1.2.7",
     "@cove/api-contract": "workspace:*",
     "@fontsource-variable/geist": "5.2.9",
     "@headlessui/react": "^2.2.10",

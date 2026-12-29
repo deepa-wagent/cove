@@ -28,6 +28,7 @@ type installJob struct {
 	status localmodels.Status
 }
 type Manager struct {
+	cloud      cloudSpeech
 	files      persistence.ModelBundles
 	audio      persistence.SpeechAudio
 	store      SettingsStore
@@ -39,6 +40,8 @@ type Manager struct {
 	installs   map[string]*installJob
 	jobs       map[string]*Job
 	active     *Job
+	cache      audioCache
+	usage      map[string]Usage
 	ctx        context.Context
 	cancel     context.CancelFunc
 }
@@ -47,6 +50,11 @@ func New(root, runtimeDirectory string, store SettingsStore) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	manager := &Manager{files: persistence.ModelBundles{Root: filepath.Join(root, "models")}, audio: persistence.SpeechAudio{Root: filepath.Join(root, "speech-audio")}, store: store, runtime: runtimeDirectory, installs: map[string]*installJob{}, jobs: map[string]*Job{}, ctx: ctx, cancel: cancel}
+	manager.cache = make(audioCache)
+	manager.usage = map[string]Usage{"local": {}}
+	for _, provider := range cloudCatalog {
+		manager.usage[provider.ID] = Usage{}
+	}
 	manager.client = &http.Client{Transport: transport, Timeout: 15 * time.Minute, CheckRedirect: func(request *http.Request, via []*http.Request) error {
 		if len(via) > 8 || request.URL.Scheme != "https" || !allowedDownloadHost(request.URL.Hostname()) {
 			return errors.New("The speech download redirected to an unsupported destination.")
@@ -204,7 +212,8 @@ func (manager *Manager) Remove(ctx context.Context, id string) error {
 	if err = manager.cancelInstall(ctx, id); err != nil {
 		return err
 	}
-	if err = manager.cancelMatching(ctx, func(job *Job) bool { return job.ModelID == id }); err != nil {
+	defer manager.purgeAudio(func(k cacheKey) bool { return k.provider == "" && k.model == id })
+	if err = manager.cancelMatching(ctx, func(job *Job) bool { return job.ModelID == id || job.models[id] }); err != nil {
 		return err
 	}
 	if err = manager.files.Remove(model.Bundle()); err != nil {
@@ -233,6 +242,12 @@ func (manager *Manager) Settings(ctx context.Context) (persistence.SpeechSetting
 	return value, ValidateSettings(&value)
 }
 func ValidateSettings(value *persistence.SpeechSettings) error {
+	if err := validateReadingSettings(value); err != nil {
+		return err
+	}
+	if err := validateCloudSettings(value); err != nil {
+		return err
+	}
 	if value.Mode != "auto" && value.Mode != "manual" {
 		return errors.New("Choose automatic language selection or one speech model.")
 	}
@@ -258,15 +273,8 @@ func ValidateSettings(value *persistence.SpeechSettings) error {
 	}
 	defaults := DefaultSettings()
 	for id, profile := range value.Profiles {
-		model, err := Lookup(id)
-		if err != nil {
-			return errors.New("Unknown speech profile.")
-		}
-		if _, ok := model.Voice(profile.VoiceID); !ok {
-			return errors.New("Choose a voice supported by this model.")
-		}
-		if math.IsNaN(profile.Speed) || profile.Speed < 0.5 || profile.Speed > 2 || math.IsNaN(profile.NoiseScale) || profile.NoiseScale < 0.1 || profile.NoiseScale > 1 || math.IsNaN(profile.Temperature) || profile.Temperature < 0.1 || profile.Temperature > 1 {
-			return errors.New("A speech model option is out of range.")
+		if err := validateLocalProfile(id, profile); err != nil {
+			return err
 		}
 	}
 	for id, profile := range defaults.Profiles {
@@ -280,6 +288,45 @@ func (manager *Manager) SaveSettings(ctx context.Context, value persistence.Spee
 	if err := ValidateSettings(&value); err != nil {
 		return err
 	}
+	manager.operations.Lock()
+	defer manager.operations.Unlock()
+	if value.Provider != "" {
+		if !manager.cloud.configured(ctx, value.Provider) {
+			return errSpeechKey
+		}
+	}
+	stored, err := manager.store.GetSpeechSettings(ctx)
+	if err != nil {
+		return err
+	}
+	for id, profile := range value.CloudProfiles {
+		if !profile.SkipAnswerConfirmation && !profile.AutoReadApproved {
+			continue
+		}
+		if stored.ApprovalRevisions[id] != value.ApprovalRevisions[id] {
+			return errors.New("The speech key changed. Reopen Speech settings and review cloud approval.")
+		}
+		if id != value.Provider && !manager.cloud.configured(ctx, id) {
+			return errSpeechKey
+		}
+	}
+	value.ApprovalRevisions = stored.ApprovalRevisions
+	// Revoke further transmissions from the old destination before changing it.
+	if err := manager.cancelMatching(ctx, func(job *Job) bool {
+		if job.Provider != "" && job.Provider != value.Provider {
+			return true
+		}
+		if !job.auto {
+			return false
+		}
+		return value.AutoRead == "" || value.AutoRead == "off" || job.streaming && value.AutoRead != "streaming" ||
+			job.Provider != "" && !value.CloudProfiles[job.Provider].AutoReadApproved
+	}); err != nil {
+		return err
+	}
+	if stored.Provider != "" && stored.Provider != value.Provider {
+		manager.purgeAudio(func(k cacheKey) bool { return k.provider == stored.Provider })
+	}
 	return manager.store.SaveSpeechSettings(ctx, value)
 }
 func (manager *Manager) Close() {
@@ -292,5 +339,23 @@ func (manager *Manager) Close() {
 		_ = manager.cancelInstall(ctx, model.ID)
 	}
 	_ = manager.cancelMatching(ctx, func(*Job) bool { return true })
+	manager.purgeAudio(func(cacheKey) bool { return true })
 	manager.client.CloseIdleConnections()
+	if manager.cloud.client != nil {
+		manager.cloud.client.CloseIdleConnections()
+	}
+}
+
+func validateLocalProfile(id string, profile persistence.SpeechProfile) error {
+	model, err := Lookup(id)
+	if err != nil {
+		return errors.New("Unknown speech profile.")
+	}
+	if _, ok := model.Voice(profile.VoiceID); !ok {
+		return errors.New("Choose a voice supported by this model.")
+	}
+	if math.IsNaN(profile.Speed) || profile.Speed < 0.5 || profile.Speed > 2 || math.IsNaN(profile.NoiseScale) || profile.NoiseScale < 0.1 || profile.NoiseScale > 1 || math.IsNaN(profile.Temperature) || profile.Temperature < 0.1 || profile.Temperature > 1 {
+		return errors.New("A speech model option is out of range.")
+	}
+	return nil
 }

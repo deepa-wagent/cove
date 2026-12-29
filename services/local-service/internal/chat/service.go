@@ -216,6 +216,7 @@ type Service struct {
 }
 
 type activeGeneration struct {
+	speechBody     string // immutable prefix of the public body, guarded by activeMu
 	conversationID string
 	localModelID   string
 	usesActiveSet  bool
