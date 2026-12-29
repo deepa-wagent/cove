@@ -16,7 +16,7 @@ export function useReaderSettings(active: boolean) {
   }).data;
 }
 
-type Cursor = {id: string; body: string; sent: number; done: boolean; mode: string; provider: string};
+type Cursor = {id: string; body: string; sent: number; done: boolean; mode: string; provider: string; revision?: string};
 type Props = { active: boolean; view?: ConversationView; batch?: GenerationBatch; stream: LiveStream };
 
 function canRead(settings?: SpeechSettings) {
@@ -58,6 +58,7 @@ export function AutomaticSpeech({active, view, batch, stream}: Props) {
   const title = view?.title;
   const enabled = canRead(settings);
   const provider = settings?.provider || undefined;
+  const revision = provider ? settings?.approval_revisions?.[provider] : undefined;
   const mode = settings?.auto_read;
   useEffect(() => {
     function update() {
@@ -74,11 +75,11 @@ export function AutomaticSpeech({active, view, batch, stream}: Props) {
       }
       if (!live || live.restored || live.conversationId !== conversationId || !id || !target) return;
       if (!state || state.id !== id) {
-        state = cursor.current = {id, body:"", sent:0, done:false, mode, provider:provider ?? ""};
+        state = cursor.current = {id, body:"", sent:0, done:false, mode, provider:provider ?? "", revision};
       }
       if (state.done) return;
       if (target.phase === "stopped" || target.phase === "failed" || target.phase === "unknown" ||
-          state.mode !== mode || state.provider !== (provider ?? "")) {
+          state.mode !== mode || state.provider !== (provider ?? "") || state.revision !== revision) {
         state.done = true;
         actions.current?.cancelAutomatic(id);
         return;
@@ -88,7 +89,7 @@ export function AutomaticSpeech({active, view, batch, stream}: Props) {
       const body = target.assistantBody || state.body;
       const finished = target.phase === "completed";
       const source = {title, conversationId, body:"", messageId:target.assistantMessageId || id};
-      const options = {provider, generation_id:id};
+      const options = {provider, generation_id:id, approval_revision:revision};
       if (finished) {
         state.done=true;
         if (!state.sent) actions.current?.enqueue(source,options);
@@ -115,6 +116,6 @@ export function AutomaticSpeech({active, view, batch, stream}: Props) {
     }
     update();
     return stream.subscribe(update);
-  }, [active,batch,conversationId,enabled,mode,provider,stream,title]);
+  }, [active,batch,conversationId,enabled,mode,provider,revision,stream,title]);
   return null;
 }

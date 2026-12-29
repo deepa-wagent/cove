@@ -58,7 +58,7 @@ and volume. See the [browser App author guide](browser-app-authoring.md).
 
 Choose a destination and set the voice, model and speed. Under **Voice library**, use **Add preset** to name the current settings. Save speech settings to keep the preset. Search or favorite a preset and use the arrow next to an answer's speaker to switch voices for this window. Recent choices stay in memory for this window. Presets are scoped to a destination and carry no approval.
 
-**Check connection** checks access, latency and routing without synthesizing a sample. A successful result does not guarantee a paid request will succeed. **Speech usage** counts attempted synthesis passages, input characters and cache hits since the service started. Providers determine actual charges. Replacing or removing a key resets that provider's automatic and manual approvals.
+**Check connection** checks access, latency and routing without synthesizing a sample. A successful result does not guarantee a paid request will succeed. **Speech usage** counts attempted synthesis passages, input characters and cache hits since the service started. Providers determine actual charges. Replacing or removing a key resets that provider's automatic and manual approvals. Open confirmations, queued readings and previews from the previous account expire. Reopen Speech settings and confirm the new account before resuming.
 
 ## Reading new answers
 

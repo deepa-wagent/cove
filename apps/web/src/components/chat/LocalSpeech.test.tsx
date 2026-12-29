@@ -93,12 +93,12 @@ test("switching conversations releases every buffered speech URL", async () => {
   expect(new Set(vi.mocked(URL.revokeObjectURL).mock.calls.flat()).size).toBe(64);
 });
 
-function cloudAnswer() {
+function cloudAnswer(revision?: string) {
   vi.mocked(api.readAnswer).mockRejectedValueOnce(new LocalServiceError({error:{
     code: "speech_confirmation_required", message: "Confirm the provider.", details: null, request_id: "fixture",
   }}));
   vi.mocked(api.getSpeechConfiguration).mockResolvedValue({
-    settings: { provider: "elevenlabs", mode: "auto", model_id: "", english_model_id: "", chinese_model_id: "", profiles: {}, volume: 1, threads: 1, include_code: false },
+    settings: { provider: "elevenlabs", approval_revisions: {elevenlabs: revision}, mode: "auto", model_id: "", english_model_id: "", chinese_model_id: "", profiles: {}, volume: 1, threads: 1, include_code: false },
     models: [], providers: [{id: "elevenlabs", name: "ElevenLabs", configured: true, voice_required: true, models: ["eleven_flash_v2_5"], min_speed: .7, max_speed: 1.2}],
   });
 }
@@ -133,7 +133,7 @@ test("declining or navigating away never retries an answer with cloud consent", 
 });
 
 test("remembering requires a positive decision and the next reading can start without a dialog", async () => {
-  cloudAnswer();
+  cloudAnswer("confirmed-account");
   vi.mocked(api.getSpeechJob).mockResolvedValue({...job, model_name: "ElevenLabs", provider: "elevenlabs"});
   const user = userEvent.setup();
   render(view());
@@ -144,7 +144,7 @@ test("remembering requires a positive decision and the next reading can start wi
   expect(api.readAnswer).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole("button", {name:"Send to ElevenLabs"}));
   await screen.findByText("Reading with ElevenLabs");
-  expect(api.readAnswer).toHaveBeenLastCalledWith("chat","answer",undefined,"elevenlabs",true);
+  expect(api.readAnswer).toHaveBeenLastCalledWith("chat","answer",undefined,"elevenlabs",true,{approval_revision:"confirmed-account"});
   await user.click(screen.getByRole("button", {name:"Stop reading"}));
   await user.click(screen.getByRole("button", {name:"Read aloud"}));
   await screen.findByText("Reading with ElevenLabs");

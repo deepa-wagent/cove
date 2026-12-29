@@ -68,6 +68,7 @@ func (s *Service) readAutomatic(ctx context.Context, owner string, in SpeechInpu
 	}
 	return s.speech.Start(ctx, owner, speech.Request{
 		Auto: true, Streaming: in.Streaming, Answer: true, UseDefault: !local, Provider: in.Provider,
-		ConversationID: gen.ConversationID, Text: body, ReadStart: in.ReadStart, ReadEnd: in.ReadEnd, PresetID: in.PresetID,
+		ApprovalRevision: in.ApprovalRevision,
+		ConversationID:   gen.ConversationID, Text: body, ReadStart: in.ReadStart, ReadEnd: in.ReadEnd, PresetID: in.PresetID,
 	})
 }

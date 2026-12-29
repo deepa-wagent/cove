@@ -173,11 +173,60 @@ func TestCacheScopeUsageAndRevocation(t *testing.T) {
 	if _, err := m.Connect(ctx, "elevenlabs", "rotated-fixture", true); err != nil {
 		t.Fatal(err)
 	}
+	s, _ = m.Settings(ctx)
+	input.ApprovalRevision = s.ApprovalRevisions[input.Provider]
 	read("reader", false)
 	if err := m.CancelConversation(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	read("reader", false)
+}
+
+func TestStaleSpeechRequestsCannotFollowAKeyChange(t *testing.T) {
+	ctx := t.Context()
+	var calls atomic.Int32
+	m, _ := newCloudJobManager(t, func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return speechProviderReply("audio/pcm", "\x10\x00")
+	})
+	enableCloudReading(t, m)
+	const id = "elevenlabs"
+	for _, key := range []string{"rotated-fixture", "speech-fixture"} {
+		before, err := m.Settings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Connect(ctx, id, key, true); err != nil {
+			t.Fatal(err)
+		}
+		current, err := m.Settings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile := current.CloudProfiles[id]
+		profile.AutoReadApproved = true
+		current.CloudProfiles[id] = profile
+		current.AutoRead = "completed"
+		if err := m.SaveSettings(ctx, current); err != nil {
+			t.Fatal(err)
+		}
+		for _, req := range []Request{
+			{UseDefault: true, Answer: true, RememberProvider: true},
+			{UseDefault: true, Answer: true},
+			{UseDefault: true, Answer: true, Auto: true},
+			{UseDefault: true}, // Debate
+			{CloudPreview: &profile},
+		} {
+			req.Text, req.Provider, req.ApprovalRevision = "Sample.", id, before.ApprovalRevisions[id]
+			if _, err := m.Start(ctx, "reader", req); err == nil {
+				t.Fatal("an earlier account's reading was accepted")
+			}
+		}
+		saved, err := m.Settings(ctx)
+		if err != nil || saved.CloudProfiles[id].SkipAnswerConfirmation || calls.Load() != 0 {
+			t.Fatal("stale request sent text or granted manual approval", err)
+		}
+	}
 }
 
 func TestAutomaticSpeechRequiresIndependentConsent(t *testing.T) {

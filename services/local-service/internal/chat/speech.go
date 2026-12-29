@@ -28,6 +28,7 @@ type SpeechConfiguration struct {
 	Models    []SpeechModel              `json:"models"`
 }
 type SpeechInput struct {
+	ApprovalRevision string `json:"approval_revision,omitempty"`
 	Automatic        bool   `json:"automatic,omitempty"`
 	Streaming        bool   `json:"streaming,omitempty"`
 	GenerationID     string `json:"generation_id,omitempty"`
@@ -42,19 +43,21 @@ type SpeechInput struct {
 	Selection        string `json:"selection,omitempty"`
 }
 type SpeechPreview struct {
-	CloudProfile *speech.CloudProfile      `json:"cloud_profile,omitempty"`
-	Provider     string                    `json:"provider,omitempty"`
-	Volume       *float64                  `json:"volume,omitempty"`
-	Threads      *int                      `json:"threads,omitempty"`
-	Text         string                    `json:"text"`
-	ModelID      string                    `json:"model_id"`
-	Profile      persistence.SpeechProfile `json:"profile"`
+	ApprovalRevision string                    `json:"approval_revision,omitempty"`
+	CloudProfile     *speech.CloudProfile      `json:"cloud_profile,omitempty"`
+	Provider         string                    `json:"provider,omitempty"`
+	Volume           *float64                  `json:"volume,omitempty"`
+	Threads          *int                      `json:"threads,omitempty"`
+	Text             string                    `json:"text"`
+	ModelID          string                    `json:"model_id"`
+	Profile          persistence.SpeechProfile `json:"profile"`
 }
 type DebateSpeechInput struct {
-	PresetID string `json:"preset_id,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	DebateID string `json:"debate_id"`
-	TurnID   string `json:"turn_id"`
+	ApprovalRevision string `json:"approval_revision,omitempty"`
+	PresetID         string `json:"preset_id,omitempty"`
+	Provider         string `json:"provider,omitempty"`
+	DebateID         string `json:"debate_id"`
+	TurnID           string `json:"turn_id"`
 }
 
 type localSpeech interface {
@@ -194,7 +197,7 @@ func (service *Service) ReadAloud(ctx context.Context, owner string, input Speec
 			}
 			return service.speech.Start(ctx, owner, speech.Request{
 				UseDefault: !local, Answer: true, Provider: input.Provider, RememberProvider: input.RememberProvider,
-				PresetID: input.PresetID, StartSentence: input.StartSentence,
+				PresetID: input.PresetID, StartSentence: input.StartSentence, ApprovalRevision: input.ApprovalRevision,
 				Text: body, RenderedText: input.Selection != "", ConversationID: input.ConversationID,
 			})
 		}
@@ -211,7 +214,11 @@ func (service *Service) PreviewSpeech(ctx context.Context, owner string, input S
 	if (input.Provider != "") != (input.CloudProfile != nil) {
 		return speech.JobStatus{}, errors.New("Choose a speech provider and preview voice together.")
 	}
-	return service.speech.Start(ctx, owner, speech.Request{Provider: input.Provider, CloudPreview: input.CloudProfile, Text: input.Text, RenderedText: true, ModelID: input.ModelID, Profile: &input.Profile, Volume: input.Volume, Threads: input.Threads})
+	return service.speech.Start(ctx, owner, speech.Request{
+		Provider: input.Provider, ApprovalRevision: input.ApprovalRevision, CloudPreview: input.CloudProfile,
+		Text: input.Text, RenderedText: true, ModelID: input.ModelID, Profile: &input.Profile,
+		Volume: input.Volume, Threads: input.Threads,
+	})
 }
 func (service *Service) ReadDebateAloud(ctx context.Context, owner string, input DebateSpeechInput) (speech.JobStatus, error) {
 	if service.speech == nil {
@@ -231,7 +238,10 @@ func (service *Service) ReadDebateAloud(ctx context.Context, owner string, input
 	if turn.State != "completed" || turn.Kind == "summary" {
 		return speech.JobStatus{}, errors.New("Only completed participant turns can be read aloud.")
 	}
-	return service.speech.Start(ctx, owner, speech.Request{UseDefault: true, Provider: input.Provider, PresetID: input.PresetID, Text: turn.Body, ConversationID: input.DebateID})
+	return service.speech.Start(ctx, owner, speech.Request{
+		UseDefault: true, Provider: input.Provider, ApprovalRevision: input.ApprovalRevision,
+		PresetID: input.PresetID, Text: turn.Body, ConversationID: input.DebateID,
+	})
 }
 func (service *Service) SpeechStatus(owner, id string) (speech.JobStatus, error) {
 	if service.speech == nil {

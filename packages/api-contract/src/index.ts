@@ -618,6 +618,7 @@ export interface SpeechConfiguration {
 }
 export type SpeechFormat = "wav" | "mp3" | "m4a";
 export interface AnswerSpeechOptions {
+  approval_revision?: string;
   read_start?: number;
   read_end?: number;
   preset_id?: string;
@@ -640,8 +641,8 @@ export interface SpeechJob {
 }
 export type SpeechPreview =
   | { text: string; model_id: string; profile: SpeechProfile; volume?: number; threads?: number }
-  | { text: string; provider: SpeechProviderId; cloud_profile: CloudSpeechProfile; volume?: number };
-export interface DebateSpeechInput {provider?: SpeechProviderId; debate_id: string; turn_id: string; preset_id?: string}
+  | { text: string; provider: SpeechProviderId; approval_revision?: string; cloud_profile: CloudSpeechProfile; volume?: number };
+export interface DebateSpeechInput {provider?: SpeechProviderId; approval_revision?: string; debate_id: string; turn_id: string; preset_id?: string}
 export interface LocalDocument {
   id: string; name: string; characters: number; chunks: number; model_sha256: string; index_version: string; indexed_at: string;
   needs_reindex?: boolean;

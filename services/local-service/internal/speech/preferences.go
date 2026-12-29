@@ -63,6 +63,11 @@ func validateReadingSettings(s *persistence.SpeechSettings) error {
 // Private Chat answers, Mini Apps and extension readings never inherit a
 // cloud destination. Automatic approval is independent of manual approval.
 func authorizeReading(s persistence.SpeechSettings, input *Request) error {
+	// A dialog or a queued turn may outlive the account it was approved for.
+	// Check explicit destinations before applying a saved manual approval.
+	if input.Provider != "" && input.ApprovalRevision != s.ApprovalRevisions[input.Provider] {
+		return errors.New("The speech key changed. Review Speech settings and start the reading again.")
+	}
 	answer := input.Answer && input.CloudPreview == nil && !input.PreserveOtherReadings && !input.SystemJapanese
 	if input.Streaming && (!input.Auto || s.AutoRead != "streaming") {
 		return errors.New("Automatic reading while generating is disabled.")

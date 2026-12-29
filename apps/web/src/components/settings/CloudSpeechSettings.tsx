@@ -205,7 +205,10 @@ export function CloudSpeechSettings({provider, profile, settings, active, onChan
   const update = (patch: Partial<CloudSpeechProfile>) => onChange({...profile, ...patch});
   const ready = configured && (!provider.voice_required || !!profile.voice_id) && !Object.keys(invalid).length;
   const canPreview = configured && !!speech && !!sample.trim() && !editing && !busy && !keyBusy;
-  const preview = (cloud_profile: CloudSpeechProfile) => speech?.preview({text: sample, provider: id, cloud_profile, volume: settings.volume});
+  const preview = (cloud_profile: CloudSpeechProfile) => speech?.preview({
+    text: sample, provider: id, cloud_profile, volume: settings.volume,
+    approval_revision: settings.approval_revisions?.[id],
+  });
   function selectVoice(field: VoiceField, input: string) {
     const voice = parseSpeechVoice(id, input);
     if (voice === undefined) {

@@ -69,6 +69,7 @@ type Request struct {
 	UseDefault            bool          `json:"-"`
 	Answer                bool          `json:"-"`
 	RememberProvider      bool          `json:"-"`
+	ApprovalRevision      string        `json:"-"`
 	Provider              string        `json:"-"`
 	CloudPreview          *CloudProfile `json:"-"`
 	VoiceID               string

@@ -25,6 +25,7 @@ export type SpeechResult = "finished" | "stopped" | "failed";
 type ReadingDecision = "cancel" | "once" | "remember";
 type AutomaticOptions = {
   provider?: SpeechProviderId;
+  approval_revision?: string;
   streaming?: boolean;
   generation_id: string;
   read_start?: number;
@@ -119,7 +120,7 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
   callbacks.current = {onDiscover, onSettings};
   const [confirmation, setConfirmation] = useState<{name: string; content: string; remember?: boolean}>();
   const decision = useRef<((choice: ReadingDecision) => void) | undefined>(undefined);
-  const debateProvider = useRef<SpeechProviderId | undefined>(undefined);
+  const debateProvider = useRef<{provider: SpeechProviderId; approval_revision?: string} | undefined>(undefined);
   const decide = useCallback((choice: ReadingDecision) => {
     const resolve = decision.current;
     decision.current = undefined;
@@ -199,14 +200,17 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
     decide("cancel");
     setConfirmation({name: provider.name, content, remember: kind === "answer" ? false : undefined});
     const choice = await new Promise<ReadingDecision>(resolve => { decision.current = resolve; });
-    if (choice !== "cancel" && version === epoch.current) return {id: provider.id, remember: choice === "remember"};
+    if (choice !== "cancel" && version === epoch.current) return {
+      id: provider.id, remember: choice === "remember", revision: config.settings.approval_revisions?.[provider.id],
+    };
   }
 
   async function readAnswer(source: AnswerSource, selection?: string, options?: AnswerSpeechOptions) {
     const version = epoch.current;
-    const request = (provider?: SpeechProviderId, remember = false) => {
+    const request = (provider?: SpeechProviderId, remember = false, revision?: string) => {
       const { conversationId, messageId } = source;
-      if (options) return api.readAnswer(conversationId, messageId, selection, provider, remember, options);
+      const confirmed = revision ? {...options, approval_revision: revision} : options;
+      if (confirmed) return api.readAnswer(conversationId, messageId, selection, provider, remember, confirmed);
       if (provider) return api.readAnswer(conversationId, messageId, selection, provider, remember);
       return api.readAnswer(conversationId, messageId, selection);
     };
@@ -218,7 +222,7 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
       if (!(error instanceof LocalServiceError) || error.envelope.error.code !== "speech_confirmation_required") throw error;
       const config = await api.getSpeechConfiguration();
       const provider = await confirmProvider(config, selection ? "the selected text" : "this answer", version, "answer");
-      if (provider && version === epoch.current) return request(provider.id, provider.remember);
+      if (provider && version === epoch.current) return request(provider.id, provider.remember, provider.revision);
     }
   }
 
@@ -331,7 +335,7 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
     if (settings.provider) {
       const provider = await confirmProvider(configuration, "each new completed model turn while debate read aloud is on", version, "debate");
       if (!provider || version !== epoch.current) return false;
-      debateProvider.current = provider.id;
+      debateProvider.current = {provider: provider.id, approval_revision: provider.revision};
       return true;
     }
     const choices=settings.mode==="manual"?models.filter(model=>model.id===settings.model_id):models.filter(model=>
@@ -379,6 +383,7 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
     // instead of accumulating copies of a growing answer while waiting.
     const reference = {...source, body: ""};
     if (options.streaming && last?.id === id && last.options.provider === options.provider &&
+        last.options.approval_revision === options.approval_revision &&
         last.options.streaming && last.options.read_end === options.read_start) {
       last.options = {...last.options, read_end: options.read_end};
       last.source = reference;
@@ -448,7 +453,7 @@ export function LocalSpeechProvider({children, conversationId, settings, onDisco
     },
     readDebateTurn: (debateId, turnId, label, id, title) => begin(() => api.readDebateTurn({
       debate_id: debateId, turn_id: turnId, ...(id ? {preset_id: id} : {}),
-      ...(debateProvider.current ? {provider: debateProvider.current} : {}),
+      ...debateProvider.current,
     }), {kind: "debate", sourceId: turnId, label, title, presetId: id}),
     ensureReady,
     preview: input => void begin(() => api.previewSpeech(input), {kind: "preview"}),

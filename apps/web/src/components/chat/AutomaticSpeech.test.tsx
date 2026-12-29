@@ -8,7 +8,7 @@ import {AutomaticSpeech, readySpeechPrefix} from "./AutomaticSpeech";
 
 const control = vi.hoisted(() => ({
   enqueue:vi.fn(), cancelAutomatic:vi.fn(),
-  settings:{auto_read:"streaming",provider:"fish-audio",cloud_profiles:{"fish-audio":{auto_read_approved:true}}},
+  settings:{auto_read:"streaming",provider:"fish-audio",approval_revisions:{"fish-audio":"active-account"},cloud_profiles:{"fish-audio":{auto_read_approved:true}}},
 }));
 vi.mock("./LocalSpeech",()=>({useLocalSpeech:()=>control}));
 afterEach(()=>{
@@ -41,7 +41,7 @@ test("queues just stable ranges and the final tail without sending browser text"
   send("completed",first+" Last.");
   send("completed",first+" Last.");
   expect(control.enqueue).toHaveBeenCalledTimes(2);
-  const common={generation_id:id,provider:"fish-audio",streaming:true};
+  const common={generation_id:id,provider:"fish-audio",approval_revision:"active-account",streaming:true};
   expect(control.enqueue.mock.calls[0][1]).toEqual({...common,read_start:0,read_end:Array.from(first).length});
   expect(control.enqueue.mock.calls[1][1]).toEqual({...common,read_start:Array.from(first).length});
   expect(control.enqueue.mock.calls[0][0].body).toBe("");
@@ -63,7 +63,7 @@ test("waits for a verified completion",()=>{
   send("streaming","Not ready. ");
   expect(control.enqueue).not.toHaveBeenCalled();
   send("completed","Ready.");
-  expect(control.enqueue.mock.calls[0][1]).toEqual({generation_id:id,provider:"fish-audio"});
+  expect(control.enqueue.mock.calls[0][1]).toEqual({generation_id:id,provider:"fish-audio",approval_revision:"active-account"});
 });
 test("cancels a failed stream and never speaks a late completion",()=>{
   const {send,id}=open();
