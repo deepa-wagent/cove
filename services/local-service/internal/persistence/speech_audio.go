@@ -13,6 +13,9 @@ import (
 // SpeechAudio retains only bounded, private, short-lived synthesized waveforms.
 type SpeechAudio struct{ Root string }
 
+// A single passage can now arrive in multiple PCM chunks.
+const MaxSpeechAudioChunks = 2048
+
 var speechJobIdentity = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func (files SpeechAudio) job(id string) (string, error) {
@@ -33,7 +36,7 @@ func (files SpeechAudio) Write(id string, index int, bytes []byte) error {
 	if err != nil {
 		return err
 	}
-	if index < 0 || index >= 128 || len(bytes) > 12<<20 {
+	if index < 0 || index >= MaxSpeechAudioChunks || len(bytes) > 12<<20 {
 		return errors.New("speech audio chunk exceeds its limit")
 	}
 	return os.WriteFile(filepath.Join(directory, fmt.Sprintf("%02d.wav", index)), bytes, 0600)
@@ -43,7 +46,7 @@ func (files SpeechAudio) Read(id string, index int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if index < 0 || index >= 128 {
+	if index < 0 || index >= MaxSpeechAudioChunks {
 		return nil, errors.New("invalid speech chunk")
 	}
 	return os.ReadFile(filepath.Join(directory, fmt.Sprintf("%02d.wav", index)))

@@ -21,7 +21,7 @@ import (
 
 const systemProxySupported = true
 
-func nativeProxies(result C.CoveDownloadProxies) ([]*url.URL, bool, error) {
+func nativeProxies(result C.CoveDownloadProxies, allowExplicit bool) ([]*url.URL, bool, error) {
 	defer C.cove_download_free_proxies(result)
 	if result.failed != 0 || result.count == 0 {
 		return nil, true, errors.New("System proxy resolution failed.")
@@ -38,10 +38,32 @@ func nativeProxies(result C.CoveDownloadProxies) ([]*url.URL, bool, error) {
 		}
 		routes[index] = &url.URL{Scheme: scheme, Host: net.JoinHostPort(C.GoString(route.host), strconv.Itoa(int(route.port)))}
 	}
+	if result.pac_unavailable != 0 {
+		return explicitSystemProxies(routes, allowExplicit)
+	}
 	return routes, result.configured != 0, nil
 }
 
+func explicitSystemProxies(routes []*url.URL, allowed bool) ([]*url.URL, bool, error) {
+	var proxies []*url.URL
+	if allowed {
+		for _, route := range routes {
+			if route != nil {
+				proxies = append(proxies, route)
+			}
+		}
+	}
+	if len(proxies) == 0 {
+		return nil, true, errors.New("System proxy resolution failed.")
+	}
+	return proxies, true, nil
+}
+
 func systemProxy(ctx context.Context, target *url.URL) ([]*url.URL, bool, error) {
+	return resolveSystemProxy(ctx, target, false)
+}
+
+func resolveSystemProxy(ctx context.Context, target *url.URL, allowExplicit bool) ([]*url.URL, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, true, err
 	}
@@ -51,7 +73,7 @@ func systemProxy(ctx context.Context, target *url.URL) ([]*url.URL, bool, error)
 	}
 	text := C.CString(target.String())
 	defer C.free(unsafe.Pointer(text))
-	proxy, configured, err := nativeProxies(C.cove_download_system_proxy(text, C.double(timeout.Seconds())))
+	proxy, configured, err := nativeProxies(C.cove_download_system_proxy(text, C.double(timeout.Seconds())), allowExplicit)
 	if ctx.Err() != nil {
 		return nil, true, ctx.Err()
 	}
@@ -62,5 +84,5 @@ func proxyForPAC(script string, target *url.URL) ([]*url.URL, bool, error) {
 	source, text := C.CString(script), C.CString(target.String())
 	defer C.free(unsafe.Pointer(source))
 	defer C.free(unsafe.Pointer(text))
-	return nativeProxies(C.cove_download_pac_proxy(source, text))
+	return nativeProxies(C.cove_download_pac_proxy(source, text), false)
 }

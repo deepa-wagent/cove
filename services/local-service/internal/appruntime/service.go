@@ -570,7 +570,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	}
 	if s.Tasks != nil {
 		if s.Chat != nil {
-			rows, err := s.Chat.ListProjectedAppTasks(ctx, s.Tasks, owner)
+			rows, err := s.Chat.ListRuntimeTasks(ctx, owner)
 			if err != nil {
 				return err
 			}

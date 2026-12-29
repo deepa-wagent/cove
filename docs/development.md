@@ -315,6 +315,8 @@ Local speech adds a `build-speech-runtime` step to `build-service`. The pinned b
 
 After building web assets and an isolated Local Service executable, run `COVE_BROWSER_SCENARIO=local-capabilities node apps/web/e2e/acceptance.mjs`. `COVE_BROWSER_SERVICE_BIN` can select the isolated executable. The scenario uses disposable data and verifies speech draft retention, empty preview editing, similarity controls, and desktop/mobile layouts. Native model inference and audio quality remain separate opt-in gates.
 
+For a real offline playback check, point `COVE_TEST_SPEECH_MODELS` at an installed model directory containing Kitten Nano and Melo Chinese/English. Set `COVE_SPEECH_RUNTIME` to the absolute path of the bundled speech workers. Run `COVE_BROWSER_SCENARIO=speech-playback node apps/web/e2e/acceptance.mjs` with `COVE_BROWSER_SERVICE_BIN` set to the built service. The scenario copies those two bundles into a disposable profile, uses a loopback chat fixture and checks live ranges, mixed-language synthesis, replay, cache hits and three export formats in a muted browser.
+
 ## Mini App authors
 
 Normal startup uses the App-owned browser runtime and retires the declarative

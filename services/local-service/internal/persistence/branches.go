@@ -10,6 +10,10 @@ import (
 
 var ErrInvalidBranch = errors.New("the edited turn must be terminal and belong to the source conversation")
 
+func (store *SQLiteStore) LoadConversationBranch(ctx context.Context, id string) (*ConversationBranch, error) {
+	return loadConversationBranch(ctx, store.db, id)
+}
+
 func loadConversationBranch(ctx context.Context, db batchReader, id string) (*ConversationBranch, error) {
 	var branch ConversationBranch
 	err := db.QueryRowContext(ctx, `SELECT source_conversation_id, source_batch_id, source_title FROM conversation_branches WHERE conversation_id = ?`, id).Scan(&branch.SourceConversationID, &branch.SourceBatchID, &branch.SourceTitle)

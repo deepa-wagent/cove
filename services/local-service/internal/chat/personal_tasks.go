@@ -123,13 +123,13 @@ func (s *Service) Recall(ctx context.Context, scope SuggestionScope, terms []str
 
 // The user has opened a local text step. No source text is needed to prepare it.
 func (s *Service) PrepareLocalTaskModel(ctx context.Context, modelID string) bool {
-	return s.localModels != nil && !s.HasActiveGenerationBatch() && s.localModels.PrepareTaskModel(ctx, modelID)
+	return s.localModels != nil && !s.localModelInUse("") && s.localModels.PrepareTaskModel(ctx, modelID)
 }
 
 // A task step is foreground-only. The output is editable text, never an action.
 func (s *Service) TransformLocal(ctx context.Context, modelID, instruction, source string) (string, error) {
 	model, err := localmodels.Lookup(modelID)
-	if err != nil || model.Role != "chat" || s.localModels == nil || !s.localModels.Installed(modelID) || s.HasActiveGenerationBatch() {
+	if err != nil || model.Role != "chat" || s.localModels == nil || !s.localModels.Installed(modelID) {
 		return "", ErrLocalStep
 	}
 	if strings.TrimSpace(instruction) == "" || strings.TrimSpace(source) == "" || utf8.RuneCountInString(instruction) > 1000 || utf8.RuneCountInString(source) > 6000 || strings.ContainsRune(instruction+source, 0) {

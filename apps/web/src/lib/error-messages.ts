@@ -8,7 +8,7 @@ export function generationErrorMessage(
 ): string {
   if (error instanceof LocalServiceError) {
     if (error.envelope.error.code === "task_save_pending")
-      return "An app result is waiting to be saved. Open Activity to retry saving or discard its unsaved output before starting another app task.";
+      return "An app result is waiting to be saved. Open Activity to retry saving or discard its unsaved output before starting another task in this app.";
     if (
       error.envelope.error.code === "private_project" ||
       error.envelope.error.code === "review_cancelled" ||
@@ -17,6 +17,8 @@ export function generationErrorMessage(
       error.envelope.error.code === "app_scope_changed" ||
       error.envelope.error.code === "app_proposal_invalid" ||
       error.envelope.error.code === "mini_app_task_in_progress" ||
+      error.envelope.error.code === "generation_batch_in_progress" ||
+      error.envelope.error.code === "generation_request_conflict" ||
       error.envelope.error.code === "invalid_attachment" ||
       error.envelope.error.code === "web_search_changed" ||
       error.envelope.error.code === "web_search_unconfigured" ||

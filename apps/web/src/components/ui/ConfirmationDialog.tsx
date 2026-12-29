@@ -9,12 +9,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { TriangleAlert } from "lucide-react";
-import { useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 
 export function ConfirmationDialog({
   open,
   title,
   description,
+  children,
   confirmLabel,
   cancelLabel,
   confirmDisabled = false,
@@ -28,6 +29,7 @@ export function ConfirmationDialog({
   open: boolean;
   title: string;
   description: string;
+  children?: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
   confirmDisabled?: boolean;
@@ -70,6 +72,7 @@ export function ConfirmationDialog({
           </div>
           <DialogTitle as="h2">{title}</DialogTitle>
           <p id={descriptionId} className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap break-words">{description}</p>
+          {children}
           <div className={dialogStyles.conversationDialog_actions}>
             <Button
               variant="outline"

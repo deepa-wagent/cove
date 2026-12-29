@@ -10,17 +10,39 @@ export async function runLocalCapabilitiesAcceptance({ api, cdp, evaluate, until
     await evaluate("document.querySelector('[data-local-action]')?.removeAttribute('data-local-action')");
   }
   await click('button[aria-label="Settings"]');
-  await click('#settings-tab-local-models');
-  await button('Speech');
+  await click('#settings-tab-speech');
   await until("!!document.querySelector('[role=slider][aria-label=\"Speech volume\"]')");
+  assert(await evaluate("!document.querySelector('[aria-label=\"Local capability views\"]')"));
+  await snapshot('speech-providers-desktop');
+  for (const [name, key] of [['ElevenLabs', 'API key'], ['AnyToSpeech', 'Integration key'], ['Fish Audio', 'API key']]) {
+    await click(`button[aria-label="${name}"]`);
+    await until(`!!document.querySelector('input[type=password][aria-label="${name} ${key}"]')`);
+    assert(await evaluate(`document.querySelector('button[aria-label="${name}"]').getAttribute('aria-pressed')==='true'`));
+  }
+  await until(`!!document.querySelector('input[aria-label="Voice model ID"]')`);
+  await fill('input[aria-label="Voice model ID"]', 'fixture-voice');
+  assert(await evaluate(`!!document.querySelector('[role="slider"][aria-label="Reading speed"]')`));
+  assert(await evaluate(`!!document.querySelector('[role="combobox"][aria-label="Speech model"]')`));
+  assert(await evaluate(`!!document.querySelector('[role="combobox"][aria-label="Latency"]')`));
+  await snapshot('speech-connect-desktop');
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await evaluate(`document.querySelector('input[aria-label="Voice model ID"]').scrollIntoView({block: "center", behavior: "instant"})`);
+  await snapshot('speech-connect-mobile');
+  assert.equal(await evaluate(`document.querySelector('input[aria-label="Voice model ID"]').value`), 'fixture-voice');
+  assert(await evaluate(`document.querySelector('[aria-label="Speech settings"]').scrollWidth<=innerWidth`));
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await click('[aria-label="Speech provider"] button[aria-label="On this Mac"]');
+  await until("!!document.querySelector('textarea[aria-label=\"Voice preview text\"]')");
+  await evaluate(`document.querySelector('[aria-label="Speech volume"]').scrollIntoView({block: "center", behavior: "instant"})`);
   await click('[role="slider"][aria-label="Speech volume"]');
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home' });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home' });
   await until("document.querySelector('[role=slider][aria-label=\"Speech volume\"]').getAttribute('aria-valuenow')==='0'");
   await fill('textarea[aria-label="Voice preview text"]', '');
   assert.equal(await evaluate("document.querySelector('textarea[aria-label=\"Voice preview text\"]').value"), '');
-  await button('Installed');
+  await click('#settings-tab-local-models');
   await button('Speech');
+  await until("document.querySelector('#settings-tab-speech').getAttribute('aria-selected')==='true'");
   assert.equal(await evaluate("document.querySelector('[role=slider][aria-label=\"Speech volume\"]').getAttribute('aria-valuenow')"), '0');
   assert.equal(await evaluate("document.querySelector('textarea[aria-label=\"Voice preview text\"]').value"), '');
   assert.equal((await api('/api/speech/settings')).settings.volume, 0.9, 'Editing the draft changed saved preferences');

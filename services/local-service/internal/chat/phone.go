@@ -26,9 +26,6 @@ func (s *Service) OpenPhoneThread(ctx context.Context, model string, revoke cont
 	if s.phone != nil {
 		return nil, ErrGenerationInProgress
 	}
-	if err := s.requireGenerationIdle(ctx); err != nil {
-		return nil, err
-	}
 	conversation, err := s.store.CreateConversation(ctx, "")
 	if err != nil {
 		return nil, err

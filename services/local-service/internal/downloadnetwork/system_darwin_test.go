@@ -73,3 +73,19 @@ func TestNativePACResolution(t *testing.T) {
 		t.Fatal("invalid PAC accepted")
 	}
 }
+
+func TestUnavailablePACOnlyAllowsExplicitProxiesForOptedInClients(t *testing.T) {
+	local, _ := url.Parse("http://127.0.0.1:7890")
+	backup, _ := url.Parse("socks5://127.0.0.1:7888")
+	routes := []*url.URL{nil, local, backup, nil}
+	got, configured, err := explicitSystemProxies(routes, true)
+	if err != nil || !configured || !reflect.DeepEqual(got, []*url.URL{local, backup}) {
+		t.Fatal("expected explicit proxies in system order without direct fallback")
+	}
+	if _, _, err := explicitSystemProxies(routes, false); err == nil {
+		t.Fatal("unavailable PAC must still fail closed for downloads")
+	}
+	if _, _, err := explicitSystemProxies([]*url.URL{nil}, true); err == nil {
+		t.Fatal("unavailable PAC must not silently bypass the system proxy")
+	}
+}

@@ -91,7 +91,7 @@ func writeProjectError(w http.ResponseWriter, err error) {
 	case errors.Is(err, chat.ErrProjectLocalExit):
 		writeError(w, 409, "project_local_exit", err.Error())
 	case errors.Is(err, chat.ErrGenerationBatchInProgress), errors.Is(err, chat.ErrGenerationInProgress):
-		writeError(w, 409, "project_busy", "The service has active work. Stop active generations or pause running debates before moving a conversation or dissolving a project.")
+		writeError(w, 409, "project_busy", "Finish active replies in the affected conversations or close their phone sessions before changing project membership.")
 	case errors.Is(err, persistence.ErrProjectChanged):
 		writeError(w, 409, "project_context_changed", "Project context changed. Refresh the project and review your preserved draft.")
 	case errors.Is(err, persistence.ErrInvalidProject):

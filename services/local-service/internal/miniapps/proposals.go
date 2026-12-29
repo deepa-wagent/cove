@@ -160,11 +160,3 @@ func appActionDefinitions(instance Instance, pkg Package, ids []string, surface 
 	out.Normalize = func(body string) (string, error) { return normalizeProposal(body, aliases, pkg) }
 	return out, nil
 }
-
-func (s *Service) AppName(ctx context.Context, id string) string {
-	instance, err := s.Instance(ctx, id)
-	if err != nil {
-		return ""
-	}
-	return instance.Name
-}

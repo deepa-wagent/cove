@@ -35,7 +35,7 @@ type BrowserAppContext struct {
 	Prompt    string                       `json:"prompt"`
 }
 
-func (s *Service) beginBrowserAppTask(ctx context.Context, in AppTaskInput, snapshot persistence.ProviderSnapshot, maxTokens *int) (persistence.AppTask, error) {
+func (s *Service) beginBrowserAppTask(ctx context.Context, w *appTaskWorker, in AppTaskInput, snapshot persistence.ProviderSnapshot, maxTokens *int) (persistence.AppTask, error) {
 	store, ok := s.store.(browserAppStore)
 	if !ok {
 		return persistence.AppTask{}, ErrAppBrowserModel
@@ -43,17 +43,14 @@ func (s *Service) beginBrowserAppTask(ctx context.Context, in AppTaskInput, snap
 	if err := store.BeginBrowserAppTask(ctx, in.Instance, in.ID, in.Fingerprint, in.Request, snapshot); err != nil {
 		return persistence.AppTask{}, err
 	}
-	run, cancel := context.WithTimeout(context.Background(), s.secureTimeout)
+	run, cancel := context.WithTimeout(in.lifetime(), s.secureTimeout)
 	browser := &browserAppTask{maxTokens: maxTokens, ctx: run, owner: in.BrowserOwner, fingerprint: in.Fingerprint, snapshot: snapshot, prompt: in.Prompt}
-	done := make(chan struct{})
-	w := &s.appTask
-	w.Lock()
-	w.instance, w.id, w.cancel, w.done, w.browser = in.Instance, in.ID, cancel, done, browser
-	w.Unlock()
+	w.browser = browser
+	w.start(in.ID, "", cancel)
 	go func() {
 		<-run.Done()
-		w.Lock()
-		defer w.Unlock()
+		w := s.appTask.lock(in.Instance)
+		defer w.unlock()
 		if w.browser != browser {
 			return
 		} // accepted settlement already closed the slot
@@ -61,18 +58,12 @@ func (s *Service) beginBrowserAppTask(ctx context.Context, in AppTaskInput, snap
 		if errors.Is(run.Err(), context.DeadlineExceeded) {
 			state, detail = "failed", "The browser did not complete verification before the task expired."
 		}
-		s.settleAppTaskLocked(store, appTaskSettlement{instance: in.Instance, id: in.ID, fingerprint: in.Fingerprint, state: state, detail: detail})
-		w.releaseBrowser()
+		w.settleAppTaskLocked(store, appTaskSettlement{instance: in.Instance, id: in.ID, fingerprint: in.Fingerprint, state: state, detail: detail})
+		w.release()
 	}()
 	return persistence.AppTask{ID: in.ID, State: "running", Browser: true, Snapshot: &snapshot}, nil
 }
 
-// Caller holds the worker lock. A closed claim is never eligible for another provider call.
-func (w *appTaskWorker) releaseBrowser() {
-	w.cancel()
-	close(w.done)
-	w.instance, w.id, w.cancel, w.done, w.browser = "", "", nil, nil, nil
-}
 func (w *appTaskWorker) ownedBrowser(instance, id, owner string) (*browserAppTask, error) {
 	b := w.browser
 	if b == nil || w.instance != instance || w.id != id || b.ctx.Err() != nil || b.owner == "" || b.owner != owner {
@@ -84,9 +75,8 @@ func (s *Service) ClaimAppBrowser(instance, id, owner, claim string) (BrowserApp
 	if _, err := uuid.Parse(claim); err != nil {
 		return BrowserAppContext{}, ErrAppVerification
 	}
-	w := &s.appTask
-	w.Lock()
-	defer w.Unlock()
+	w := s.appTask.lock(instance)
+	defer w.unlock()
 	b, err := w.ownedBrowser(instance, id, owner)
 	if err != nil {
 		return BrowserAppContext{}, err
@@ -98,9 +88,8 @@ func (s *Service) ClaimAppBrowser(instance, id, owner, claim string) (BrowserApp
 	return BrowserAppContext{Snapshot: b.snapshot, Prompt: b.prompt, MaxTokens: b.maxTokens}, nil
 }
 func (s *Service) ProgressAppBrowser(instance, id, owner, claim, phase string) error {
-	w := &s.appTask
-	w.Lock()
-	defer w.Unlock()
+	w := s.appTask.lock(instance)
+	defer w.unlock()
 	b, err := w.ownedBrowser(instance, id, owner)
 	if err != nil {
 		return err
@@ -138,9 +127,8 @@ func (s *Service) AcknowledgeAppBrowserSettlement(ctx context.Context, instance,
 }
 
 func (s *Service) SettleAppBrowser(ctx context.Context, instance, id, owner string, input DebateBrowserResult) error {
-	w := &s.appTask
-	w.Lock()
-	defer w.Unlock()
+	w := s.appTask.lock(instance)
+	defer w.unlock()
 	receipt, err := appBrowserReceipt(instance, id, owner, input)
 	if err != nil {
 		return err
@@ -152,7 +140,7 @@ func (s *Service) SettleAppBrowser(ctx context.Context, instance, id, owner stri
 	if accepted {
 		// A previous update may have committed before its caller lost the response.
 		if w.browser != nil && w.instance == instance && w.id == id {
-			w.releaseBrowser()
+			w.release()
 		}
 		return nil
 	}
@@ -186,10 +174,10 @@ func (s *Service) SettleAppBrowser(ctx context.Context, instance, id, owner stri
 		v.VerifiedAt = &now
 		state, body, detail = "completed", input.Body, ""
 	}
-	if err = s.settleAppTaskLocked(s.store.(browserAppStore), appTaskSettlement{instance: instance, id: id, fingerprint: b.fingerprint, state: state, result: body, detail: detail, verification: &v, receipt: receipt}); err != nil {
-		w.releaseBrowser()
+	if err = w.settleAppTaskLocked(s.store.(browserAppStore), appTaskSettlement{instance: instance, id: id, fingerprint: b.fingerprint, state: state, result: body, detail: detail, verification: &v, receipt: receipt}); err != nil {
+		w.release()
 		return ErrAppTaskSavePending
 	}
-	w.releaseBrowser()
+	w.release()
 	return nil
 }

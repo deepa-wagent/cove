@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -26,21 +26,31 @@ func (err *ModelRequiredError) Error() string {
 }
 
 type JobStatus struct {
-	ID           string  `json:"id"`
-	State        string  `json:"state"`
-	ModelID      string  `json:"model_id"`
-	ModelName    string  `json:"model_name"`
-	VoiceName    string  `json:"voice_name"`
-	Language     string  `json:"language"`
-	ReadyChunks  int     `json:"ready_chunks"`
-	TotalChunks  int     `json:"total_chunks"`
-	Characters   int     `json:"characters"`
-	PlaybackRate float64 `json:"playback_rate"`
-	Volume       float64 `json:"volume"`
-	Error        string  `json:"error,omitempty"`
+	Cached            bool     `json:"cached,omitempty"`
+	Sentences         []string `json:"sentences,omitempty"`
+	StartSentence     int      `json:"start_sentence,omitempty"`
+	ChunkSentences    []int    `json:"chunk_sentences,omitempty"`
+	ChunkEndSentences []int    `json:"chunk_end_sentences,omitempty"`
+	ChunkDurationsMS  []int    `json:"chunk_durations_ms,omitempty"`
+	Provider          string   `json:"provider,omitempty"`
+	ID                string   `json:"id"`
+	State             string   `json:"state"`
+	ModelID           string   `json:"model_id"`
+	ModelName         string   `json:"model_name"`
+	VoiceName         string   `json:"voice_name"`
+	Language          string   `json:"language"`
+	ReadyChunks       int      `json:"ready_chunks"`
+	TotalChunks       int      `json:"total_chunks"`
+	Characters        int      `json:"characters"`
+	PlaybackRate      float64  `json:"playback_rate"`
+	Volume            float64  `json:"volume"`
+	Error             string   `json:"error,omitempty"`
 }
 type Job struct {
 	JobStatus
+	models                map[string]bool
+	keys                  []cacheKey
+	auto, streaming       bool
 	owner, conversationID string
 	cancel                context.CancelFunc
 	done                  chan struct{}
@@ -49,6 +59,19 @@ type Job struct {
 	cleanupPending        bool
 }
 type Request struct {
+	ReadStart     int    `json:"-"`
+	ReadEnd       int    `json:"-"`
+	Auto          bool   `json:"-"`
+	Streaming     bool   `json:"-"`
+	PresetID      string `json:"-"`
+	StartSentence int    `json:"-"`
+	// Only desktop answers and Debate may opt in to the saved provider.
+	UseDefault            bool          `json:"-"`
+	Answer                bool          `json:"-"`
+	RememberProvider      bool          `json:"-"`
+	ApprovalRevision      string        `json:"-"`
+	Provider              string        `json:"-"`
+	CloudPreview          *CloudProfile `json:"-"`
 	VoiceID               string
 	SystemJapanese        bool
 	Volume                *float64
@@ -130,10 +153,11 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 	if err := ctx.Err(); err != nil {
 		return JobStatus{}, err
 	}
-	settings, err := manager.Settings(ctx)
+	saved, err := manager.Settings(ctx)
 	if err != nil {
 		return JobStatus{}, err
 	}
+	settings := saved
 	if input.Volume != nil {
 		settings.Volume = *input.Volume
 	}
@@ -143,82 +167,26 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 	if err := ValidateSettings(&settings); err != nil {
 		return JobStatus{}, err
 	}
-	text, err := PlainText(input.Text, settings.IncludeCode)
-	if input.RenderedText {
+	var text string
+	if input.Streaming {
+		text, err = automaticPassage(input.Text, input.ReadStart, input.ReadEnd, settings.IncludeCode)
+	} else if input.RenderedText {
 		text, err = selectionText(input.Text)
+	} else {
+		text, err = PlainText(input.Text, settings.IncludeCode)
 	}
 	if err != nil {
 		return JobStatus{}, err
 	}
-	selected := input.ModelID
-	if selected == "" && settings.Mode == "manual" {
-		selected = settings.ModelID
+	if err := authorizeReading(settings, &input); err != nil {
+		return JobStatus{}, err
 	}
-	language := readingLanguage(text, selected)
-	if input.Language != "" {
-		switch input.Language {
-		case "en", "zh", "ja":
-			language = input.Language
-			if input.ModelID == "" && settings.Mode == "manual" {
-				model, lookupErr := Lookup(settings.ModelID)
-				if lookupErr != nil || !model.Supports(language) {
-					settings.Mode = "auto"
-				}
-			}
-		default:
-			return JobStatus{}, errors.New("Choose English, Chinese, or Japanese narration.")
-		}
+	parts, sentences, err := manager.passages(ctx, settings, input, owner, text)
+	if err != nil {
+		return JobStatus{}, err
 	}
-	var model Model
-	var voice Voice
-	var profile persistence.SpeechProfile
-	if input.SystemJapanese {
-		language = "ja"
-		voice, err = installedJapaneseVoice(ctx)
-		if err != nil {
-			return JobStatus{}, err
-		}
-		model.ID = "macos-ja"
-		model.Name = "macOS Japanese speech"
-	} else {
-		model, err = manager.choose(settings, language, input.ModelID)
-		if err != nil {
-			return JobStatus{}, err
-		}
-		if !manager.RuntimeReady(model) {
-			return JobStatus{}, errors.New("The bundled local speech runtime is unavailable on this Mac.")
-		}
-		profile = settings.Profiles[model.ID]
-		if input.Profile != nil {
-			profile = *input.Profile
-			settings.Profiles[model.ID] = profile
-			if err = ValidateSettings(&settings); err != nil {
-				return JobStatus{}, err
-			}
-		}
-		if input.AbsoluteSpeed != 0 {
-			profile.Speed = math.Max(0.5, math.Min(2, input.AbsoluteSpeed))
-		} else if input.SpeedMultiplier != 0 {
-			profile.Speed = math.Max(0.5, math.Min(2, profile.Speed*input.SpeedMultiplier))
-		}
-		if input.VoiceID != "" {
-			if _, ok := model.Voice(input.VoiceID); !ok {
-				return JobStatus{}, errors.New("Choose a voice available for this speech model.")
-			}
-			profile.VoiceID = input.VoiceID
-		}
-		voice, _ = model.Voice(profile.VoiceID)
-		if input.Language != "" && voice.Language != "" && voice.Language != language {
-			for _, candidate := range model.Voices {
-				if candidate.Language == language {
-					if input.VoiceID != "" {
-						return JobStatus{}, errors.New("Choose a voice that supports the selected narration language.")
-					}
-					voice = candidate
-					break
-				}
-			}
-		}
+	if manager.ctx.Err() != nil {
+		return JobStatus{}, errors.New("Local speech has stopped.")
 	}
 	if input.PreserveOtherReadings {
 		// An app cannot interrupt a reading in Chat or discard its WAV download.
@@ -236,6 +204,36 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 			return JobStatus{}, errors.New("Another reading is in progress. Finish it before starting this reading.")
 		}
 	}
+	if input.RememberProvider {
+		// The operations lock keeps the validated destination stable. Persist
+		// the saved profile without this job's voice or volume overrides.
+		profile := saved.CloudProfiles[input.Provider]
+		profile.SkipAnswerConfirmation = true
+		saved.CloudProfiles[input.Provider] = profile
+		if err := manager.store.SaveSpeechSettings(ctx, saved); err != nil {
+			return JobStatus{}, errors.New("Could not remember your choice. Try again or confirm just this reading.")
+		}
+	}
+	keys := make([]cacheKey, len(parts))
+	models := map[string]bool{}
+	for i, p := range parts {
+		keys[i] = p.key
+		models[p.model.ID] = true
+	}
+	// A repeated click while synthesis is in flight joins the existing job.
+	// Admission and consent checks above still apply to every caller.
+	manager.mu.Lock()
+	active := manager.active
+	if keys[0].owner != "" && active != nil && !active.cleanupPending &&
+		active.auto == input.Auto && active.streaming == input.Streaming &&
+		active.StartSentence == input.StartSentence && active.Volume == settings.Volume &&
+		slices.Equal(active.keys, keys) && slices.Equal(active.Sentences, sentences) {
+		active.accessed = time.Now()
+		status := active.snapshot()
+		manager.mu.Unlock()
+		return status, nil
+	}
+	manager.mu.Unlock()
 	if err = manager.cancelMatching(ctx, func(job *Job) bool { return !input.PreserveOtherReadings || job.owner == owner }); err != nil {
 		return JobStatus{}, err
 	}
@@ -244,56 +242,41 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 		return JobStatus{}, err
 	}
 	id := hex.EncodeToString(random[:])
-	parts := splitText(text)
-	if len(parts) > 128 {
-		return JobStatus{}, errors.New("This answer is too long for one reading. Select a shorter passage.")
-	}
 	if err = manager.audio.Create(id); err != nil {
 		return JobStatus{}, err
 	}
 	jobCtx, cancel := context.WithTimeout(manager.ctx, 5*time.Minute)
-	status := JobStatus{ID: id, State: "preparing", ModelID: model.ID, ModelName: model.Name, VoiceName: voice.Name, Language: language, TotalChunks: len(parts), Characters: utf8.RuneCountInString(text), PlaybackRate: 1, Volume: settings.Volume}
-	if model.Engine == "pocket" {
-		status.PlaybackRate = profile.Speed
+	first := parts[0]
+	status := JobStatus{
+		ID: id, Provider: input.Provider, State: "preparing", ModelID: first.model.ID, ModelName: first.model.Name,
+		VoiceName: first.voice.Name, Language: first.language, TotalChunks: len(parts),
+		Characters: utf8.RuneCountInString(text), PlaybackRate: 1, Volume: settings.Volume,
+		Sentences: sentences, StartSentence: input.StartSentence, Cached: true,
 	}
-	job := &Job{JobStatus: status, owner: owner, conversationID: input.ConversationID, cancel: cancel, done: make(chan struct{}), accessed: time.Now()}
+	if first.model.Engine == "pocket" && len(models) == 1 {
+		status.PlaybackRate = first.profile.Speed
+	}
+	job := &Job{JobStatus: status, owner: owner, conversationID: input.ConversationID, cancel: cancel,
+		done: make(chan struct{}), accessed: time.Now(), models: models, keys: keys, auto: input.Auto, streaming: input.Streaming}
 	manager.mu.Lock()
+	for _, key := range keys {
+		if manager.cache.get(key, job.accessed) == nil {
+			job.Cached = false
+			break
+		}
+	}
 	manager.jobs[id] = job
 	manager.active = job
+	status = job.snapshot()
 	manager.mu.Unlock()
 	go func() {
 		defer close(job.done)
 		defer cancel()
-		receive := func(wave []byte) error {
-			manager.mu.Lock()
-			index := job.ReadyChunks
-			over := job.bytes+int64(len(wave)) > 32<<20
-			manager.mu.Unlock()
-			if over {
-				return errors.New("This reading exceeds the audio limit. Select a shorter passage.")
-			}
-			if err := jobCtx.Err(); err != nil {
-				return err
-			}
-			if err := manager.audio.Write(id, index, wave); err != nil {
-				return err
-			}
-			manager.mu.Lock()
-			job.ReadyChunks++
-			job.bytes += int64(len(wave))
-			job.State = "generating"
-			manager.mu.Unlock()
-			return nil
-		}
-		var err error
-		if input.SystemJapanese {
-			err = manager.synthesizeJapanese(jobCtx, id, voice, parts, receive)
-		} else if err = manager.files.Verify(jobCtx, model.Bundle()); err == nil {
-			err = manager.runWorker(jobCtx, model, profile, voice, language, settings.Threads, parts, receive)
-		}
+		err := manager.synthesize(jobCtx, job, settings.Threads, parts)
 		manager.mu.Lock()
 		defer manager.mu.Unlock()
 		job.State = "completed"
+		job.TotalChunks = job.ReadyChunks
 		if err != nil {
 			job.State = "failed"
 			job.Error = err.Error()
@@ -301,7 +284,7 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 				job.State = "stopped"
 				job.Error = ""
 			} else if errors.Is(jobCtx.Err(), context.DeadlineExceeded) {
-				job.Error = "Local speech timed out. Try a shorter passage."
+				job.Error = "Speech timed out. Try a shorter passage."
 			}
 		}
 		if manager.active == job {
@@ -310,6 +293,16 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 	}()
 	return status, nil
 }
+
+func (job *Job) snapshot() JobStatus {
+	status := job.JobStatus
+	status.Sentences = slices.Clone(status.Sentences)
+	status.ChunkSentences = slices.Clone(status.ChunkSentences)
+	status.ChunkEndSentences = slices.Clone(status.ChunkEndSentences)
+	status.ChunkDurationsMS = slices.Clone(status.ChunkDurationsMS)
+	return status
+}
+
 func (manager *Manager) Status(owner, id string) (JobStatus, error) {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
@@ -318,7 +311,7 @@ func (manager *Manager) Status(owner, id string) (JobStatus, error) {
 		return JobStatus{}, ErrNotFound
 	}
 	job.accessed = time.Now()
-	return job.JobStatus, nil
+	return job.snapshot(), nil
 }
 func (manager *Manager) Audio(owner, id string, index int) ([]byte, error) {
 	manager.mu.Lock()
@@ -392,6 +385,7 @@ func (manager *Manager) Stop(ctx context.Context, owner, id string) error {
 func (manager *Manager) CancelConversation(ctx context.Context, id string) error {
 	manager.operations.Lock()
 	defer manager.operations.Unlock()
+	defer manager.purgeAudio(func(k cacheKey) bool { return id == "" || k.conversation == id })
 	return manager.cancelMatching(ctx, func(job *Job) bool { return id == "" || job.conversationID == id })
 }
 func (manager *Manager) cancelMatching(ctx context.Context, match func(*Job) bool) error {
@@ -429,45 +423,9 @@ func (manager *Manager) reap() {
 			return
 		case <-timer.C:
 			manager.operations.Lock()
-			_ = manager.cancelMatching(manager.ctx, func(job *Job) bool { return job.cleanupPending || time.Since(job.accessed) > 30*time.Minute })
+			manager.purgeAudio(nil)
+			_ = manager.cancelMatching(manager.ctx, func(job *Job) bool { return job.cleanupPending || time.Since(job.accessed) > audioLifetime })
 			manager.operations.Unlock()
 		}
 	}
-}
-func splitText(text string) []string {
-	limit := 240
-	for _, r := range text {
-		if unicode.Is(unicode.Han, r) {
-			limit = 96
-			break
-		}
-	}
-	remaining := []rune(text)
-	var result []string
-	for len(remaining) > 0 {
-		end := len(remaining)
-		if end > limit {
-			end = limit
-		}
-		cut := end
-		for i := end - 1; i >= 0; i-- {
-			if strings.ContainsRune(".!?。！？\n", remaining[i]) && i >= 25 {
-				cut = i + 1
-				break
-			}
-			if i == 0 && end < len(remaining) && limit == 240 {
-				for j := end - 1; j >= end/2; j-- {
-					if unicode.IsSpace(remaining[j]) {
-						cut = j + 1
-						break
-					}
-				}
-			}
-		}
-		if part := strings.TrimSpace(string(remaining[:cut])); part != "" {
-			result = append(result, part)
-		}
-		remaining = remaining[cut:]
-	}
-	return result
 }

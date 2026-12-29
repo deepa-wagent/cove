@@ -155,14 +155,14 @@ test("an unsaved result blocks new generation and retries only the retained save
   expect(start).not.toHaveBeenCalled();
   expect(startVerifiedAppTask).not.toHaveBeenCalled();
 });
-test("a pending save in another app directs recovery to Activity without retrying admission", async () => {
-  vi.spyOn(miniApps, "hostActivity").mockResolvedValue({ activity: [{ instance_id: "other", instance_name: "Other app", operation_id: "waiting", action: "generate", release_id: "r", surface: "page", status: "save_failed", time: 1 }] });
+test("a pending save in this app directs recovery to Activity without retrying admission", async () => {
+  vi.spyOn(miniApps, "hostActivity").mockResolvedValue({ activity: [{ instance_id: "book", instance_name: "My book", operation_id: "waiting", action: "generate", release_id: "r", surface: "page", status: "save_failed", time: 1 }] });
   vi.spyOn(miniApps, "tasks").mockResolvedValue({ tasks: [] });
   const start = vi.spyOn(miniApps, "startTask").mockRejectedValue(
     new LocalServiceError({
       error: {
         code: "task_save_pending",
-        message: "Another app has a pending save.",
+        message: "This app has a pending save.",
         details: null,
         request_id: "fixture",
       },
@@ -171,6 +171,8 @@ test("a pending save in another app directs recovery to Activity without retryin
   form();
   fireEvent.click(screen.getByRole("button", { name: "Start model task" }));
   const recovery = await screen.findByRole("link", { name: "Open Activity" });
+  await screen.findByText(/A result from My book is waiting/);
+  expect(miniApps.hostActivity).toHaveBeenCalledWith("book");
   expect(recovery.getAttribute("href")).toBe("/apps?section=activity");
   expect(
     screen.getByText(/Open Activity to retry saving or discard/),
@@ -661,13 +663,13 @@ test("confirmed task detail clears a stale pending history entry when history re
 });
 
 
-test("a resolved global save block clears the old admission error without starting another task", async () => {
+test("a resolved app save block clears the old admission error without starting another task", async () => {
   vi.spyOn(miniApps, "tasks").mockResolvedValue({ tasks: [] });
-  const activity = vi.spyOn(miniApps, "hostActivity").mockResolvedValue({ activity: [{ instance_id: "other", instance_name: "Other app", operation_id: "waiting", action: "generate", release_id: "r", surface: "page", status: "save_failed", time: 1 }] });
+  const activity = vi.spyOn(miniApps, "hostActivity").mockResolvedValue({ activity: [{ instance_id: "book", instance_name: "My book", operation_id: "waiting", action: "generate", release_id: "r", surface: "page", status: "save_failed", time: 1 }] });
   const start = vi.spyOn(miniApps, "startTask").mockRejectedValue(new LocalServiceError({ error: { code: "task_save_pending", message: "A result is waiting", details: null, request_id: "fixture" } }));
   form();
   fireEvent.click(screen.getByRole("button", { name: "Start model task" }));
-  await screen.findByText(/A result from Other app is waiting/);
+  await screen.findByText(/A result from My book is waiting/);
   activity.mockResolvedValue({ activity: [] });
   await waitFor(() => expect(screen.queryByRole("link", { name: "Open Activity" })).toBeNull(), { timeout: 3000 });
   expect(start).toHaveBeenCalledOnce();

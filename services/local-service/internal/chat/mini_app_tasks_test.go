@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
@@ -58,8 +59,13 @@ func TestAppTaskAdmissionReplayAndCancellationAreIndependentOfChat(t *testing.T)
 	if _, err := s.StartAppTask(ctx, in, allow); err != nil {
 		t.Fatal("idempotent replay", err)
 	}
-	if !s.HasActiveGenerationBatch() || !errors.Is(s.requireGenerationIdle(ctx), ErrGenerationBatchInProgress) {
-		t.Fatal("chat admission ignored model job")
+	if !s.HasActiveGenerationBatch() || s.appUsesLocalModel("") {
+		t.Fatal("expected an active cloud app task")
+	}
+	other := in
+	other.ID = "another"
+	if _, err := s.StartAppTask(ctx, other, allow); !errors.Is(err, ErrAppTaskBusy) {
+		t.Fatal("concurrent work admitted on the same instance", err)
 	}
 	s.StopAppTask("another-book", "job")
 	if !s.HasActiveGenerationBatch() {
@@ -70,8 +76,8 @@ func TestAppTaskAdmissionReplayAndCancellationAreIndependentOfChat(t *testing.T)
 	if err != nil || task.State != "cancelled" {
 		t.Fatal(task, err)
 	}
-	if err := s.requireGenerationIdle(ctx); err != nil {
-		t.Fatal(err)
+	if s.HasActiveGenerationBatch() {
+		t.Fatal("cancelled task still active")
 	}
 	upstream.stream = &fakeStream{events: []provider.Event{{Type: provider.EventDelta, Delta: "candidate"}, {Type: provider.EventCompleted}}}
 	in.ID = "next"
@@ -89,6 +95,97 @@ func TestAppTaskAdmissionReplayAndCancellationAreIndependentOfChat(t *testing.T)
 	history, err := store.ListConversations(ctx)
 	if err != nil || len(history) != 0 {
 		t.Fatal("app job created a conversation", err)
+	}
+}
+
+func addAppTaskInstance(t *testing.T, store *persistence.SQLiteStore, id string) {
+	t.Helper()
+	if err := store.MiniAppTransaction(t.Context(), func(tx *persistence.MiniAppStore) error {
+		return tx.SaveInstance(persistence.AppInstance{ID: id, Name: id, ReleaseID: "release", Revision: 1, Enabled: true, Grants: json.RawMessage("[]")})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAppTasksRunAlongsideChatAndStopByInstance(t *testing.T) {
+	ctx := t.Context()
+	store := appTaskStore(t)
+	addAppTaskInstance(t, store, "notes")
+	p := testProfile()
+	upstream := &fakeProvider{stream: &timeoutStream{}}
+	s := NewServiceWithTimeout(store, fakeProviderSource{profile: p}, upstream, time.Minute)
+	defer s.StopAppTask("", "")
+	start := func(instance, id string) {
+		t.Helper()
+		in := AppTaskInput{Instance: instance, ID: id, Fingerprint: instance, Request: "{}", Prompt: instance,
+			ProviderID: p.ID, ModelID: p.Model, Destination: p.Endpoint}
+		if task, err := s.StartAppTask(ctx, in, func() error { return nil }); err != nil || task.State != "running" {
+			t.Fatalf("starting %s task: %v %v", instance, task, err)
+		}
+	}
+	assertState := func(instance, id, state string) {
+		t.Helper()
+		if task, err := store.AppTask(ctx, instance, id); err != nil || task.State != state {
+			t.Fatalf("%s task state: got %v %v, want %s", instance, task, err, state)
+		}
+	}
+	start("book", "shared-id")
+	conv, err := store.CreateConversation(ctx, "Independent chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := s.StartGenerationBatch(ctx, SendInput{ConversationID: conv.ID, ClientRequestID: "chat", Body: "Question", ProviderID: p.ID, ModelID: p.Model})
+	if err != nil {
+		t.Fatal("app task blocked chat", err)
+	}
+	defer s.CancelGenerationBatch(ctx, batch.Batch.ID)
+	start("notes", "shared-id")
+	deadline := time.Now().Add(5 * time.Second)
+	for upstream.streamCalls() < 3 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if calls := upstream.streamCalls(); calls != 3 {
+		t.Fatalf("wanted three independent calls, got %d", calls)
+	}
+	s.StopAppTask("book", "shared-id")
+	assertState("book", "shared-id", "cancelled")
+	assertState("notes", "shared-id", "running")
+	if current, err := store.GetGenerationBatch(ctx, batch.Batch.ID); err != nil || isTerminalBatch(current.State) {
+		t.Fatalf("stopping the app interrupted Chat: %v %v", current.State, err)
+	}
+	if _, err := s.CancelGenerationBatch(ctx, batch.Batch.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertState("notes", "shared-id", "running")
+	start("book", "restart")
+	s.StopAppTask("", "")
+	assertState("notes", "shared-id", "cancelled")
+	assertState("book", "restart", "cancelled")
+	if s.appTaskBusy() {
+		t.Fatal("shutdown left a task active")
+	}
+	late := AppTaskInput{Instance: "book", ID: "late", ProviderID: p.ID, ModelID: p.Model, Destination: p.Endpoint}
+	if _, err := s.StartAppTask(ctx, late, func() error { return nil }); !errors.Is(err, context.Canceled) {
+		t.Fatal("shutdown left app admission open", err)
+	}
+}
+
+func TestAppTaskLocalModelUsageTracksOnlyItsTarget(t *testing.T) {
+	p := testProfile()
+	p.Kind, p.ID, p.Model = provider.KindLocal, localmodels.ProviderID, localmodels.ChatID
+	s := NewServiceWithTimeout(appTaskStore(t), fakeProviderSource{profile: p}, &fakeProvider{stream: &timeoutStream{}}, time.Minute)
+	defer s.StopAppTask("", "")
+	in := AppTaskInput{Instance: "book", ID: "local", Fingerprint: "job", Request: "{}", Prompt: "sample",
+		ProviderID: p.ID, ModelID: p.Model, Destination: p.Endpoint, LocalOnly: true}
+	if _, err := s.StartAppTask(t.Context(), in, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !s.appUsesLocalModel("") || !s.appUsesLocalModel(p.Model) || s.appUsesLocalModel("unrelated") {
+		t.Fatal("incorrect model removal protection")
+	}
+	s.StopAppTask(in.Instance, in.ID)
+	if s.appUsesLocalModel("") {
+		t.Fatal("cancelled task still uses its model")
 	}
 }
 
@@ -112,7 +209,7 @@ func TestClosingAppViewCancelsAdmittedTask(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	if s.HasActiveGenerationBatch() {
-		t.Fatal("Closing the view should release Chat admission")
+		t.Fatal("closing the view should stop its task")
 	}
 	task, err := store.AppTask(ctx, "book", "job")
 	if err != nil || task.State != "cancelled" {
@@ -211,4 +308,46 @@ func TestAppDiscoveryAllowsChatAndHonorsGrantChanges(t *testing.T) {
 	if _, found, err := store.FindAppTask(ctx, "book", "job"); found || err != nil {
 		t.Fatalf("unexpected persisted job: found=%v error=%v", found, err)
 	}
+}
+
+type observedGrantLock struct {
+	sync.Mutex
+	once    sync.Once
+	entered chan struct{}
+}
+
+func (l *observedGrantLock) Lock() {
+	l.Mutex.Lock()
+	l.once.Do(func() { close(l.entered) })
+}
+
+func TestWaitingForAppSettlementReleasesSharedGrantLock(t *testing.T) {
+	s := NewService(nil, nil, nil)
+	changes := &observedGrantLock{entered: make(chan struct{})}
+	saving := s.appTask.lock("saving")
+	var release sync.Once
+	defer release.Do(saving.unlock)
+	admit := func(instance string) <-chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			_, unlock := s.lockAppAdmission(AppTaskInput{Instance: instance, InstanceChanges: changes})
+			unlock()
+			close(done)
+		}()
+		return done
+	}
+	waiting := admit("saving")
+	<-changes.entered
+	select {
+	case <-admit("other"):
+	case <-time.After(time.Second):
+		t.Fatal("an unrelated instance was blocked by a pending save")
+	}
+	select {
+	case <-waiting:
+		t.Fatal("admitted work during settlement in the same instance")
+	default:
+	}
+	release.Do(saving.unlock)
+	<-waiting
 }

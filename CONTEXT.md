@@ -47,7 +47,7 @@ One model's attempt to obtain an assistant response to a user message, with its 
 _Avoid_: Message, stream
 
 **Generation Batch**:
-The durable record of one submitted user message, its idempotency key, and its ordered set of one to four Generation Targets. A Batch with more than one Target is a Model Comparison.
+The durable record of one submitted user message, its idempotency key, and its ordered set of one to four Generation Targets. A Batch with more than one Target is a Model Comparison. Each Conversation admits one active Batch at a time. Other Conversations may run concurrently.
 _Avoid_: Generation, merged response
 
 **Generation Target**:
@@ -115,7 +115,7 @@ The one or more Provider Profile and model targets selected in the workspace for
 _Avoid_: Request-supplied model list, provider default
 
 **Debate Session**:
-A locally saved continuous discussion with a fixed topic, two to four model seats and roles, versioned rules, bounded turns, and explicit running/paused/stopped controls. Chat owns scheduling in the Local Service; NearAI turns delegate encryption and verification to the open Chat Surface. A running session reserves the global active-work slot; ordinary Model Comparison context remains separate.
+A locally saved continuous discussion with a fixed topic, two to four model seats and roles, versioned rules, bounded turns, and explicit running/paused/stopped controls. Chat schedules turns in the Local Service. NearAI turns delegate encryption and verification to the open Chat Surface. One Debate may run or finish pausing alongside ordinary Chat and Mini App tasks. Model Comparison context remains separate.
 _Avoid_: Model Comparison, unlimited Generation, automatic consensus verdict
 
 **Key Rotation**:
@@ -180,7 +180,7 @@ _Avoid_: Mutated original conversation, newly verified copied answer
 A separate locally saved conversation created by editing a saved user turn. Its inherited history copies that turn's immutable Selected Answer context and source snapshots; the new prompt uses current generation settings. Deleting the source does not remove the branch's copies.
 _Avoid_: Edited original history, regenerated evidence
 
-Local speech is a managed processing capability, separate from chat Providers. Six pinned speech bundles can be installed in Discover and configured in On this Mac > Speech. Chat resolves saved assistant text and completed Debate participant bodies for bounded, session-owned local WAV jobs; persistence owns speech preferences (schema 27), bundle files, and temporary audio. Debate read aloud is opt-in and follows new turns sequentially without controlling generation. See [ADR 0055](docs/adr/0055-add-managed-local-speech-and-answer-reading.md), [ADR 0056](docs/adr/0056-read-debate-turns-with-local-speech.md), and [Local speech](docs/local-speech.md).
+Speech is independent of chat Providers. Settings > Speech defaults to installed local voices and offers optional ElevenLabs, AnyToSpeech and Fish Audio connections. Chat resolves saved answers, selections and completed Debate participant turns. Local-only turns and projects remain on the Mac. Users can [remember approval per provider](docs/adr/0129-remember-cloud-answer-approval.md) for answers and selections. Debate asks each time read aloud is enabled. Speech owns bounded, session-owned WAV jobs, a short-lived replay cache and separate credentials. [Automatic reading](docs/adr/0130-stream-and-reuse-desktop-speech.md) requires a separate opt-in. Chat resolves public live prefixes or saved bodies. Persistence owns preferences (schema 27), bundle files and temporary audio. See [ADR 0127](docs/adr/0127-offer-opt-in-cloud-speech.md) and [Speech](docs/local-speech.md).
 
 **Mini App Package**:
 A folder or ZIP-based `.coveapp` containing a manifest, HTML/CSS/JavaScript and
