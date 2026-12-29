@@ -15,15 +15,23 @@ type SpeechProfile struct {
 	Temperature float64 `json:"temperature"`
 }
 
+type ElevenLabsVoiceSettings struct {
+	Stability       float64 `json:"stability"`
+	SimilarityBoost float64 `json:"similarity_boost"`
+	Style           float64 `json:"style"`
+	UseSpeakerBoost bool    `json:"use_speaker_boost"`
+}
+
 // Only preferences are stored in SQLite. Speech credentials use distinct Keychain accounts.
 type CloudSpeechProfile struct {
-	AutoReadApproved       bool              `json:"auto_read_approved,omitempty"`
-	SkipAnswerConfirmation bool              `json:"skip_answer_confirmation,omitempty"`
-	Latency                string            `json:"latency,omitempty"`
-	ModelID                string            `json:"model_id"`
-	VoiceID                string            `json:"voice_id"`
-	Speed                  float64           `json:"speed"`
-	LanguageVoices         map[string]string `json:"language_voices,omitempty"`
+	ElevenLabs             *ElevenLabsVoiceSettings `json:"elevenlabs,omitempty"`
+	AutoReadApproved       bool                     `json:"auto_read_approved,omitempty"`
+	SkipAnswerConfirmation bool                     `json:"skip_answer_confirmation,omitempty"`
+	Latency                string                   `json:"latency,omitempty"`
+	ModelID                string                   `json:"model_id"`
+	VoiceID                string                   `json:"voice_id"`
+	Speed                  float64                  `json:"speed"`
+	LanguageVoices         map[string]string        `json:"language_voices,omitempty"`
 }
 
 type SpeechPreset struct {

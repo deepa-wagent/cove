@@ -24,8 +24,8 @@ function openSpeech(fishConfigured = true) {
     models: [],
     usage: {"fish-audio": {characters: 128, requests: 4, cache_hits: 2}, local: {characters: 64, requests: 1, cache_hits: 0}},
     providers: [
-      {id:"elevenlabs", name:"ElevenLabs", configured:false, voice_required:true, models:["eleven_flash_v2_5"], min_speed:.7, max_speed:1.2},
-      {id:"anytospeech", name:"AnyToSpeech", configured:false, voice_required:true, models:["auto"], min_speed:1, max_speed:1},
+      {id:"elevenlabs", name:"ElevenLabs", configured:false, voice_required:true, models:["eleven_flash_v2_5","eleven_multilingual_v2","eleven_v3"], min_speed:.7, max_speed:1.2},
+      {id:"anytospeech", name:"AnyToSpeech", configured:false, voice_required:true, models:["auto"], min_speed:.5, max_speed:2},
       {id:"fish-audio", name:"Fish Audio", configured:fishConfigured, voice_required:false, models:["s3-pro", "s3-pro-free", "s2.1-pro"], min_speed:.5, max_speed:2},
     ],
   };
@@ -124,6 +124,66 @@ test("removing the default key shows a recovery path without silently switching 
   await user.click(button("On this Mac"));
   await user.click(button("Save speech settings"));
   await screen.findByText("Active · On this Mac");
+});
+
+test("ElevenLabs keeps unsaved voice tuning through connection and saves the previewed settings", async () => {
+  const user = userEvent.setup();
+  const cache = openSpeech();
+  await user.click(button("ElevenLabs"));
+  await user.type(screen.getByLabelText("Default voice ID"), "my-voice");
+  await chooseOption(user, screen.getByRole("combobox", {name:"Speech model"}), "Multilingual v2");
+  await user.click(screen.getByRole("checkbox", {name:"Customize voice settings"}));
+  screen.getByRole("slider", {name:"Stability"}).focus();
+  await user.keyboard("{Home}");
+  await user.click(screen.getByRole("checkbox", {name:"Speaker boost"}));
+  screen.getByRole("slider", {name:"Reading speed"}).focus();
+  await user.keyboard("{End}");
+  expect(button("Save speech settings").disabled).toBe(true);
+  expect(api.loadSpeechVoices).not.toHaveBeenCalled();
+  expect(screen.queryByText("Preview with ElevenLabs")).toBeNull();
+  vi.mocked(api.saveSpeechKey).mockResolvedValue({voices:[]});
+  await user.type(screen.getByLabelText("ElevenLabs API key"), "fixture");
+  await user.click(button("Test & save key"));
+  await screen.findByText("ElevenLabs key saved");
+  await user.click(button("Preview with ElevenLabs"));
+  const profile = {model_id:"eleven_multilingual_v2", voice_id:"my-voice", speed:1.2,
+    elevenlabs:{stability:0, similarity_boost:.75, style:0, use_speaker_boost:false}};
+  expect(playback.preview).toHaveBeenCalledWith(expect.objectContaining({cloud_profile:profile}));
+  await user.click(button("Save speech settings"));
+  await screen.findByText("Active · ElevenLabs");
+  expect(cache.getQueryData<SpeechConfiguration>(speechKey)?.settings.cloud_profiles?.elevenlabs).toEqual(profile);
+  await chooseOption(user, screen.getByRole("combobox", {name:"Speech model"}), "Eleven v3");
+  expect(screen.queryByRole("checkbox", {name:"Customize voice settings"})).toBeNull();
+  await user.click(button("Preview with ElevenLabs"));
+  expect(playback.preview).toHaveBeenLastCalledWith(expect.objectContaining({
+    cloud_profile:{model_id:"eleven_v3",voice_id:"my-voice",speed:1.2},
+  }));
+});
+
+test("AnyToSpeech keeps manual voice IDs and local playback speed across a failed key check", async () => {
+  const user = userEvent.setup();
+  const cache = openSpeech();
+  await user.click(button("AnyToSpeech"));
+  expect(screen.getByRole<HTMLButtonElement>("combobox", {name:"Speech model"}).disabled).toBe(true);
+  await user.type(screen.getByLabelText("Default voice ID"), "Kore");
+  await user.click(button("Voices by language"));
+  await user.type(screen.getByLabelText("Chinese ID"), "Jing");
+  screen.getByRole("slider", {name:"Playback speed"}).focus();
+  await user.keyboard("{End}");
+  expect(button("Save speech settings").disabled).toBe(true);
+  expect(api.loadSpeechVoices).not.toHaveBeenCalled();
+  vi.mocked(api.saveSpeechKey).mockRejectedValueOnce(new Error("Check the key.")).mockResolvedValue({voices:[]});
+  await user.type(screen.getByLabelText("AnyToSpeech Integration key"), "fixture");
+  await user.click(button("Test & save key"));
+  await screen.findByText("Check the key.");
+  await user.click(button("Test & save key"));
+  await screen.findByText("AnyToSpeech key saved");
+  await user.click(button("Preview with AnyToSpeech"));
+  const profile = {model_id:"auto",voice_id:"Kore",speed:2,language_voices:{zh:"Jing"}};
+  expect(playback.preview).toHaveBeenCalledWith(expect.objectContaining({provider:"anytospeech", cloud_profile:profile}));
+  await user.click(button("Save speech settings"));
+  await screen.findByText("Active · AnyToSpeech");
+  expect(cache.getQueryData<SpeechConfiguration>(speechKey)?.settings.cloud_profiles?.anytospeech).toEqual(profile);
 });
 
 test("Fish Audio allows setup before connecting and preserves the draft across a failed key check", async () => {

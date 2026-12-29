@@ -253,7 +253,7 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 		Characters: utf8.RuneCountInString(text), PlaybackRate: 1, Volume: settings.Volume,
 		Sentences: sentences, StartSentence: input.StartSentence, Cached: true,
 	}
-	if first.model.Engine == "pocket" && len(models) == 1 {
+	if localPlaybackSpeed(input.Provider, first.model.ID) || (first.model.Engine == "pocket" && len(models) == 1) {
 		status.PlaybackRate = first.profile.Speed
 	}
 	job := &Job{JobStatus: status, owner: owner, conversationID: input.ConversationID, cancel: cancel,

@@ -3,6 +3,7 @@ package speech
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -428,5 +429,98 @@ func TestLateKeyValidationCannotOverwriteReconnectedAccount(t *testing.T) {
 			}
 			read(true)
 		})
+	}
+}
+
+func TestElevenLabsTuningChangesCachedSpeech(t *testing.T) {
+	ctx := t.Context()
+	var calls atomic.Int32
+	m, _ := newCloudJobManager(t, func(r *http.Request) (*http.Response, error) {
+		var body struct {
+			Voice map[string]any `json:"voice_settings"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			return nil, err
+		}
+		n := calls.Add(1)
+		if n == 1 && (len(body.Voice) != 1 || body.Voice["speed"] != 1.0) {
+			t.Error("default settings overrode the provider voice")
+		}
+		if n == 2 && (len(body.Voice) != 5 || body.Voice["speed"] != 1.0 || body.Voice["stability"] != 0.0 ||
+			body.Voice["similarity_boost"] != 0.75 || body.Voice["style"] != 0.25 || body.Voice["use_speaker_boost"] != false) {
+			t.Error("incorrect voice settings")
+		}
+		return speechProviderReply("audio/pcm", "\x10\x00")
+	})
+	enableCloudReading(t, m)
+	read := func(cached bool) {
+		t.Helper()
+		job, err := m.Start(ctx, "reader", Request{Provider: "elevenlabs", UseDefault: true, Text: "Test."})
+		if err != nil || job.Cached != cached {
+			t.Fatal("unexpected cache admission", err)
+		}
+		if _, err := m.WaitForAudio(ctx, "reader", job.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(false)
+	s, err := m.store.GetSpeechSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := s.CloudProfiles["elevenlabs"]
+	p.ElevenLabs = &persistence.ElevenLabsVoiceSettings{SimilarityBoost: .75, Style: .25}
+	s.CloudProfiles["elevenlabs"] = p
+	if err := m.SaveSettings(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	read(false)
+	read(true)
+	if calls.Load() != 2 {
+		t.Fatal("equal saved settings caused extra synthesis")
+	}
+	p.ElevenLabs.Style = 1.01
+	if validateCloudProfile("elevenlabs", p) == nil {
+		t.Fatal("accepted out-of-range style")
+	}
+	p.ElevenLabs.Style = 0
+	p.ModelID = "eleven_v3"
+	if validateCloudProfile("elevenlabs", p) == nil {
+		t.Fatal("accepted incompatible tuning")
+	}
+	p.ModelID = "auto"
+	if validateCloudProfile("anytospeech", p) == nil {
+		t.Fatal("accepted another provider's tuning")
+	}
+}
+
+func TestAnyToSpeechPlaybackRateReusesOriginalAudio(t *testing.T) {
+	ctx := t.Context()
+	m, _ := newCloudJobManager(t, nil)
+	var calls atomic.Int32
+	m.cloud.client = atsFixture(t, atsToolList, func(name string, args map[string]string) string {
+		calls.Add(1)
+		if name != "speech_synthesize" || len(args) != 2 || args["voice_id"] != "Kore" || args["text"] != "Sample" {
+			t.Error("unexpected synthesis parameters")
+		}
+		return `{"content":[{"type":"audio","data":"` + base64.StdEncoding.EncodeToString(fixtureWave()) + `"}]}`
+	}, func(string) *http.Response {
+		return atsReply(200, `{"voices":[{"id":"Kore","displayName":"Kore","language":"en"}]}`)
+	})
+	if _, err := m.Connect(ctx, "anytospeech", "fixture-key", true); err != nil {
+		t.Fatal(err)
+	}
+	for i, speed := range []float64{.5, 2} {
+		p := CloudProfile{ModelID: "auto", VoiceID: "Kore", Speed: speed}
+		job, err := m.Start(ctx, "reader", Request{Provider: "anytospeech", CloudPreview: &p, Text: "Sample"})
+		if err != nil || job.PlaybackRate != speed || job.Cached != (i > 0) {
+			t.Fatal("unexpected playback rate or cache result", err)
+		}
+		if _, err := m.WaitForAudio(ctx, "reader", job.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatal("changing playback speed repeated synthesis")
 	}
 }

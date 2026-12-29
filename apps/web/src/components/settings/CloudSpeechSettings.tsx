@@ -13,6 +13,7 @@ import { Slider } from "@/components/ui/slider";
 import { TextLink } from "@/components/ui/text-link";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { primitivesStyles } from "@/styles/primitives";
 import { SpeechVoiceLibrary } from "./SpeechVoiceLibrary";
 import { looksLikeSpeechKey, parseSpeechVoice } from "./speech-voice-id";
 
@@ -67,8 +68,9 @@ function VoiceChoice({ label, value, fallback, voices, onChange, invalid }: {
   const [custom, setCustom] = useState(false);
   const manual = invalid || !voices.length || custom || !!value && !voices.some(v => v.id === value);
   return <div className="grid min-w-0 gap-1.5">
-    {manual ? <label className="grid gap-1.5 text-xs font-medium">{label} ID
-      <Input spellCheck={false} autoComplete="off" placeholder={fallback} value={value} aria-invalid={invalid}
+    {manual ? <label className={primitivesStyles.fieldSelect}><span className={primitivesStyles.fieldSelect_label}>{label} ID</span>
+      <Input aria-label={`${label} ID`} className="h-10 rounded-[calc(var(--radius)*0.75)] bg-popover text-xs"
+        spellCheck={false} autoComplete="off" placeholder={label === "Default voice" ? "Enter voice ID" : fallback} value={value} aria-invalid={invalid}
         onPaste={event => pasteVoice(event, onChange)} onChange={e => onChange(e.target.value)} />
     </label> : <FrontSelect label={label} value={value} searchable searchPlaceholder="Search name, language or ID"
       emptyText="No matching voices" onValueChange={onChange}
@@ -135,6 +137,39 @@ function FishOptions({provider, profile, voices, update, selectVoice, invalid}: 
   </>;
 }
 
+function supportsTuning(model: string) {
+  return model === "eleven_flash_v2_5" || model === "eleven_multilingual_v2";
+}
+
+function ElevenLabsTuning({value, onChange}: {
+  value: CloudSpeechProfile["elevenlabs"];
+  onChange: (settings: CloudSpeechProfile["elevenlabs"]) => void;
+}) {
+  return <div className="grid gap-3">
+    <label className="flex cursor-pointer items-start gap-2 text-xs font-medium">
+      <Checkbox checked={!!value} aria-label="Customize voice settings" onCheckedChange={checked => onChange(checked === true
+        ? {stability: .5, similarity_boost: .75, style: 0, use_speaker_boost: true} : undefined)} />
+      <span>Customize voice settings
+        <span className="mt-1 block font-normal leading-relaxed text-muted-foreground">
+          {value ? "Turn off to restore the voice’s own settings." : "Adjust stability, similarity, style and speaker boost."}
+        </span>
+      </span>
+    </label>
+    {value && <div className="grid gap-4 rounded-lg bg-muted/50 p-3">
+      {([["stability", "Stability"], ["similarity_boost", "Similarity"], ["style", "Style exaggeration"]] as const).map(([key, label]) =>
+        <label key={key} className="grid gap-2 text-xs font-medium">
+          <span className="flex justify-between">{label}<output>{Math.round(value[key] * 100)}%</output></span>
+          <Slider aria-label={label} min={0} max={100} step={1} value={Math.round(value[key] * 100)}
+            onValueChange={percent => onChange({...value, [key]: percent / 100})} />
+        </label>)}
+      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+        <Checkbox checked={value.use_speaker_boost} onCheckedChange={checked => onChange({...value, use_speaker_boost: checked === true})} />
+        Speaker boost
+      </label>
+    </div>}
+  </div>;
+}
+
 type VoiceField = "default" | "en" | "zh" | "ja";
 export type InvalidVoiceInputs = Partial<Record<VoiceField, string>>;
 
@@ -154,6 +189,9 @@ export function CloudSpeechSettings({provider, profile, settings, active, onChan
 }) {
   const {id, name, configured} = provider;
   const fish = id === "fish-audio";
+  const automaticModel = id === "anytospeech";
+  const playbackOnly = automaticModel || profile.model_id === "eleven_v3";
+  const speedLabel = playbackOnly ? "Playback speed" : "Reading speed";
   const speech = useLocalSpeech();
   const [key, setKey] = useState("");
   const [editing, setEditing] = useState(false);
@@ -287,24 +325,30 @@ export function CloudSpeechSettings({provider, profile, settings, active, onChan
       </span>
     </label>}
     <p className="text-xs leading-relaxed text-muted-foreground">Previews send your sample to {name}. Debate asks each time you enable read aloud. Charges may apply.</p>
-    {(configured || fish) && <div className="grid min-w-0 gap-4 rounded-xl border border-border p-4">
+    <div className="grid min-w-0 gap-4 rounded-xl border border-border p-4">
       {fish ? <FishOptions provider={provider} profile={profile} voices={voices} update={update}
         invalid={invalid.default} selectVoice={value => selectVoice("default", value)} /> : <>
       <div className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
-        <FrontSelect label="Speech model" value={profile.model_id} onValueChange={model_id => update({model_id})}
+        <FrontSelect label="Speech model" value={profile.model_id} disabled={automaticModel}
+          onValueChange={model_id => update({model_id, elevenlabs: supportsTuning(model_id) ? profile.elevenlabs : undefined})}
           options={provider.models.map(value => ({ value, label: modelLabels[value] ?? value }))} />
         <VoiceChoice label="Default voice" value={invalid.default ?? profile.voice_id} voices={voices}
           invalid={invalid.default !== undefined} onChange={value => selectVoice("default", value)}
           fallback={provider.voice_required ? "Choose a voice" : "Provider default"} />
       </div>
       {!voices.length && <p className="text-xs text-muted-foreground">
-        Use <strong className="font-medium">Test &amp; load voices</strong> to browse voices or enter a voice ID from {name}.
+        {automaticModel && "AnyToSpeech selects the model. "}
+        {configured ? <>Use <strong className="font-medium">Test &amp; load voices</strong> to browse voices or enter a voice ID from {name}.</>
+          : <>Enter a voice ID now or connect {name} to browse voices.</>}
       </p>}
       </>}
       {provider.max_speed > provider.min_speed && profile.model_id !== "s3-pro-free" && <label className="grid gap-2 text-xs font-medium">
-        <span className="flex justify-between">Reading speed<output>{profile.speed.toFixed(2)}×</output></span>
-        <Slider aria-label="Reading speed" min={provider.min_speed} max={provider.max_speed} step={0.05} value={profile.speed} onValueChange={speed => update({speed})} />
+        <span className="flex justify-between">{speedLabel}<output>{profile.speed.toFixed(2)}×</output></span>
+        <Slider aria-label={speedLabel} min={provider.min_speed} max={provider.max_speed} step={0.05} value={profile.speed} onValueChange={speed => update({speed})} />
       </label>}
+      {playbackOnly && <p className="text-xs text-muted-foreground">Cove adjusts speed during playback. Downloads keep the original pace.</p>}
+      {id === "elevenlabs" && supportsTuning(profile.model_id) &&
+        <ElevenLabsTuning value={profile.elevenlabs} onChange={elevenlabs => update({elevenlabs})} />}
       <Disclosure className="min-w-0 text-xs">
         <DisclosureTrigger className="cursor-pointer font-medium">Voices by language</DisclosureTrigger>
         <DisclosureContent>
@@ -325,7 +369,7 @@ export function CloudSpeechSettings({provider, profile, settings, active, onChan
       </Button>
       {speech?.playback?.kind === "preview" && <SpeechPlaybackControls />}
       </>}
-    </div>}
+    </div>
     <SpeechVoiceLibrary settings={{...settings, cloud_profiles: {...settings.cloud_profiles, [id]: profile}}}
       destination={name} valid={ready} canPreview={item => canPreview && !!item.cloud_profile}
       onChange={onPresetsChange} onPreview={item => { if (item.cloud_profile) preview(item.cloud_profile); }}

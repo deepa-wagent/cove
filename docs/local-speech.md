@@ -7,16 +7,28 @@ Open **Settings > Speech**. The active badge shows the saved destination. Select
 | Provider | Key and permissions | Voice and speed |
 | --- | --- | --- |
 | [ElevenLabs](https://elevenlabs.io/docs/overview/models) | API key with Voices read and Text to Speech access | Choose an account voice or enter a voice ID. Speed ranges from 0.7× to 1.2×. |
-| [AnyToSpeech](https://anytospeech.com/integrations) | Integration key with `tts:write` and `jobs:read` access | Choose a voice or enter an ID. Model and speed use service defaults. |
+| [AnyToSpeech](https://anytospeech.com/integrations) | Integration key with `tts:write` and `jobs:read` access | Choose a voice or enter an ID. AnyToSpeech selects the model. Playback speed ranges from 0.5× to 2×. |
 | [Fish Audio](https://docs.fish.audio/features/text-to-speech) | API key with `tts:write`. Add `models:read` to browse voices. | Enter a voice model ID or leave it blank. Speed ranges from 0.5× to 2× on paid models. |
 
-1. Choose a provider. **Test & save key** checks access without synthesizing text. Fish Audio checks the key separately from loading voices. A successful test stores the key in Keychain immediately. **Discard changes** only resets preferences.
+1. Choose a provider. You can edit voice settings before connecting. **Test & save key** checks access without synthesizing text. Fish Audio checks the key separately from loading voices. A successful test stores the key in Keychain immediately. **Discard changes** only resets preferences.
 2. With a saved key, use **Test & load voices** to refresh the list. Search by name, language or ID. ElevenLabs and Fish Audio show up to 100 voices. Use a manual ID for another accessible voice. Expand **Voices by language** for optional English, Chinese and Japanese overrides.
 3. Preview sends the sample to the named provider and may use paid credits. **Save speech settings** sets the default. Switching back to **On this Mac** keeps saved voice choices. You can replace or remove a provider key separately.
 
-### Fish Audio
+### ElevenLabs
 
-Configure the following fields before or after testing a key. Connecting is required to preview or activate Fish Audio.
+Choose a speech model and enter the voice ID separately. For Flash v2.5 and Multilingual v2, enable **Customize voice settings** to adjust stability, similarity, style exaggeration and speaker boost. Turn it off to use the voice’s own settings. Switching to a model outside this pair clears these overrides. See the [ElevenLabs voice settings guide](https://elevenlabs.io/docs/eleven-creative/playground/text-to-speech).
+
+![ElevenLabs setup with custom voice settings expanded](images/speech-setup-elevenlabs.png)
+
+### AnyToSpeech
+
+Enter the default voice ID or connect to browse voices. The [AnyToSpeech MCP connector](https://anytospeech.com/mcp) receives text and the resolved voice ID. It must advertise compatible synthesis and job lookup tools. Cove accepts inline audio or a download on the same origin. MP3 conversion uses the macOS system decoder. A successful key test does not guarantee that the account can synthesize every voice or format.
+
+For AnyToSpeech and Eleven v3, **Playback speed** sets the initial pace in Cove. Downloads retain the original pace. Changing just this speed can reuse cached audio. Other ElevenLabs models use **Reading speed** during synthesis, so downloads also reflect the selected speed.
+
+![AnyToSpeech setup with automatic model selection, voice ID and playback speed](images/speech-setup-anytospeech.png)
+
+### Fish Audio
 
 - **Speech model** selects the TTS engine. The available models are S3 Pro, S3 Pro Free, S2.1 Pro, S2 Pro and Drama 3.
 - **Voice model ID** accepts a Fish Audio voice page URL or the model ID on that page. Cove sends it as `reference_id`. **Test & load voices** can populate this field if the key also has `models:read`. A private voice can be used without browsing the public library.
@@ -29,8 +41,6 @@ Cloud speech uses your macOS system proxy. If the system lists an unavailable au
 Cove asks before each cloud reading by default. To skip the prompt for a provider, select **Don't ask again** and confirm **Send**. This applies to answers and selected text you choose to read across chats on this Mac, even after a restart. To restore the prompt, open **Settings > Speech**, select that provider, check **Ask before sending answers** and save.
 
 For Debate, confirm once each time you enable read aloud. Cloud speech never applies to local-only answers, Mini Apps, phone or extension readings. A failed request stops the reading. Accepted provider requests may still be billed after you stop. See [Privacy](privacy.md#speech).
-
-The [AnyToSpeech MCP connector](https://anytospeech.com/mcp) must advertise compatible synthesis and job lookup tools. Cove accepts inline audio or a download on the same origin. MP3 conversion uses the macOS system decoder. A successful key test does not guarantee that the account can synthesize every voice or format.
 
 ## Local speech
 

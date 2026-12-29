@@ -50,6 +50,8 @@ type cacheKey struct {
 	owner, conversation, provider, model string
 	language, voice, latency, revision   string
 	profile                              persistence.SpeechProfile
+	customVoice                          bool
+	elevenLabs                           persistence.ElevenLabsVoiceSettings
 	text                                 [sha256.Size]byte
 }
 
