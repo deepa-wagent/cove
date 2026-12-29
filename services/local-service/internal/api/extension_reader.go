@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localsecurity"
+	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
 )
 
 func (s *Server) extensionReader(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
@@ -67,6 +69,46 @@ func (s *Server) extensionSpeech(w http.ResponseWriter, r *http.Request, grant l
 		return
 	}
 	writeJSON(w, 200, map[string]any{"wav": audio})
+}
+
+func (s *Server) extensionSpeechOptions(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {
+	w.Header().Set("Cache-Control", "no-store")
+	service, ok := s.chat.(interface {
+		BrowserSpeechOptions(context.Context) (speech.BrowserOptions, error)
+	})
+	if ok {
+		options, err := service.BrowserSpeechOptions(r.Context())
+		if err == nil {
+			writeJSON(w, http.StatusOK, options)
+			return
+		}
+	}
+	writeError(w, http.StatusServiceUnavailable, "speech_unavailable", "Check Speech settings in Cove.")
+}
+
+func (s *Server) extensionCloudSpeech(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
+	w.Header().Set("Cache-Control", "no-store")
+	service, ok := s.chat.(interface {
+		ReadBrowserCloud(context.Context, string, string, speech.BrowserChoice) ([]byte, float64, error)
+	})
+	var input struct {
+		Text string `json:"text"`
+		speech.BrowserChoice
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	if !ok || !validStudioInput(r, &input) || !input.Confirmed || input.Provider == "" || input.Model == "" || input.Revision == "" || input.Speed <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid_speech", "Choose a voice and confirm this reading in Ask Cove.")
+		return
+	}
+	audio, rate, err := service.ReadBrowserCloud(r.Context(), grant.ConversationID, input.Text, input.BrowserChoice)
+	switch {
+	case errors.Is(err, speech.ErrBrowserSpeechChanged):
+		writeError(w, http.StatusConflict, "speech_changed", speech.ErrBrowserSpeechChanged.Error())
+	case err != nil:
+		writeError(w, http.StatusUnprocessableEntity, "speech_unavailable", "Check your speech provider in Cove or choose a shorter passage.")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"wav": audio, "playbackRate": rate})
+	}
 }
 
 func (s *Server) extensionToolText(w http.ResponseWriter, r *http.Request, _ localsecurity.ExtensionGrant) {

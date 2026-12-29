@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
@@ -61,6 +62,8 @@ type DebateSpeechInput struct {
 }
 
 type localSpeech interface {
+	BrowserSpeechOptions(context.Context) (speech.BrowserOptions, error)
+	StartBrowserCloud(context.Context, string, string, string, speech.BrowserChoice) (speech.JobStatus, error)
 	Usage() map[string]speech.Usage
 	Diagnose(context.Context, string) (speech.Diagnostic, error)
 	CloudProviders(context.Context) []speech.CloudProvider
@@ -265,20 +268,46 @@ func (service *Service) StopSpeech(ctx context.Context, owner, id string) error 
 	return service.speech.Stop(ctx, owner, id)
 }
 
-// ReadBrowserText accepts explicit text only. No desktop message IDs cross this boundary.
+func (service *Service) BrowserSpeechOptions(ctx context.Context) (speech.BrowserOptions, error) {
+	if service.speech == nil {
+		return speech.BrowserOptions{}, errors.New("Speech is unavailable.")
+	}
+	return service.speech.BrowserSpeechOptions(ctx)
+}
+
+// ReadBrowserText always uses on-device speech, including for legacy callers.
 func (service *Service) ReadBrowserText(ctx context.Context, scope, text string) ([]byte, error) {
-	if service.speech == nil || text == "" || utf8.RuneCountInString(text) > 2400 {
-		return nil, errors.New("Choose up to 2,400 characters.")
+	audio, _, err := service.readBrowserText(ctx, scope, text, nil)
+	return audio, err
+}
+
+func (service *Service) ReadBrowserCloud(ctx context.Context, scope, text string, choice speech.BrowserChoice) ([]byte, float64, error) {
+	return service.readBrowserText(ctx, scope, text, &choice)
+}
+
+// Accept explicit text only. No desktop message IDs cross this boundary.
+func (service *Service) readBrowserText(ctx context.Context, scope, text string, choice *speech.BrowserChoice) ([]byte, float64, error) {
+	if service.speech == nil || scope == "" || text == "" || utf8.RuneCountInString(text) > 2400 {
+		return nil, 0, errors.New("Choose up to 2,400 characters.")
 	}
 	owner := "chrome/" + scope
-	job, err := service.speech.Start(ctx, owner, speech.Request{Text: text, RenderedText: true, PreserveOtherReadings: true, ConversationID: scope})
+	var job speech.JobStatus
+	var err error
+	if choice == nil {
+		job, err = service.speech.Start(ctx, owner, speech.Request{Text: text, RenderedText: true, PreserveOtherReadings: true, ConversationID: scope})
+	} else {
+		// Two panels sharing a grant must not interrupt each other's paid work.
+		owner += "/" + uuid.NewString()
+		job, err = service.speech.StartBrowserCloud(ctx, owner, scope, text, *choice)
+	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_ = service.speech.Stop(cleanup, owner, job.ID)
 	}()
-	return service.speech.WaitForAudio(ctx, owner, job.ID)
+	audio, err := service.speech.WaitForAudio(ctx, owner, job.ID)
+	return audio, job.PlaybackRate, err
 }

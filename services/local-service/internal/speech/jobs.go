@@ -145,6 +145,10 @@ func (manager *Manager) choose(settings persistence.SpeechSettings, language, ov
 	return Model{}, &ModelRequiredError{Language: language, ModelID: order[0]}
 }
 func (manager *Manager) Start(ctx context.Context, owner string, input Request) (JobStatus, error) {
+	return manager.start(ctx, owner, input, nil)
+}
+
+func (manager *Manager) start(ctx context.Context, owner string, input Request, browser *BrowserChoice) (JobStatus, error) {
 	if owner == "" {
 		return JobStatus{}, errors.New("A local browser session is required.")
 	}
@@ -178,7 +182,12 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 	if err != nil {
 		return JobStatus{}, err
 	}
-	if err := authorizeReading(settings, &input); err != nil {
+	if browser != nil {
+		err = browser.authorize(settings, &input)
+	} else {
+		err = authorizeReading(settings, &input)
+	}
+	if err != nil {
 		return JobStatus{}, err
 	}
 	parts, sentences, err := manager.passages(ctx, settings, input, owner, text)
@@ -274,6 +283,15 @@ func (manager *Manager) Start(ctx context.Context, owner string, input Request) 
 	go func() {
 		defer close(job.done)
 		defer cancel()
+		if browser != nil {
+			// A paid browser job lives only for its grant and HTTP request.
+			// Cancel the provider even if cleanup is waiting for operations.
+			detach := context.AfterFunc(ctx, cancel)
+			defer detach()
+			if ctx.Err() != nil {
+				cancel()
+			}
+		}
 		err := manager.synthesize(jobCtx, job, settings.Threads, parts)
 		manager.mu.Lock()
 		defer manager.mu.Unlock()
