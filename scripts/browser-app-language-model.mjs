@@ -38,7 +38,10 @@ export async function startModel(model, port) {
   const url = "http://127.0.0.1:" + port;
   const version = await fetch(url + "/api/version", {redirect:"error", signal: AbortSignal.timeout(5000)});
   assert.ok(version.ok, "Start Ollama before running model acceptance");
-  const report = {model, engine: "Ollama", version: (await version.json()).version, endpoint:"loopback",
+  assert.equal(typeof (await version.json()).version, "string", "Expected the Ollama version endpoint");
+  // The report contains fixture values and measurements only. Keep arbitrary
+  // server metadata and raw model output out of the report file.
+  const report = {model, engine: "Ollama", endpoint:"loopback",
     simulation:false, sdkMethod:"ai.generate", started:new Date().toISOString(), cases:[]};
   let requests = 0, modelAnswer;
   const server = http.createServer((req, res) => {
@@ -126,7 +129,7 @@ export async function startModel(model, port) {
         const answer = JSON.parse(output);
         assert.equal(answer.trim(), modelAnswer?.trim(), "The binding changed the model response");
         assert.equal(answer.trim().replace(/\.$/, ""), expected, "Unexpected model answer");
-        report.cases.push({language, surface, prompt, expected, answer, exact: answer.trim() === expected, matchesModel: true,
+        report.cases.push({language, surface, prompt, expected, exact: answer.trim() === expected, matchesModel: true,
           elapsedMs: Math.round(performance.now() - start),
           declinedRequestPosts:0, approvedRequestPosts:requests-before});
         console.log("PASS", language, surface, model, answer, "and declined request");

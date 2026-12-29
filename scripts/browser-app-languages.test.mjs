@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import vm from "node:vm";
 
@@ -154,27 +155,35 @@ test("host codes survive JSON callbacks and supports includes only callable meth
   await assert.rejects(bridge.run("test"), {code: "permission_denied", message: "No"});
 });
 
-test("resource load errors during startup and normal operation do not abort a run", async () => {
+test("unrelated resource errors cannot interrupt startup or an active run", async t => {
+  const { JSDOM } = createRequire(new URL("../apps/web/package.json", import.meta.url))("jsdom");
   const html = await readFile(new URL("../services/local-service/cmd/coveapp/templates/web/index.html", import.meta.url), "utf8");
-  const handlers = new Set();
-  const widget = {addEventListener() {}};
-  const env = vm.createContext({
-    window: {
-      addEventListener(_, callback) { handlers.add(callback); },
-      removeEventListener(_, callback) { handlers.delete(callback); },
-    },
-    document: {querySelector: () => widget},
-    cove: {ready: Promise.resolve(), sql: {migrate: async () => {}}},
-    setTimeout, clearTimeout,
-  });
-  vm.runInContext(source, env);
-  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], env);
-  for (const handle of handlers) handle({target: {tagName: "IMG"}});
+  const dom = new JSDOM(html, {runScripts: "outside-only", url: "http://127.0.0.1/app/index.html"});
+  const {window} = dom;
+  t.after(() => window.close());
+  const {document} = window;
+  const context = dom.getInternalVMContext();
+  window.cove = {ready: Promise.resolve(), sql: {migrate: async () => {}}};
+  vm.runInContext(source, context);
+  const startup = document.querySelectorAll("script:not([src])");
+  assert.equal(startup.length, 1);
+  vm.runInContext(startup[0].textContent, context);
+
+  const image = document.body.appendChild(document.createElement("img"));
+  image.dispatchEvent(new window.Event("error"));
   let complete;
-  env.CoveBridge.onRun((_, finish) => { complete = finish; });
-  const running = env.CoveBridge.run("test");
+  window.CoveBridge.onRun((_, finish) => { complete = finish; });
   await new Promise(setImmediate);
-  assert.equal(handlers.size, 0);
+  const button = document.querySelector("#run");
+  assert.equal(button.disabled, false);
+  button.click();
+  await new Promise(setImmediate);
+  image.dispatchEvent(new window.Event("error"));
+  document.querySelector("#app-script").dispatchEvent(new window.Event("error"));
+  await new Promise(setImmediate);
+  assert.equal(button.disabled, true);
   complete("42", "");
-  assert.equal(await running, "42");
+  await new Promise(setImmediate);
+  assert.equal(button.disabled, false);
+  assert.equal(document.querySelector("#result").textContent, "42");
 });
