@@ -241,7 +241,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	service.batchHub.activate(batch.ID, len(batch.Targets))
 	for _, target := range batch.Targets {
 		if resolved[target.Position].isSecure() {
-			service.trackSecureGeneration(target.Generation.ID)
+			service.trackSecureGeneration(target.Generation)
 		}
 	}
 	if !hasOrdinaryTarget {
@@ -270,7 +270,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 			continue
 		}
 		runContext, cancel := context.WithTimeout(context.Background(), service.timeout)
-		service.active[target.Generation.ID] = &activeGeneration{cancel: cancel, done: make(chan struct{})}
+		service.active[target.Generation.ID] = newActiveGeneration(target.Generation, cancel, input.phone == nil && input.LocalModelID == "")
 		runs = append(runs, batchRun{toolCapable: resolvedTarget.capabilities().Tools, context: runContext, batchID: batch.ID, targetID: target.ID, generation: target.Generation, profile: resolvedTarget.profile, secret: resolvedTarget.secret, messages: messages, configuration: target.Generation.ConfigurationSnapshot})
 	}
 	service.activeMu.Unlock()
@@ -281,15 +281,30 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 }
 
 func (service *Service) checkCardBatchStart(ctx context.Context, input SendInput, fingerprint string) (persistence.GenerationBatch, error) {
-	batch, err := service.checkBatchStart(ctx, input.ClientRequestID)
+	batch, err := service.checkBatchStart(ctx, input.ConversationID, input.ClientRequestID)
 	if err == nil && batch.ID != "" && len(batch.Targets) > 0 {
 		saved := batch.Targets[0].Generation.ConfigurationSnapshot.MiniApp
 		if (saved != nil || input.MiniApp != nil) && (batch.ConversationID != input.ConversationID || !reflect.DeepEqual(saved, input.MiniApp)) {
 			return persistence.GenerationBatch{}, ErrAppTurnUnavailable
 		}
 	}
-	if err != nil || batch.ID == "" || input.Card == nil {
+	if err != nil || batch.ID == "" {
 		return batch, err
+	}
+	if input.Card == nil {
+		// An edited request names its source, but its Batch belongs to the new branch.
+		if input.EditOfBatchID != "" {
+			branch, err := service.store.LoadConversationBranch(ctx, batch.ConversationID)
+			if err != nil {
+				return persistence.GenerationBatch{}, err
+			}
+			if branch == nil || branch.SourceConversationID != input.ConversationID || branch.SourceBatchID != input.EditOfBatchID {
+				return persistence.GenerationBatch{}, ErrGenerationRequestConflict
+			}
+		} else if input.ConversationID != batch.ConversationID {
+			return persistence.GenerationBatch{}, ErrGenerationRequestConflict
+		}
+		return batch, nil
 	}
 	replay, matched, err := service.store.(persistence.InteractiveStore).CardReplay(ctx, *input.Card, fingerprint, input.ClientRequestID)
 	if err != nil {
@@ -301,30 +316,16 @@ func (service *Service) checkCardBatchStart(ctx context.Context, input SendInput
 	return replay, nil
 }
 
-func (service *Service) checkBatchStart(ctx context.Context, requestID string) (persistence.GenerationBatch, error) {
+func (service *Service) checkBatchStart(ctx context.Context, conversationID, requestID string) (persistence.GenerationBatch, error) {
 	batch, err := service.GetGenerationBatchByClientRequestID(ctx, requestID)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return batch, err
 	}
-	return persistence.GenerationBatch{}, service.requireGenerationIdle(ctx)
+	return persistence.GenerationBatch{}, service.requireConversationIdle(ctx, conversationID)
 }
 
 func (service *Service) GetGenerationBatchByClientRequestID(ctx context.Context, requestID string) (persistence.GenerationBatch, error) {
 	return service.store.GetGenerationBatchByClientRequestID(ctx, requestID)
-}
-
-func (service *Service) requireGenerationIdle(ctx context.Context) error {
-	active, err := service.generationInProgress(ctx)
-	if err != nil {
-		return err
-	}
-	if active {
-		if s := service.activeAppName(ctx); s != "" {
-			return &AppTaskBusyError{Name: s}
-		}
-		return ErrGenerationBatchInProgress
-	}
-	return nil
 }
 
 func matchExpectedTargets(actual []persistence.ActiveModelTarget, expected []ExpectedGenerationTarget) error {
@@ -406,6 +407,9 @@ func (service *Service) resolveTargets(ctx context.Context, targets []persistenc
 }
 
 func (service *Service) checkResolvedProfile(ctx context.Context, profile provider.Profile) error {
+	if profile.Kind == provider.KindLocal && service.localModelRemoving(profile.Model) {
+		return ErrGenerationInProgress
+	}
 	if source, ok := service.profiles.(ProviderCatalogSource); ok {
 		return source.CheckResolvedProfile(ctx, profile)
 	}
@@ -609,12 +613,12 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 		return GenerationStart{Generation: generation}, nil
 	}
 	if connection.isSecure() {
-		service.trackSecureGeneration(generation.ID)
+		service.trackSecureGeneration(generation)
 		return GenerationStart{Generation: generation}, nil
 	}
 	runContext, cancel := context.WithTimeout(context.Background(), service.timeout)
 	service.activeMu.Lock()
-	service.active[generation.ID] = &activeGeneration{cancel: cancel, done: make(chan struct{})}
+	service.active[generation.ID] = newActiveGeneration(generation, cancel, true)
 	service.activeMu.Unlock()
 	go service.runBatchGeneration(runContext, batch.ID, target.ID, generation, connection.profile, connection.secret, messages, generation.ConfigurationSnapshot, connection.capabilities().Tools)
 	return GenerationStart{Generation: generation}, nil
@@ -628,14 +632,14 @@ func (service *Service) checkRetry(ctx context.Context, targetID, requestID stri
 	existing, err := service.store.GetGenerationByClientRequestID(ctx, requestID)
 	if err == nil {
 		if existing.GenerationTargetID != target.ID {
-			return target, persistence.Generation{}, errors.New("generation retry request ID belongs to another target")
+			return target, persistence.Generation{}, ErrGenerationRequestConflict
 		}
 		return target, existing, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return target, persistence.Generation{}, err
 	}
-	if err := service.requireGenerationIdle(ctx); err != nil {
+	if err := service.requireConversationIdle(ctx, target.Generation.ConversationID); err != nil {
 		return target, persistence.Generation{}, err
 	}
 	if !isTerminal(target.Generation.State) {

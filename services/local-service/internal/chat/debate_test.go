@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/credentials"
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
@@ -248,38 +249,132 @@ func TestDebateStopRejectsLateCompletionAndRetainsNoPartialAnswer(t *testing.T) 
 	}
 }
 
-func TestDebateReservesGlobalSlotAndDeletionWaitsForCancellation(t *testing.T) {
-	gate := make(chan struct{})
-	service, store := newDebateTest(t, &debateTestProvider{gate: gate})
-	ordinary, err := store.CreateConversation(context.Background(), "Ordinary")
+func startBlockedDebateTestChat(t *testing.T, service *Service, store *persistence.SQLiteStore) string {
+	t.Helper()
+	ctx := context.Background()
+	ordinary, err := store.CreateConversation(ctx, "Ordinary")
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := service.StartDebate(context.Background(), debateInput())
+	started, err := service.StartGenerationBatch(ctx, SendInput{ConversationID: ordinary.ID, ClientRequestID: "ordinary-request", Body: "Hello", ProviderID: "fixture", ModelID: "model-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = service.CancelGenerationBatch(ctx, started.Batch.ID) })
+	waitForGeneration(t, store, started.Batch.Targets[0].Generation.ID, persistence.GenerationStreaming)
+	return started.Batch.ID
+}
+
+func TestDebateDeletionLeavesConcurrentChatRunning(t *testing.T) {
+	ctx := context.Background()
+	gate := make(chan struct{})
+	service, store := newDebateTest(t, &debateTestProvider{gate: gate})
+	session, err := service.StartDebate(ctx, debateInput())
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitDebate(t, service, session.ID, func(v persistence.DebateView) bool { return len(v.Turns) == 2 })
-	_, err = service.StartGenerationBatch(context.Background(), SendInput{ConversationID: ordinary.ID, ClientRequestID: "ordinary-request", Body: "Hello", ProviderID: "fixture", ModelID: "model-a"})
-	if !errors.Is(err, ErrGenerationBatchInProgress) {
-		t.Fatal("ordinary Batch bypassed debate reservation", err)
+	if service.debateUsesLocalModel("") {
+		t.Fatal("cloud debate reserved a local model")
 	}
+	batchID := startBlockedDebateTestChat(t, service, store)
 	input := debateInput()
 	input.ClientRequestID = "another-debate"
-	if _, err = service.StartDebate(context.Background(), input); !errors.Is(err, ErrGenerationBatchInProgress) {
+	if _, err = service.StartDebate(ctx, input); !errors.Is(err, ErrGenerationBatchInProgress) {
 		t.Fatal("second debate started", err)
 	}
-	if _, err = service.StartGenerationBatch(context.Background(), SendInput{ConversationID: session.ID, ClientRequestID: "wrong-path", Body: "Hello"}); !errors.Is(err, ErrDebateConversation) {
+	if _, err = service.StartGenerationBatch(ctx, SendInput{ConversationID: session.ID, ClientRequestID: "wrong-path", Body: "Hello"}); !errors.Is(err, ErrDebateConversation) {
 		t.Fatal("ordinary context entered a debate", err)
 	}
-	if err = service.DeleteConversation(context.Background(), session.ID); err != nil {
+	if err = service.DeleteConversation(ctx, session.ID); err != nil {
 		t.Fatal(err)
 	}
 	if service.debateBusy() {
-		t.Fatal("deleted debate still owns active slot")
+		t.Fatal("deleted debate is still running")
 	}
-	if _, err = store.GetDebate(context.Background(), session.ID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err = store.GetDebate(ctx, session.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("debate did not cascade", err)
+	}
+	close(gate)
+	waitForBatch(t, store, batchID, persistence.GenerationBatchCompleted)
+}
+
+func TestDebateStartStepResumeAndStopDuringChat(t *testing.T) {
+	ctx := context.Background()
+	gate := make(chan struct{})
+	upstream := &debateTestProvider{gate: gate}
+	service, store := newDebateTest(t, upstream)
+	batchID := startBlockedDebateTestChat(t, service, store)
+	// The chat stream keeps its gate. Subsequent debate streams can complete.
+	upstream.mu.Lock()
+	upstream.gate = nil
+	upstream.mu.Unlock()
+	session, err := service.StartDebate(ctx, debateInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDebate(t, service, session.ID, func(v persistence.DebateView) bool { return v.Session.Round >= 2 })
+	if _, err = service.ControlDebate(ctx, session.ID, "pause"); err != nil {
+		t.Fatal(err)
+	}
+	paused := func(v persistence.DebateView) bool { return v.Session.Status == "paused" && !service.debateBusy() }
+	waitDebate(t, service, session.ID, paused)
+	other := debateInput()
+	other.ClientRequestID = "another-debate"
+	second, err := service.StartDebate(ctx, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"step", "resume"} {
+		if _, err = service.ControlDebate(ctx, session.ID, action); !errors.Is(err, ErrGenerationBatchInProgress) {
+			t.Fatalf("%s bypassed the active debate: %v", action, err)
+		}
+	}
+	if _, err = service.ControlDebate(ctx, second.ID, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.ControlDebate(ctx, session.ID, "step"); err != nil {
+		t.Fatal(err)
+	}
+	stepped := waitDebate(t, service, session.ID, paused)
+	if _, err = service.ControlDebate(ctx, session.ID, "resume"); err != nil {
+		t.Fatal(err)
+	}
+	waitDebate(t, service, session.ID, func(v persistence.DebateView) bool { return v.Session.TotalTurns > stepped.Session.TotalTurns })
+	if _, err = service.ControlDebate(ctx, session.ID, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	close(gate)
+	waitForBatch(t, store, batchID, persistence.GenerationBatchCompleted)
+}
+
+func TestDebateTracksOnlyRunningLocalSeats(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newDebateTest(t, &debateTestProvider{gate: make(chan struct{})})
+	service.localModels = localmodels.New(t.TempDir(), "unused")
+	t.Cleanup(service.localModels.Close)
+	input := debateInput()
+	input.Seats[0].ModelID = localmodels.Gemma3ID
+	input.Seats[1].ProviderID = localmodels.ProviderID
+	input.Seats[1].ModelID = localmodels.ChatID
+	session, err := service.StartDebate(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !service.debateUsesLocalModel("") {
+		t.Fatal("expected a local seat to be in use")
+	}
+	if err = service.RemoveLocalModel(ctx, localmodels.ChatID); !errors.Is(err, ErrGenerationInProgress) {
+		t.Fatal("removing the active local seat's model", err)
+	}
+	if err = service.RemoveLocalModel(ctx, localmodels.Gemma3ID); err != nil {
+		t.Fatal("cloud seat blocked removal of a local model with the same ID", err)
+	}
+	if _, err = service.ControlDebate(ctx, session.ID, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.RemoveLocalModel(ctx, localmodels.ChatID); err != nil {
+		t.Fatal("stopped debate still holds a local model", err)
 	}
 }
 

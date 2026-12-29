@@ -10,18 +10,25 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
 
-// The browser owns inference, but its disappearance must not hold the global
-// Batch slot forever. The deadline includes grace for browser timeout settlement.
+type secureGeneration struct {
+	*time.Timer
+	conversationID string
+}
+
+// A missing browser must not block its conversation indefinitely.
+// The deadline includes grace for browser timeout settlement.
 // Repeated phase commands do not renew it.
-func (service *Service) trackSecureGeneration(id string) {
+func (service *Service) trackSecureGeneration(g persistence.Generation) {
+	id := g.ID
 	service.activeMu.Lock()
 	defer service.activeMu.Unlock()
 	if _, exists := service.secureActive[id]; exists {
 		return
 	}
-	service.secureActive[id] = time.AfterFunc(service.secureTimeout, func() {
-		service.expireSecureGeneration(id)
-	})
+	service.secureActive[id] = &secureGeneration{
+		conversationID: g.ConversationID,
+		Timer:          time.AfterFunc(service.secureTimeout, func() { service.expireSecureGeneration(id) }),
+	}
 }
 
 func (service *Service) finishSecureGeneration(id string) {
@@ -68,8 +75,8 @@ func (service *Service) expireSecureGeneration(id string) {
 	} else if err != nil {
 		// A transient storage error must not permanently disable the watchdog.
 		service.activeMu.Lock()
-		if _, exists := service.secureActive[id]; exists {
-			service.secureActive[id] = time.AfterFunc(time.Second, func() {
+		if worker := service.secureActive[id]; worker != nil {
+			worker.Timer = time.AfterFunc(time.Second, func() {
 				service.expireSecureGeneration(id)
 			})
 		}

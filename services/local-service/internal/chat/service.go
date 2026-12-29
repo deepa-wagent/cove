@@ -2,7 +2,6 @@ package chat
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
@@ -123,13 +122,7 @@ type Chat interface {
 	ReadAttachmentSnapshot(ctx context.Context, batchID, documentID string) (documents.Snapshot, error)
 	ReadAttachment(ctx context.Context, batchID, documentID string) (documents.Input, error)
 	PreviewGenerationContext(ctx context.Context, input SendInput) ([]provider.ProviderMessage, error)
-	CreateConversation(ctx context.Context, title string) (persistence.Conversation, error)
-	CreateBrowserConversation(ctx context.Context) (persistence.Conversation, error)
-	ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error)
-	SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error)
-	ReadConversationSummary(ctx context.Context, conversationID string) (persistence.Conversation, error)
-	ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error)
-	ReadConversationPage(ctx context.Context, conversationID string, page persistence.ConversationPage) (persistence.ConversationView, error)
+	History
 	StartGeneration(ctx context.Context, input SendInput) (GenerationStart, error)
 	SubscribeGeneration(ctx context.Context, generationID, afterEventID string) (<-chan GenerationEvent, error)
 	GetGeneration(ctx context.Context, generationID string) (persistence.Generation, error)
@@ -138,11 +131,6 @@ type Chat interface {
 	MarkSecureGenerationStreaming(ctx context.Context, generationID string) (persistence.Generation, error)
 	MarkSecureGenerationVerifyingResponse(ctx context.Context, generationID string) (persistence.Generation, error)
 	SettleSecureGeneration(ctx context.Context, input persistence.SecureGenerationSettlementInput) (persistence.Generation, error)
-	RenameConversation(ctx context.Context, conversationID, title string) error
-	SetConversationPinned(ctx context.Context, conversationID string, pinned bool) error
-	SetConversationArchived(ctx context.Context, conversationID string, archived bool) error
-	DeleteConversation(ctx context.Context, conversationID string) error
-	ClearChatData(ctx context.Context) error
 	StartGenerationBatch(ctx context.Context, input SendInput) (GenerationBatchStart, error)
 	GetGenerationBatch(ctx context.Context, batchID string) (persistence.GenerationBatch, error)
 	GetGenerationBatchByClientRequestID(ctx context.Context, requestID string) (persistence.GenerationBatch, error)
@@ -153,15 +141,7 @@ type Chat interface {
 	SelectGenerationAnswer(ctx context.Context, generationID string) error
 	SkipGenerationBatchContext(ctx context.Context, batchID string) error
 	HasActiveGenerationBatch() bool
-}
-
-func (service *Service) HasActiveGenerationBatch() bool {
-	if service.debateBusy() || service.appTaskBusy() {
-		return true
-	}
-	service.activeMu.Lock()
-	defer service.activeMu.Unlock()
-	return len(service.active) > 0 || len(service.secureActive) > 0
+	ActiveModelSetInUse() bool
 }
 
 type EventType string
@@ -196,7 +176,8 @@ type Service struct {
 	suggestions    suggestionState
 	privacy        *Privacy
 	appActions     AppActionSource
-	appTask        appTaskWorker
+	appTask        appTaskRegistry
+	exchanges      localExchanges
 	speech         localSpeech
 	localModels    *localmodels.Manager
 	localDocuments retrieval.Store
@@ -222,9 +203,10 @@ type Service struct {
 	nextID         atomic.Uint64
 	startMu        sync.Mutex
 	phone          *PhoneThread // guarded by startMu
+	removingModels sync.Map     // chat model IDs reserved for removal under startMu
 	activeMu       sync.Mutex
 	active         map[string]*activeGeneration
-	secureActive   map[string]*time.Timer
+	secureActive   map[string]*secureGeneration
 	secureMu       sync.Mutex
 	secureTimeout  time.Duration
 	timeout        time.Duration
@@ -234,10 +216,13 @@ type Service struct {
 }
 
 type activeGeneration struct {
-	cancel      context.CancelFunc
-	done        chan struct{}
-	terminalMu  sync.Mutex
-	terminalSet bool
+	conversationID string
+	localModelID   string
+	usesActiveSet  bool
+	cancel         context.CancelFunc
+	done           chan struct{}
+	terminalMu     sync.Mutex
+	terminalSet    bool
 }
 
 func NewService(store persistence.ChatStore, profiles ProviderSource, upstream provider.Provider) *Service {
@@ -250,7 +235,7 @@ func NewServiceWithTimeout(store persistence.ChatStore, profiles ProviderSource,
 		debateDelay: time.Second,
 		store:       store, profiles: profiles, provider: upstream,
 		hub: newEventHub(), batchHub: newBatchEventHub(),
-		active: make(map[string]*activeGeneration), secureActive: make(map[string]*time.Timer),
+		active: make(map[string]*activeGeneration), secureActive: make(map[string]*secureGeneration),
 		timeout: timeout, secureTimeout: timeout + 30*time.Second,
 	}
 }
@@ -269,30 +254,10 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 		return GenerationStart{}, errors.New("chat service dependencies are required")
 	}
 	service.startMu.Lock()
-	defer service.startMu.Unlock()
-	if err := service.checkPhoneLease(input); err != nil {
-		return GenerationStart{}, err
-	}
-	service.secureMu.Lock()
-	defer service.secureMu.Unlock()
-	if existing, err := service.store.GetGenerationByClientRequestID(ctx, input.ClientRequestID); err == nil {
-		return GenerationStart{Generation: existing}, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return GenerationStart{}, err
-	}
-	activeGenerationExists, err := service.generationInProgress(ctx)
-	if err != nil {
-		return GenerationStart{}, err
-	}
-	if activeGenerationExists {
-		return GenerationStart{}, ErrGenerationInProgress
-	}
-	// The legacy single-generation path cannot save a local-only Batch or
-	// snapshot project context. Protected chats must use batch admission.
-	if private, err := service.projectRequiresLocal(ctx, input.ConversationID, nil); err != nil {
-		return GenerationStart{}, err
-	} else if private {
-		return GenerationStart{}, ErrPrivateProject
+	existing, err := service.checkSingleStart(ctx, input)
+	service.startMu.Unlock()
+	if err != nil || existing.ID != "" {
+		return GenerationStart{Generation: existing}, err
 	}
 	providerID := input.ProviderID
 	modelID := strings.TrimSpace(input.ModelID)
@@ -303,26 +268,48 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 		}
 		providerID = settings.ActiveProviderID
 		modelID = settings.ActiveModelID
-		input.SystemPrompt = settings.SystemPrompt
-		input.GenerationParameters = settings.GenerationParameters
 	}
 	if strings.TrimSpace(providerID) == "" {
 		return GenerationStart{}, ErrProviderSelectionRequired
 	}
-	profile, secret, err := service.profiles.Resolve(ctx, providerID)
-	if err != nil {
+	// As with batch admission, provider discovery can require network I/O.
+	profile, secret, resolveErr := service.profiles.Resolve(ctx, providerID)
+	profile.Model = strings.TrimSpace(profile.Model)
+	if modelID != "" {
+		profile.Model = modelID
+	}
+	if resolveErr == nil {
+		if profile.Model == "" {
+			resolveErr = ErrProviderSelectionRequired
+		} else {
+			resolveErr = service.profiles.ValidateSelection(ctx, providerID, profile.Model)
+		}
+	}
+
+	service.startMu.Lock()
+	defer service.startMu.Unlock()
+	service.secureMu.Lock()
+	defer service.secureMu.Unlock()
+	if existing, err := service.checkSingleStart(ctx, input); err != nil || existing.ID != "" {
+		return GenerationStart{Generation: existing}, err
+	}
+	if resolveErr != nil {
+		return GenerationStart{}, resolveErr
+	}
+	if service.settings != nil {
+		settings, err := service.settings.GetSettings(ctx)
+		if err != nil {
+			return GenerationStart{}, err
+		}
+		if settings.ActiveProviderID != providerID || settings.ActiveModelID != modelID {
+			return GenerationStart{}, ErrGenerationSelectionChanged
+		}
+		input.SystemPrompt = settings.SystemPrompt
+		input.GenerationParameters = settings.GenerationParameters
+	}
+	if err := service.checkResolvedProfile(ctx, profile); err != nil {
 		return GenerationStart{}, err
 	}
-	if modelID == "" {
-		modelID = strings.TrimSpace(profile.Model)
-	}
-	if modelID == "" {
-		return GenerationStart{}, ErrProviderSelectionRequired
-	}
-	if err := service.profiles.ValidateSelection(ctx, providerID, modelID); err != nil {
-		return GenerationStart{}, err
-	}
-	profile.Model = modelID
 	snapshot := snapshotFor(profile, "")
 	generation, err := service.store.BeginGeneration(ctx, persistence.BeginGenerationInput{
 		ConversationID: input.ConversationID, ClientRequestID: input.ClientRequestID,
@@ -337,46 +324,10 @@ func (service *Service) StartGeneration(ctx context.Context, input SendInput) (G
 	service.hub.ensure(generation.ID)
 	runContext, cancel := context.WithTimeout(context.Background(), service.timeout)
 	service.activeMu.Lock()
-	service.active[generation.ID] = &activeGeneration{cancel: cancel, done: make(chan struct{})}
+	service.active[generation.ID] = newActiveGeneration(generation, cancel, true)
 	service.activeMu.Unlock()
 	go service.runGeneration(runContext, generation, profile, secret, generation.ConfigurationSnapshot)
 	return GenerationStart{Generation: generation}, nil
-}
-
-// A persisted terminal result may become visible just before its worker's
-// deferred cleanup finishes. Wait for that cleanup rather than rejecting the
-// next send as busy after the previous answer is already complete.
-// Callers hold startMu, so another send cannot start while this check waits.
-func (service *Service) generationInProgress(ctx context.Context) (bool, error) {
-	if service.debateBusy() || service.appTaskBusy() {
-		return true, nil
-	}
-	service.activeMu.Lock()
-	workers := make(map[string]*activeGeneration, len(service.active)+len(service.secureActive))
-	for id, active := range service.active {
-		workers[id] = active
-	}
-	for id := range service.secureActive {
-		workers[id] = nil
-	}
-	service.activeMu.Unlock()
-	for id, worker := range workers {
-		generation, err := service.store.GetGeneration(ctx, id)
-		if err != nil {
-			return false, err
-		}
-		if !isTerminal(generation.State) {
-			return true, nil
-		}
-		if worker != nil {
-			select {
-			case <-worker.done:
-			case <-ctx.Done():
-				return false, ctx.Err()
-			}
-		}
-	}
-	return false, nil
 }
 
 func (service *Service) SubscribeGeneration(ctx context.Context, generationID, afterEventID string) (<-chan GenerationEvent, error) {
@@ -393,83 +344,6 @@ func isTerminal(state persistence.GenerationState) bool {
 
 func (service *Service) GetGeneration(ctx context.Context, generationID string) (persistence.Generation, error) {
 	return service.store.GetGeneration(ctx, generationID)
-}
-
-func (service *Service) CreateConversation(ctx context.Context, title string) (persistence.Conversation, error) {
-	return service.store.CreateConversation(ctx, title)
-}
-
-func (service *Service) CreateBrowserConversation(ctx context.Context) (persistence.Conversation, error) {
-	return service.store.CreateBrowserConversation(ctx, "Ask Cove in Chrome")
-}
-
-func (service *Service) ListConversations(ctx context.Context, archived bool) ([]persistence.Conversation, error) {
-	if archived {
-		return service.store.ListArchivedConversations(ctx)
-	}
-	return service.store.ListConversations(ctx)
-}
-
-func (service *Service) ReadConversationSummary(ctx context.Context, conversationID string) (persistence.Conversation, error) {
-	return service.store.LoadConversationSummary(ctx, conversationID)
-}
-
-func (service *Service) ReadConversation(ctx context.Context, conversationID string) (persistence.ConversationView, error) {
-	return service.store.LoadConversation(ctx, conversationID)
-}
-
-func (service *Service) ReadConversationPage(ctx context.Context, conversationID string, page persistence.ConversationPage) (persistence.ConversationView, error) {
-	return service.store.LoadConversationPage(ctx, conversationID, page)
-}
-
-func (service *Service) SearchConversations(ctx context.Context, query string, archived bool) ([]persistence.ConversationSearchResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	return service.store.SearchConversations(ctx, query, archived)
-}
-
-func (service *Service) SearchFilteredConversations(ctx context.Context, query string, archived bool, filter persistence.ConversationSearchFilter) ([]persistence.ConversationSearchResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	store, ok := service.store.(persistence.FilteredConversationSearcher)
-	if !ok {
-		return nil, errors.New("filtered local history is unavailable")
-	}
-	return store.SearchFilteredConversations(ctx, query, archived, filter)
-}
-
-func (service *Service) RenameConversation(ctx context.Context, conversationID, title string) error {
-	return service.store.RenameConversation(ctx, conversationID, title)
-}
-
-func (service *Service) SetConversationPinned(ctx context.Context, conversationID string, pinned bool) error {
-	return service.store.SetConversationPinned(ctx, conversationID, pinned)
-}
-
-func (service *Service) SetConversationArchived(ctx context.Context, conversationID string, archived bool) error {
-	return service.store.SetConversationArchived(ctx, conversationID, archived)
-}
-
-func (service *Service) RetainArchives(ctx context.Context, store *persistence.SQLiteStore, days int, keep, revision string) (persistence.ArchivePlan, error) {
-	service.startMu.Lock()
-	defer service.startMu.Unlock()
-	phone := ""
-	if service.phone != nil {
-		phone = service.phone.id
-	}
-	preview, err := store.RetainArchives(ctx, days, keep, phone, "")
-	if err != nil || revision == "" {
-		return preview, err
-	}
-	if preview.Revision != revision || service.HasActiveGenerationBatch() {
-		return persistence.ArchivePlan{}, persistence.ErrStaleArchivePlan
-	}
-	for _, id := range preview.IDs {
-		if err := service.stopConversationWork(ctx, id); err != nil {
-			return persistence.ArchivePlan{}, err
-		}
-	}
-	return store.RetainArchives(ctx, days, keep, phone, revision)
 }
 
 func (service *Service) DeleteConversation(ctx context.Context, conversationID string) error {
@@ -491,6 +365,9 @@ func (service *Service) DeleteConversation(ctx context.Context, conversationID s
 
 // The caller holds startMu while affected work settles.
 func (service *Service) stopConversationWork(ctx context.Context, conversationID string) error {
+	if conversationID == "" {
+		return errors.New("a conversation ID is required")
+	}
 	if service.speech != nil {
 		if err := service.speech.CancelConversation(ctx, conversationID); err != nil {
 			return err
@@ -499,23 +376,7 @@ func (service *Service) stopConversationWork(ctx context.Context, conversationID
 	if err := service.stopDebateForDataChange(ctx, conversationID); err != nil {
 		return err
 	}
-	service.activeMu.Lock()
-	ids := make([]string, 0, len(service.active)+len(service.secureActive))
-	for id := range service.active {
-		ids = append(ids, id)
-	}
-	for id := range service.secureActive {
-		ids = append(ids, id)
-	}
-	service.activeMu.Unlock()
-	for _, id := range ids {
-		generation, err := service.store.GetGeneration(ctx, id)
-		if err != nil {
-			return err
-		}
-		if generation.ConversationID != conversationID {
-			continue
-		}
+	for id := range service.conversationWorkers(conversationID) {
 		if _, err := service.CancelGeneration(ctx, id); err != nil {
 			return err
 		}
@@ -540,16 +401,7 @@ func (service *Service) ClearChatData(ctx context.Context) error {
 	if err := service.stopDebateForDataChange(ctx, ""); err != nil {
 		return err
 	}
-	service.activeMu.Lock()
-	activeGenerationIDs := make([]string, 0, len(service.active)+len(service.secureActive))
-	for id := range service.active {
-		activeGenerationIDs = append(activeGenerationIDs, id)
-	}
-	for id := range service.secureActive {
-		activeGenerationIDs = append(activeGenerationIDs, id)
-	}
-	service.activeMu.Unlock()
-	for _, id := range activeGenerationIDs {
+	for id := range service.conversationWorkers("") {
 		if _, err := service.CancelGeneration(ctx, id); err != nil {
 			return err
 		}
@@ -619,7 +471,7 @@ func (service *Service) MarkSecureGenerationVerifyingEnvironment(ctx context.Con
 	}
 	generation, err := service.store.GetGeneration(ctx, generationID)
 	if err == nil && !isTerminal(generation.State) {
-		service.trackSecureGeneration(generationID)
+		service.trackSecureGeneration(generation)
 	}
 	return generation, err
 }

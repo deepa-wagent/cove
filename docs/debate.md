@@ -4,6 +4,10 @@ Choose **Debate** in the workspace header. If this opens an existing session, ch
 
 **Start debate** opens a locally saved conversation. Models give independent opening answers, then take rotating turns to challenge claims, inspect evidence, and explore new angles. There is no round limit or automatic stop when models agree. Service-driven calls continue while the Local Service runs, including when the browser is closed. For debates with NearAI seats, keep the debate open for encryption and verification. Calls use your configured Provider Keys and Provider allowance.
 
+One debate can run at a time. You can use another chat or run a Mini App task
+while a debate runs. Requests that use Cove's managed local models take turns
+on the Mac. Cloud requests can run concurrently.
+
 ## Workspace
 
 The header keeps the original topic even if you rename the conversation in History. Each round has a heading, and each participant keeps the same color as the speaking order changes. The toolbar groups **Export**, **Rules**, and **New debate**, with the current round and run controls below. **New debate** is also available as an icon in Focus mode.

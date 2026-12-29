@@ -27,6 +27,9 @@ React Chat Surface
 | `packages/api-contract/` | Shared types, JSON schemas, and fixtures |
 | `services/local-service/internal/api/` | Session-authorized HTTP adapter and static serving |
 | `services/local-service/internal/chat/` | Conversation and Generation Batch orchestration |
+| `services/local-service/internal/appruntime/` | Browser App execution, view lifetimes and permission checks |
+| `services/local-service/internal/phone/` | Paired device sessions and scoped requests |
+| `services/local-service/internal/modelexec/` | Cancellable access to the shared local inference runtime |
 | `services/local-service/internal/documents/` | Bounded source parsing and prompt formatting owned by Chat |
 | `services/local-service/internal/retrieval/` | Explicit document scope, embedding indexes, and original source selection |
 | `services/local-service/internal/localmodels/` | Pinned downloads and private native inference worker lifecycle |
@@ -70,7 +73,7 @@ Model selection preferences contain bounded browser-local identifiers and names;
 
 See [frontend organization decision](adr/0019-separate-frontend-presentation-and-api-hooks.md) and the [refactor acceptance baseline](frontend-refactor.md).
 
-`hooks/chat/use-answer-tools` composes the existing command, stream, and private-inference controllers for a separate side Conversation. The main workspace and answer tools share the one-active-Batch constraint and cancellation-before-navigation/data-clear behavior. Working Drafts and undo history are window-local React state; only model revision requests/results enter ordinary SQLite history. `lib/chat/workbench` owns draft history, bounded line differences, and revision input construction. See [answer tools and Generation measurements](adr/0032-add-answer-tools-and-generation-measurements.md).
+`hooks/chat/use-answer-tools` composes the existing command, stream, and private-inference controllers for a separate side Conversation. The main workspace and answer tools coordinate active replies within the window and cancel them before navigation or data clearing. Working Drafts and undo history are window-local React state; only model revision requests/results enter ordinary SQLite history. `lib/chat/workbench` owns draft history, bounded line differences, and revision input construction. See [answer tools and Generation measurements](adr/0032-add-answer-tools-and-generation-measurements.md).
 
 The chat header uses a neutral privacy label during paged reads. Opening the privacy dialog requests a complete snapshot before reporting conversation-wide verification. The timeline prepares saved previews once per history or blind-mode change, then overlays the Live Turn without mutating previous frames. Settings mounts a section on its first visit and retains its form until the dialog closes. Over-limit System Prompt drafts remain editable in that dialog and cannot be saved.
 
@@ -106,7 +109,9 @@ Retry and tool continuations use the saved Batch's submitted prompt when formatt
 
 ## Generation lifecycle
 
-A submitted message creates one durable Generation Batch with one to four Targets and a `client_request_id`. Repeating the request is idempotent. Targets run concurrently, with at most one active Batch across the service. Commands create or control work; a separate SSE stream reports events. Persisted state is authoritative.
+A submitted message creates one durable Generation Batch with one to four Targets and a `client_request_id`. Repeating the request is idempotent. Targets run concurrently, with at most one active Batch per Conversation. Commands create or control work. A separate SSE stream reports events. Persisted state is authoritative.
+
+Chat tracks ordinary workers and browser watchdogs by Conversation. A phone lease protects its thread, and pinned phone and extension requests can run independently of the desktop model selection. Each App instance owns its active task and any pending result. Sidebar pagination goes through Chat to persistence. See [scoped model execution](adr/0126-scope-model-execution-to-shared-resources.md).
 
 Every attempt captures its Provider Snapshot and generation configuration. Completed assistant text becomes Conversation History; failed and stopped attempts retain diagnostics without persisting incomplete assistant content. Restart recovery marks interrupted attempts as failed.
 
@@ -136,7 +141,7 @@ Schema 23 stores Projects, current instructions/background and fixed sources in 
 
 `internal/downloadnetwork` owns model-download routing and bounded source checks; persistence owns its private machine preference file. HTTP handlers adapt authenticated settings requests. Download clients capture the configured mode per installation; native worker traffic remains direct. See [download proxy settings](adr/0060-configure-model-download-proxies-in-settings.md).
 
-`internal/localmodels` owns verified downloads and authenticated native worker lifecycles; workers have no browser sessions, Provider Keys, or persistence responsibilities. The managed local Provider uses ordinary Chat Generations and immutable model-artifact provenance. A single lease bounds concurrent native inference, cancellation terminates local chat work, and idle workers unload.
+`internal/localmodels` owns verified downloads and authenticated native worker lifecycles; workers have no browser sessions, Provider Keys, or persistence responsibilities. The managed local Provider uses ordinary Chat Generations and immutable model-artifact provenance. `internal/modelexec` schedules access to the shared managed inference runtime. Local streams retain their lease until close. Other local requests can cancel while waiting. Cloud and browser inference bypass the lease. Idle workers unload.
 
 Installed chat artifacts share the managed Provider but retain independent model targets, workers, and saved artifact revisions/hashes. Model selection, local-only admission, and removal honor the chosen target. Qwen3 Abliterated runs its embedded template in non-thinking mode. See [multiple local chat targets](adr/0054-add-qwen3-abliterated-local-chat.md).
 
@@ -159,7 +164,7 @@ The authenticated local file tools run one-shot transcription, OCR and foregroun
 
 History presentation owns browser-local activity/type filter choices and applies them to the full conversation list. Filtered message search crosses the existing Chat facade and applies its scope in persistence before the fifty-result cap. Conversation read models carry optional Debate state/round metadata, with lightweight local reconciliation and no Provider calls. See [history filters and Debate metadata](adr/0039-filter-history-and-show-debate-activity.md).
 
-`internal/chat/debate.go` owns the continuous Debate Session scheduler, independent blind openings, bounded context, pause/resume/stop, and the shared active-work reservation. `internal/persistence/debate.go` owns schema 21 records, immutable turn requests, atomic round changes, pagination, and restart recovery. The API adapts commands, reads, and coalesced SSE notifications. `components/debate` and the Debate API hooks present the workspace without scheduling Provider calls in the browser.
+`internal/chat/debate.go` owns the continuous Debate Session scheduler, independent blind openings, bounded context, and pause/resume/stop. One running or pausing Debate can coexist with ordinary Chat and App tasks. `internal/persistence/debate.go` owns schema 21 records, immutable turn requests, atomic round changes, pagination, and restart recovery. The API adapts commands, reads, and coalesced SSE notifications. `components/debate` and the Debate API hooks present the workspace without scheduling Provider calls in the browser.
 
 Debate turns stay outside ordinary Selected Answer context. Service-driven models continue with the browser closed. For NearAI, Chat schedules an exclusively claimed browser turn and waits for its existing encrypted/verified inference transport; no fallback runs it through the ordinary HTTP adapter. The browser executes only scheduled requests, and pagination does not change its current request. Loss of the browser expires the turn and pauses the session. See [continuous Debate Sessions](adr/0037-add-service-owned-continuous-debate-sessions.md) and [NearAI debate execution](adr/0038-support-browser-verified-nearai-debate-turns.md) for limits, checkpoints, exports, and compatibility.
 

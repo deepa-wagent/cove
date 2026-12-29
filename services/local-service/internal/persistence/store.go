@@ -12,13 +12,16 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 )
 
-// ChatStore is the domain-facing persistence seam used by API adapters.
+// ChatStore is the persistence interface used by Chat.
 type ChatStore interface {
 	CreateConversation(ctx context.Context, title string) (Conversation, error)
 	CreateBrowserConversation(ctx context.Context, title string) (Conversation, error)
 	ListConversations(ctx context.Context) ([]Conversation, error)
+	RetainArchives(ctx context.Context, days int, keep, phone, revision string) (ArchivePlan, error)
 	ListArchivedConversations(ctx context.Context) ([]Conversation, error)
+	ListSidebarPage(ctx context.Context, archived bool, limit, offset int) ([]Conversation, error)
 	SearchConversations(ctx context.Context, query string, archived bool) ([]ConversationSearchResult, error)
+	LoadConversationBranch(ctx context.Context, id string) (*ConversationBranch, error)
 	LoadConversationSummary(ctx context.Context, id string) (Conversation, error)
 	LoadConversation(ctx context.Context, id string) (ConversationView, error)
 	LoadConversationPage(ctx context.Context, id string, page ConversationPage) (ConversationView, error)

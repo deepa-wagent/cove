@@ -158,7 +158,7 @@ func TestWordTimingCancellation(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("helper ignored cancellation")
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) || len(m.gate) != 0 {
+	if _, err := os.Stat(path); !os.IsNotExist(err) || m.InferenceBusy() {
 		t.Fatal("temporary input or model lease retained after cancellation")
 	}
 }

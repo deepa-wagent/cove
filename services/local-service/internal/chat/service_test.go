@@ -108,7 +108,7 @@ func TestNextBatchWaitsForTerminalWorkerCleanupAndRespectsCancellation(t *testin
 	}
 	service := NewService(store, fakeProviderProfiles("provider-a"), &fakeProvider{})
 	done := make(chan struct{})
-	service.active[generation.ID] = &activeGeneration{done: done}
+	service.active[generation.ID] = &activeGeneration{conversationID: conversation.ID, done: done}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	input := SendInput{ConversationID: conversation.ID, ClientRequestID: "cleanup-next", Body: "Next question"}
@@ -413,7 +413,7 @@ func TestServiceDoesNotStartProviderAgainForAnIdempotentClientRequest(t *testing
 	}
 }
 
-func TestServiceAllowsOnlyOneActiveGenerationGlobally(t *testing.T) {
+func TestServiceAllowsOneActiveGenerationPerConversation(t *testing.T) {
 	store, err := persistence.OpenSQLite(filepath.Join(t.TempDir(), "chat.sqlite"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -427,21 +427,28 @@ func TestServiceAllowsOnlyOneActiveGenerationGlobally(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create second conversation: %v", err)
 	}
-	service := NewService(store, fakeProviderSource{profile: testProfile(), secret: credentials.Secret{Value: "test-key"}}, &fakeProvider{stream: &blockingStream{}})
+	service := NewService(store, fakeProviderSource{profile: testProfile(), secret: credentials.Secret{Value: "test-key"}}, &fakeProvider{stream: &timeoutStream{}})
 	first, err := service.StartGeneration(context.Background(), SendInput{ConversationID: firstConversation.ID, ProviderID: "provider-1", ClientRequestID: "request-first", Body: "First"})
 	if err != nil {
 		t.Fatalf("start first generation: %v", err)
 	}
 
-	second, err := service.StartGeneration(context.Background(), SendInput{ConversationID: secondConversation.ID, ProviderID: "provider-1", ClientRequestID: "request-second", Body: "Second"})
+	if _, err := service.StartGeneration(t.Context(), SendInput{ConversationID: secondConversation.ID, ClientRequestID: "request-first"}); !errors.Is(err, ErrGenerationRequestConflict) {
+		t.Fatal("replayed a generation from a different conversation", err)
+	}
+	second, err := service.StartGeneration(t.Context(), SendInput{ConversationID: secondConversation.ID, ProviderID: "provider-1", ClientRequestID: "request-second", Body: "Second"})
+	if err != nil || second.Generation.ID == "" {
+		t.Fatalf("independent conversation did not start: %v", err)
+	}
+	if _, err = service.CancelGeneration(t.Context(), first.Generation.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.StartGeneration(t.Context(), SendInput{ConversationID: secondConversation.ID, ProviderID: "provider-1", ClientRequestID: "duplicate", Body: "Third"})
 	if !errors.Is(err, ErrGenerationInProgress) {
-		t.Fatalf("start second generation error = %v, want generation in progress", err)
+		t.Fatalf("overlapping turn in the second conversation: %v", err)
 	}
-	if second.Generation.ID != "" {
-		t.Fatalf("rejected generation = %#v, want no generation", second.Generation)
-	}
-	if _, err := service.CancelGeneration(context.Background(), first.Generation.ID); err != nil {
-		t.Fatalf("cancel first generation: %v", err)
+	if _, err = service.CancelGeneration(t.Context(), second.Generation.ID); err != nil {
+		t.Fatal(err)
 	}
 }
 

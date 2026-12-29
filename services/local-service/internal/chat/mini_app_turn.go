@@ -20,7 +20,6 @@ type AppActions struct {
 }
 type AppActionSource interface {
 	ChatActions(context.Context, persistence.MiniAppScope) (AppActions, error)
-	AppName(context.Context, string) string
 }
 
 func (s *Service) SetAppActions(source AppActionSource) { s.appActions = source }
@@ -215,23 +214,6 @@ func modelAppReferences(s string) string {
 	}
 	out.WriteString(s[pos:])
 	return out.String()
-}
-
-type AppTaskBusyError struct{ Name string }
-
-func (e *AppTaskBusyError) Error() string {
-	return "A model task for " + e.Name + " is running. Wait for it to finish or cancel it in the app."
-}
-func (e *AppTaskBusyError) Unwrap() error { return ErrGenerationBatchInProgress }
-
-func (s *Service) activeAppName(ctx context.Context) string {
-	s.appTask.Lock()
-	id := s.appTask.instance
-	s.appTask.Unlock()
-	if id == "" || s.appActions == nil {
-		return ""
-	}
-	return s.appActions.AppName(ctx, id)
 }
 
 func (a AppActions) instructions(native bool) (string, error) {

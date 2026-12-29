@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 )
@@ -43,6 +44,7 @@ type Debates interface {
 
 type debateRun struct {
 	id             string
+	localModelIDs  []string
 	ctx            context.Context
 	cancel         context.CancelFunc
 	done           chan struct{}
@@ -107,14 +109,14 @@ func (service *Service) StartDebate(ctx context.Context, input StartDebateInput)
 	if existing, err := store.FindDebateRequest(ctx, input.ClientRequestID); !errors.Is(err, sql.ErrNoRows) {
 		return existing, err
 	}
-	if err := service.requireGenerationIdle(ctx); err != nil {
-		return persistence.DebateSession{}, err
-	}
-	// An old worker can establish a pending receipt while its active-work
-	// reservation is being released. Check after observing the service idle.
+	// The previous worker can leave a pending browser receipt as it exits.
 	service.debateMu.Lock()
+	running := service.debate != nil
 	pendingBrowserResult := len(service.debatePending) != 0
 	service.debateMu.Unlock()
+	if running {
+		return persistence.DebateSession{}, ErrGenerationBatchInProgress
+	}
 	if pendingBrowserResult {
 		return persistence.DebateSession{}, ErrDebateState
 	}
@@ -137,7 +139,7 @@ func (service *Service) StartDebate(ctx context.Context, input StartDebateInput)
 		return session, err
 	}
 	service.debateMu.Lock()
-	service.launchDebateLocked(session.ID, false)
+	service.launchDebateLocked(session, false)
 	service.debateMu.Unlock()
 	return session, nil
 }
@@ -154,6 +156,21 @@ func (service *Service) debateBusy() bool {
 	service.debateMu.Lock()
 	defer service.debateMu.Unlock()
 	return service.debate != nil
+}
+
+// Running seats need their local models across turns, including pacing delays.
+func (service *Service) debateUsesLocalModel(id string) bool {
+	service.debateMu.Lock()
+	defer service.debateMu.Unlock()
+	if service.debate == nil {
+		return false
+	}
+	for _, modelID := range service.debate.localModelIDs {
+		if id == "" || id == modelID {
+			return true
+		}
+	}
+	return false
 }
 
 func (service *Service) guardDebateConversation(ctx context.Context, id string) error {
@@ -207,19 +224,21 @@ func (service *Service) ControlDebate(ctx context.Context, id, action string) (p
 	}
 	service.startMu.Lock()
 	defer service.startMu.Unlock()
-	if action == "resume" || action == "step" {
+	launch := action == "resume" || action == "step"
+	if launch {
 		if service.debateAdmissionClosed {
 			return persistence.DebateSession{}, ErrDebateState
 		}
 		if service.profiles == nil || service.provider == nil {
 			return persistence.DebateSession{}, errors.New("debate service dependencies are required")
 		}
-		if err := service.requireGenerationIdle(ctx); err != nil {
-			return persistence.DebateSession{}, err
-		}
 	}
 	service.debateMu.Lock()
-	if action == "resume" || action == "step" || action == "stop" {
+	if launch && service.debate != nil {
+		service.debateMu.Unlock()
+		return persistence.DebateSession{}, ErrGenerationBatchInProgress
+	}
+	if launch || action == "stop" {
 		if err := service.recoverDebateBrowserResultsLocked(id, action != "stop"); err != nil {
 			service.debateMu.Unlock()
 			return persistence.DebateSession{}, err
@@ -249,6 +268,12 @@ func (service *Service) ControlDebate(ctx context.Context, id, action string) (p
 		if session.Status != "paused" {
 			service.debateMu.Unlock()
 			return session, ErrDebateState
+		}
+		for _, seat := range session.Seats {
+			if seat.ProviderID == localmodels.ProviderID && service.localModelRemoving(seat.ModelID) {
+				service.debateMu.Unlock()
+				return session, ErrGenerationInProgress
+			}
 		}
 		usage, readErr := service.readDebateUsage(ctx, session)
 		if readErr != nil {
@@ -284,8 +309,8 @@ func (service *Service) ControlDebate(ctx context.Context, id, action string) (p
 		service.debateMu.Unlock()
 		return session, err
 	}
-	if action == "resume" || action == "step" {
-		service.launchDebateLocked(id, action == "step")
+	if launch {
+		service.launchDebateLocked(session, action == "step")
 	}
 	if run != nil && run.id == id {
 		if action == "pause" {
@@ -335,7 +360,7 @@ func (service *Service) ReadDebateTurn(ctx context.Context, id, turnID string) (
 	return turn, nil
 }
 
-// Caller owns startMu. Cancellation precedes history deletion and active-slot release.
+// Caller owns startMu. Wait for the matching debate before deleting its history.
 func (service *Service) stopDebateForDataChange(ctx context.Context, conversationID string) error {
 	store, err := service.debateStore()
 	if err != nil {
@@ -426,9 +451,14 @@ func (service *Service) AddDebateIntervention(ctx context.Context, id string, in
 	return result, err
 }
 
-func (service *Service) launchDebateLocked(id string, step bool) {
+func (service *Service) launchDebateLocked(session persistence.DebateSession, step bool) {
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &debateRun{id: id, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), step: step, turns: map[string]persistence.DebateTurn{}, browser: map[string]*debateBrowserTurn{}}
+	run := &debateRun{id: session.ID, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), step: step, turns: map[string]persistence.DebateTurn{}, browser: map[string]*debateBrowserTurn{}}
+	for _, seat := range session.Seats {
+		if seat.ProviderID == localmodels.ProviderID {
+			run.localModelIDs = append(run.localModelIDs, seat.ModelID)
+		}
+	}
 	service.debate = run
 	go service.runDebate(run)
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Run separate chats, a Debate and tasks in different Mini App copies at the same time. Requests using Cove's managed local inference runtime take turns on the Mac.
 - Filter Discover by your Mac's memory independently of file size. Discover and Installed show estimated memory recommendations.
 - Search for `Abliterated` in **On this Mac → Discover** to install Qwen3 (4B or 8B) or Huihui Qwen3.5 (4B or 9B). These experimental offline chat models range from 2.50 to 5.63 GB. Discover now shows downloads up to 6 GB by default.
 - Standard and Local HTTPS pairing share a versioned phone runtime with reviewed MP4 and WebM exports. Mini Apps can check each format with `cove.media.supportsExport` in the development SDK.

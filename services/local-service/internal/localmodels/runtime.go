@@ -46,15 +46,10 @@ func (manager *Manager) PrepareTaskModel(ctx context.Context, id string) bool {
 	if id != ChatID || ctx.Err() != nil {
 		return false
 	}
-	select {
-	case manager.gate <- struct{}{}:
-		defer manager.release()
-	default:
+	if !manager.scheduler.TryLocal(ctx) {
 		return false
 	}
-	if manager.lifetime.Err() != nil || ctx.Err() != nil {
-		return false
-	}
+	defer manager.release()
 	for active := range manager.workers {
 		if active != id {
 			return false
@@ -67,7 +62,7 @@ func (manager *Manager) PrepareTaskModel(ctx context.Context, id string) bool {
 	return err == nil
 }
 
-// The caller owns the manager gate for the worker's entire request/stream.
+// The caller owns the local inference lease for the worker's entire request/stream.
 func (manager *Manager) startWorker(ctx context.Context, id string) (*worker, error) {
 	started := time.Now()
 	for other := range manager.workers {

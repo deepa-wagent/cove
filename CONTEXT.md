@@ -47,7 +47,7 @@ One model's attempt to obtain an assistant response to a user message, with its 
 _Avoid_: Message, stream
 
 **Generation Batch**:
-The durable record of one submitted user message, its idempotency key, and its ordered set of one to four Generation Targets. A Batch with more than one Target is a Model Comparison.
+The durable record of one submitted user message, its idempotency key, and its ordered set of one to four Generation Targets. A Batch with more than one Target is a Model Comparison. Each Conversation admits one active Batch at a time. Other Conversations may run concurrently.
 _Avoid_: Generation, merged response
 
 **Generation Target**:
@@ -115,7 +115,7 @@ The one or more Provider Profile and model targets selected in the workspace for
 _Avoid_: Request-supplied model list, provider default
 
 **Debate Session**:
-A locally saved continuous discussion with a fixed topic, two to four model seats and roles, versioned rules, bounded turns, and explicit running/paused/stopped controls. Chat owns scheduling in the Local Service; NearAI turns delegate encryption and verification to the open Chat Surface. A running session reserves the global active-work slot; ordinary Model Comparison context remains separate.
+A locally saved continuous discussion with a fixed topic, two to four model seats and roles, versioned rules, bounded turns, and explicit running/paused/stopped controls. Chat schedules turns in the Local Service. NearAI turns delegate encryption and verification to the open Chat Surface. One Debate may run or finish pausing alongside ordinary Chat and Mini App tasks. Model Comparison context remains separate.
 _Avoid_: Model Comparison, unlimited Generation, automatic consensus verdict
 
 **Key Rotation**:

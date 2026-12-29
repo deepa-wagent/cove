@@ -546,12 +546,7 @@ func (s *Server) browserTaskHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	id := "browser:" + copy
 	if r.Method != "POST" {
-		rows, err := rt.Tasks.ListRuntimeTasks(r.Context(), id)
-		if err == nil {
-			for i := range rows {
-				rows[i] = rt.Chat.ProjectAppTask(id, rows[i])
-			}
-		}
+		rows, err := rt.Chat.ListRuntimeTasks(r.Context(), id)
 		browserReply(w, map[string]any{"tasks": rows}, err)
 		return
 	}

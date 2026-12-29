@@ -34,7 +34,6 @@ type turnSource struct {
 	denied bool
 }
 
-func (source turnSource) AppName(context.Context, string) string { return "Reading list" }
 func (source turnSource) ChatActions(_ context.Context, scope persistence.MiniAppScope) (AppActions, error) {
 	if source.denied {
 		return AppActions{}, ErrAppTurnUnavailable

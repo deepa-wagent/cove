@@ -448,7 +448,7 @@ func (server *Server) updateSettings(writer http.ResponseWriter, request *http.R
 		writeError(writer, http.StatusInternalServerError, "internal_error", "Workspace settings are unavailable.")
 		return
 	}
-	if server.chat != nil && server.chat.HasActiveGenerationBatch() && !reflect.DeepEqual(current.ActiveModelSet, settings.ActiveModelSet) {
+	if server.chat != nil && server.chat.ActiveModelSetInUse() && !reflect.DeepEqual(current.ActiveModelSet, settings.ActiveModelSet) {
 		writeError(writer, http.StatusConflict, "generation_batch_in_progress", "Wait for the active Generation Batch to finish before changing the Active Model Set.")
 		return
 	}
@@ -495,13 +495,13 @@ func (server *Server) listConversations(writer http.ResponseWriter, request *htt
 			writeError(writer, 400, "validation", "Invalid sidebar page.")
 			return
 		}
-		if server.appStore == nil {
-			writeError(writer, 503, "unavailable", "History is unavailable.")
+		conversations, err = server.chat.ListSidebarPage(request.Context(), archived, limit, offset)
+		if errors.Is(err, chat.ErrHistoryUnavailable) {
+			writeError(writer, http.StatusServiceUnavailable, "unavailable", "History is unavailable.")
 			return
 		}
-		conversations, err = server.appStore.ListSidebarPage(request.Context(), archived, limit, offset)
 		if err != nil {
-			writeError(writer, 500, "internal_error", "Local history is unavailable.")
+			writeError(writer, http.StatusInternalServerError, "internal_error", "Local history is unavailable.")
 			return
 		}
 	} else if request.URL.Query().Has("project_id") {
@@ -1446,15 +1446,12 @@ func writeGenerationError(writer http.ResponseWriter, err error) {
 		writeError(writer, http.StatusBadRequest, "invalid_attachment", err.Error())
 	case errors.Is(err, sql.ErrNoRows):
 		writeError(writer, http.StatusNotFound, "not_found", "The requested Generation does not exist.")
+	case errors.Is(err, chat.ErrGenerationRequestConflict):
+		writeError(writer, http.StatusConflict, "generation_request_conflict", "This request ID is already in use. Refresh the conversation and try again.")
 	case errors.Is(err, chat.ErrGenerationInProgress):
 		writeError(writer, http.StatusConflict, "generation_in_progress", "Another Generation is already in progress.")
 	case errors.Is(err, chat.ErrGenerationBatchInProgress):
-		var busy *chat.AppTaskBusyError
-		if errors.As(err, &busy) {
-			writeError(writer, http.StatusConflict, "mini_app_task_in_progress", busy.Error())
-			return
-		}
-		writeError(writer, http.StatusConflict, "generation_batch_in_progress", "Another Generation Batch is already in progress.")
+		writeError(writer, http.StatusConflict, "generation_batch_in_progress", "Wait for the current reply in this conversation to finish or stop it before starting another.")
 	case errors.Is(err, persistence.ErrInvalidBranch):
 		writeError(writer, http.StatusConflict, "invalid_branch", "The source turn is unavailable for editing. Refresh the conversation and try again.")
 	case errors.Is(err, persistence.ErrContextDispositionRequired):
@@ -1565,8 +1562,7 @@ func (s *Server) browserAppTurn(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) retainArchives(w http.ResponseWriter, r *http.Request) {
-	svc, ok := s.chat.(*chat.Service)
-	if !ok || s.appStore == nil {
+	if s.chat == nil {
 		writeError(w, 503, "unavailable", "Archive cleanup is unavailable.")
 		return
 	}
@@ -1578,7 +1574,11 @@ func (s *Server) retainArchives(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "bad_request", "Choose a retention period.")
 		return
 	}
-	plan, err := svc.RetainArchives(r.Context(), s.appStore, input.Days, input.Keep, input.Revision)
+	plan, err := s.chat.RetainArchives(r.Context(), input.Days, input.Keep, input.Revision)
+	if errors.Is(err, chat.ErrHistoryUnavailable) {
+		writeError(w, 503, "unavailable", "Archive cleanup is unavailable.")
+		return
+	}
 	if err != nil {
 		writeError(w, 409, "review_archives", "Wait for active work to finish and review the archives again.")
 		return

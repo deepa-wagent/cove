@@ -50,6 +50,11 @@ func (service *Service) CancelLocalModel(ctx context.Context, id string) error {
 	}
 	return service.localModels.CancelDownload(ctx, id)
 }
+func (service *Service) localModelRemoving(id string) bool {
+	_, removing := service.removingModels.Load(id)
+	return removing
+}
+
 func (service *Service) RemoveLocalModel(ctx context.Context, id string) error {
 	if speech.IsModel(id) && service.speech != nil {
 		return service.speech.Remove(ctx, id)
@@ -59,10 +64,15 @@ func (service *Service) RemoveLocalModel(ctx context.Context, id string) error {
 	}
 	if localmodels.IsChatModel(id) {
 		service.startMu.Lock()
-		defer service.startMu.Unlock()
-		if service.HasActiveGenerationBatch() {
+		if service.localModelInUse(id) || service.localModelRemoving(id) {
+			service.startMu.Unlock()
 			return ErrGenerationInProgress
 		}
+		// Reserve just this model. The manager may wait for another model's
+		// inference lease or an in-flight download while removing the files.
+		service.removingModels.Store(id, struct{}{})
+		service.startMu.Unlock()
+		defer service.removingModels.Delete(id)
 	}
 	model, err := localmodels.Lookup(id)
 	if err != nil || model.Role != "embedding" {

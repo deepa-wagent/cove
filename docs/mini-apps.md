@@ -537,10 +537,10 @@ verified package source.
 If an App model result cannot be saved, Cove retries its frozen settlement before
 releasing the task. A continuing storage failure leaves one in-memory result with
 **Retry saving result** in the task and Activity. That action retries storage only,
-without another model call. Ordinary Chat remains available; new App model tasks
-wait until the result is saved or its owning instance is explicitly deleted. Keep
-Cove running until saving succeeds: restarting loses the unsaved result and marks
-the interrupted stored task failed without automatically running inference again.
+without another model call. Save or discard the result before starting another
+task in that copy of the App. Other copies and ordinary Chat remain available.
+Keep Cove running until saving succeeds. Restarting loses a memory-only result
+and marks the interrupted stored task failed without running inference again.
 
 Successful package and instance changes notify other local browser tabs to
 refresh their app inventory. Notifications contain only an invalidation marker.

@@ -117,7 +117,7 @@ func (s *Service) LibraryStatus(ctx context.Context) (map[string]LibraryStatus, 
 		if s.Chat != nil {
 			counts, err = s.Chat.BrowserTaskCounts(ctx)
 		} else {
-			counts, err = s.Tasks.BrowserTaskCounts(ctx, "", "")
+			counts, err = s.Tasks.BrowserTaskCounts(ctx, nil)
 		}
 		if err != nil {
 			return nil, err
