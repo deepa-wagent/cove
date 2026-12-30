@@ -69,6 +69,7 @@ type NamedOutputSchema struct {
 }
 
 type CompletionInput struct {
+	Speculative          bool // One background request, no usage retry or worker startup.
 	StructuredOutput     *StructuredOutput
 	Activity             func(string)
 	Profile              Profile

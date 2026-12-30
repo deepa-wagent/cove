@@ -58,6 +58,7 @@ type WebSearchExpectation struct {
 }
 
 type SendInput struct {
+	PredictFollowUp      bool
 	reviewModels         []provider.Profile
 	reviewWeb            *websearch.Policy
 	phone                *PhoneThread
@@ -173,6 +174,7 @@ type GenerationEvent struct {
 }
 
 type Service struct {
+	predictions    map[string]*predictionGrant // guarded by startMu
 	suggestions    suggestionState
 	privacy        *Privacy
 	appActions     AppActionSource
@@ -374,6 +376,7 @@ func (service *Service) stopConversationWork(ctx context.Context, conversationID
 			return err
 		}
 	}
+	service.forgetPrediction(conversationID)
 	if err := service.stopDebateForDataChange(ctx, conversationID); err != nil {
 		return err
 	}
@@ -398,6 +401,9 @@ func (service *Service) ClearChatData(ctx context.Context) error {
 		if err := service.speech.CancelConversation(ctx, ""); err != nil {
 			return err
 		}
+	}
+	for id := range service.predictions {
+		service.forgetPrediction(id)
 	}
 	if err := service.stopDebateForDataChange(ctx, ""); err != nil {
 		return err

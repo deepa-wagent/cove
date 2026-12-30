@@ -106,6 +106,13 @@ export function suggestFollowUps(prompt: string, answer: string): FollowUp[] {
 // Draft completions are local continuations, never excerpts or instructions
 // supplied by a reply. Keep the entire editable suggestion visible before Tab.
 export function nextDraft(prompt: string, answer: string) {
-  const draft = suggestFollowUps(prompt, answer)[0]?.draft;
+  const first = suggestFollowUps(prompt, answer)[0];
+  if (!first) return;
+  const draft = first.draft ?? (/\bupgrad(?:e|ing)\b|\u5347\u7ea7|\u6362\u673a/iu.test(prompt)
+    ? {
+        en: "What can I do about the bottleneck if I hold off on upgrading?",
+        zh: "\u5982\u679c\u6682\u65f6\u4e0d\u5347\u7ea7\uff0c\u6709\u4ec0\u4e48\u529e\u6cd5\u80fd\u7f13\u89e3\u73b0\u5728\u7684\u74f6\u9888\uff1f",
+      }
+    : undefined);
   return /\p{Script=Han}/u.test(prompt.slice(0, 280)) ? draft?.zh : draft?.en;
 }

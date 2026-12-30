@@ -83,6 +83,7 @@ const taskChat = process.env.COVE_BROWSER_SCENARIO === "tasks" && !process.env.C
 const renderSingle = process.env.COVE_BROWSER_SCENARIO === "stream-render-single";
 const speechPlayback = process.env.COVE_BROWSER_SCENARIO === "speech-playback";
 const renderProbe = renderSingle || process.env.COVE_BROWSER_SCENARIO === "stream-render";
+const predictions = ["predictions", "prediction-controls"].includes(process.env.COVE_BROWSER_SCENARIO);
 const visualReplies = process.env.COVE_BROWSER_SCENARIO === "visual-replies";
 const provider = http.createServer(async (request, response) => {
   if (request.headers["x-api-key"]) sawApiKeyHeader = true;
@@ -101,7 +102,7 @@ const provider = http.createServer(async (request, response) => {
       JSON.stringify({
         data: [
           ...(visualReplies ? [{ id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" }] : []),
-          { id: "model-one" },
+          { id: "model-one", name: predictions ? "Model One" : undefined },
           { id: "model-two" },
           { id: "model-three" },
           { id: "model-four" },
@@ -122,6 +123,26 @@ const provider = http.createServer(async (request, response) => {
   const input = JSON.parse(body);
   requests.push(input);
   const prompt = input.messages.at(-1)?.content ?? "";
+  const predicting = predictions && prompt.startsWith("Predict the single message");
+  const previous = predicting ? input.messages.at(-3)?.content : undefined;
+  if (previous === "Compare two jackets.") {
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.write('data: {"choices":[{"delta":{"content":"This suggestion must not appear."}}]}\n\n');
+    return; // Hold the response until the composer cancels it.
+  }
+  if (previous === "Try a different cup.") {
+    await new Promise(resolve => setTimeout(resolve, 700));
+  }
+  if (previous === "Compare espresso and tea." || previous === "Tell me about black holes.") {
+    response.writeHead(503);
+    response.end("{}");
+    return;
+  }
+  if (previous === "My laptop is slow.\nShould I upgrade?") {
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.end('data: {"choices":[{"delta":{"reasoning_content":"Thinking only"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n');
+    return;
+  }
   const attemptKey = input.model + ":" + prompt;
   const attempt = (attempts.get(attemptKey) ?? 0) + 1;
   attempts.set(attemptKey, attempt);
@@ -249,7 +270,8 @@ const provider = http.createServer(async (request, response) => {
       version +
       "\n" +
       fixture.source +
-      "\n```";
+      "\n```" +
+      (predictions ? "\n\nWhich direction would you like?" : "");
     response.write(
       "data: " +
         JSON.stringify({ choices: [{ delta: { content: answer } }] }) +
@@ -309,10 +331,24 @@ const provider = http.createServer(async (request, response) => {
     response.write('data: {"choices":[{"delta":{"reasoning_content":"Plan the useful answer without tags."}}]}\n\n');
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
+  let answer = visualReplies ? visualReplyFixture(prompt) : "Browser answer from " + input.model;
+  if (previous === "Compare the routes.") answer = "NONE";
+  else if (previous === "Compare two prices.") answer = "First draft\nSecond draft";
+  else if (previous === "Interactive fixture story") answer = "Start with a mysterious visitor.";
+  else if (previous === "hello") answer = input.messages.length === 4 ? "What can you help me with?" : "NONE";
+  else if (predicting) answer = "Show the weekly coffee budget.";
+  else if (predictions && prompt === "Tell me about black holes.")
+    answer += ". Light cannot escape from inside a black hole's event horizon.".repeat(9);
+  else if (predictions && prompt === "hello") answer = "Hello! How can I help you today?";
+  else if (predictions && /^Compare (the routes|two prices|two jackets)\.$/.test(prompt))
+    answer += ". The first option costs less. The second takes less time.";
+  else if (predictions && prompt === "Compare espresso and tea.") answer += ". Espresso has a stronger taste than tea.";
+  else if (predictions && prompt === "My laptop is slow.\nShould I upgrade?")
+    answer += ". Check memory pressure during a typical working day before upgrading.".repeat(8);
   response.write(
     "data: " +
       JSON.stringify({
-        choices: [{ delta: { content: visualReplies ? visualReplyFixture(prompt) : "Browser answer from " + input.model } }],
+        choices: [{ delta: { content: answer } }],
       }) +
       "\n\n",
   );
@@ -455,7 +491,7 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
-    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || speechPlayback || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
+    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || speechPlayback || predictions || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
     })),
@@ -804,7 +840,13 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (process.env.COVE_BROWSER_SCENARIO === "tasks") {
+  if (predictions) {
+    const { runPredictions } = await import("./predictions.mjs");
+    await runPredictions({ cdp, evaluate, until, click, fill, snapshot, reloadPage, requests, pause });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Follow-up prediction settings, request count, source tooltips and Tab acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "tasks") {
     const { runTasks } = await import("./tasks.mjs");
     try {
       const ocrFixtures = taskModels

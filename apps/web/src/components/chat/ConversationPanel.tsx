@@ -5,9 +5,7 @@ import { useLayoutEffect } from "react";
 import { LiveMessages } from "./LiveMessages";
 import { isTerminalBatch } from "@/lib/chat/history-index";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
-import { richCandidate } from "@/lib/chat/rich-candidate";
-import { isLetterRequest, nextDraft } from "./reply-suggestions";
-import { splitReasoning } from "@/lib/chat/reasoning";
+import { followUpContent, predictionBatch } from "./follow-up-options";
 import { savedSelections } from "./CurrentReply";
 import { HistoryArticle } from "./HistoryArticle";
 import { ArenaContext } from "../studio/ArenaState";
@@ -123,6 +121,7 @@ export function ConversationPanel({
   refreshing,
   onEditPrompt,
   generationBatch,
+  predictionGenerationId,
   navigation,
   generationBatches = noBatches,
   activeModelSet = [],
@@ -177,6 +176,7 @@ export function ConversationPanel({
     callbacks: { onAccepted: () => void; onFailure: (message: string) => void },
   ) => void;
   generationBatch?: GenerationBatch;
+  predictionGenerationId?: string;
   navigation?: ConversationNavigation;
   generationBatches?: GenerationBatch[];
   /** @deprecated retained for one-target shell tests during the Batch migration. */
@@ -204,7 +204,7 @@ export function ConversationPanel({
   profiles?: ProviderProfile[];
 }) {
   const draftPresence = useDraftPresence(draft);
-  const { visualReplies, followUpSuggestions } = useChatAppearance();
+  const { visualReplies, followUpSuggestions, modelPredictions } = useChatAppearance();
   const comparisonTabs = useComparisonTabs(view?.id, navigation);
   const workspace = useActiveChat();
   const [changingRecipients, setChangingRecipients] = useState(false);
@@ -216,6 +216,10 @@ export function ConversationPanel({
   } = useConversationPresentation({
     view, generationBatches, generationBatch, history, quickPanel, isSending, navigationBusy,
   });
+  const [unavailablePredictionId, setUnavailablePredictionId] = useState<string>();
+  const followUp = useMemo(() => followUpSuggestions && prompt && lastAnswer
+    ? followUpContent(prompt, lastAnswer.body, visualReplies) : undefined,
+    [followUpSuggestions, prompt, lastAnswer, visualReplies]);
   const selections = useMemo(() => savedSelections(allGenerationBatches, turnByKey), [allGenerationBatches, turnByKey]);
   const verify = useCommittedEvent((id:string,kind:"model"|"gateway")=>onVerifyAgain?.(id,kind));
   const continueCard = useCommittedEvent((...args:Parameters<CardContinue>)=>interactive?.onContinue(...args));
@@ -426,17 +430,19 @@ export function ConversationPanel({
   const welcome = !quickPanel && !hasMessages && !view.archived;
   const showStarters = welcome && draftPresence === "empty" && !attachmentDraft?.attachments.length &&
     !navigationBusy && !isSending && onDraftChange;
-  // Visual replies have their own follow-ups tied to the current selection.
-  const completion =
-    mainComposer && followUpSuggestions && !focusMode && !generationActive && !liveTurn &&
-    !contextChangePending && !contextDispositionBatch && !webSearch?.enabled && prompt &&
-    prompt.length <= 640 && !prompt.includes("cove://open/") && !prompt.includes("\n") && Array.from(prompt).length <= 320 &&
-    lastAnswer && lastBatch && !lastBatch.attachments?.length &&
-    !(visualReplies && (richCandidate(lastAnswer.body, lastBatch.submitted_prompt) ||
-      isLetterRequest(lastBatch.submitted_prompt ?? ""))) &&
-    lastBatch.targets[0]?.generation.verification?.status !== "pending"
-      ? nextDraft(prompt, splitReasoning(lastAnswer.body).answer)
-      : undefined;
+  const canComplete = mainComposer && followUp?.canComplete && !focusMode && !generationActive &&
+    !liveTurn && !contextChangePending && !webSearch?.enabled && !lastBatch?.attachments?.length &&
+    lastBatch?.targets[0]?.generation.verification?.status !== "pending";
+  const completion = canComplete && !contextDispositionBatch ? followUp.completion : undefined;
+  const prediction = canComplete && modelPredictions && lastBatch ? predictionBatch({
+    batch: lastBatch,
+    pendingContext: contextDispositionBatch,
+    activeModelSet,
+    localOnly: retryLocalOnly,
+    generationId: predictionGenerationId,
+    cached: workspace?.followUps?.prediction(lastBatch) !== undefined,
+    unavailableId: unavailablePredictionId,
+  }) : undefined;
   const latestButton = showReturnToLatest && (
     <Button
       variant={quickPanel ? "ghost" : "outline"}
@@ -590,7 +596,7 @@ export function ConversationPanel({
     const savedSelection = message.role === "assistant" && batch ? selections.get(batch.id) : undefined;
     const liveSelection = attachmentDraft?.attachments.find(item =>
       item.snapshot && !item.error && item.selection?.messageId === message.id)?.selection;
-    const canSuggest = canEnhance && followUpSuggestions &&
+    const canSuggest = canEnhance && followUpSuggestions && !followUp?.hasCard &&
       showComposer && message.id === lastAnswer?.id && batch?.id === lastBatch?.id &&
       !batch?.context_skipped && !isSending && !generationActive && !liveTurn &&
       !contextChangePending && !contextDispositionBatch && !navigationBusy;
@@ -601,7 +607,7 @@ export function ConversationPanel({
         onVerifyAgain={onVerifyAgain ? verify : undefined}
         prompt={canEnhance ? userPrompts.get(batch?.user_message_id ?? "") ?? batch?.submitted_prompt : undefined}
         visualReplies={!!canEnhance && visualReplies}
-        onDraft={canSuggest && !completion ? onAppendDraft : undefined}
+        onDraft={canSuggest && !completion && !prediction ? onAppendDraft : undefined}
         suggestion={message.id === lastAnswer?.id ? appSuggestion : undefined}
         appDraft={generation?.configuration_snapshot.mini_app ? draft : ""}
         onDraftChange={generation?.configuration_snapshot.mini_app ? onDraftChange : undefined}
@@ -922,6 +928,8 @@ export function ConversationPanel({
             {showComposer ? (
               <ChatComposer
                 completion={completion}
+                prediction={prediction}
+                onPredictionUnavailable={setUnavailablePredictionId}
                 interactive={interactive?.enabled}
                 visualReplies={visualReplies && mainComposer && !focusMode && !webSearch?.enabled}
                 execution={execution}

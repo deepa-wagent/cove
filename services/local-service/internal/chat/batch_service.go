@@ -238,6 +238,7 @@ func (service *Service) StartGenerationBatch(ctx context.Context, input SendInpu
 	if err != nil {
 		return GenerationBatchStart{}, err
 	}
+	service.offerPrediction(ctx, input, batch, resolved[0].profile)
 	service.batchHub.activate(batch.ID, len(batch.Targets))
 	for _, target := range batch.Targets {
 		if resolved[target.Position].isSecure() {
@@ -653,7 +654,18 @@ func (service *Service) SelectGenerationAnswer(ctx context.Context, generationID
 }
 
 func (service *Service) SkipGenerationBatchContext(ctx context.Context, batchID string) error {
-	return service.store.SkipGenerationBatchContext(ctx, batchID)
+	service.startMu.Lock()
+	defer service.startMu.Unlock()
+	if err := service.store.SkipGenerationBatchContext(ctx, batchID); err != nil {
+		return err
+	}
+	for id, grant := range service.predictions {
+		if grant.batch == batchID {
+			service.forgetPrediction(id)
+			break
+		}
+	}
+	return nil
 }
 
 // FirstActiveModel selects one target for an App task from Chat's ordered selection.

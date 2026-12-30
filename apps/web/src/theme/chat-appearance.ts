@@ -15,6 +15,7 @@ export type ChatAppearance = {
   motion: boolean;
   visualReplies: boolean;
   followUpSuggestions: boolean;
+  modelPredictions: boolean;
 };
 
 export const defaultChatAppearance: ChatAppearance = {
@@ -26,6 +27,7 @@ export const defaultChatAppearance: ChatAppearance = {
   motion: true,
   visualReplies: true,
   followUpSuggestions: true,
+  modelPredictions: false,
 };
 
 const key = "cove.appearance.chat";
@@ -46,6 +48,7 @@ function read(): ChatAppearance {
       motion: saved.motion !== false,
       visualReplies: saved.visualReplies !== false,
       followUpSuggestions: saved.followUpSuggestions !== false,
+      modelPredictions: saved.followUpSuggestions !== false && saved.modelPredictions === true,
     };
   } catch {
     return defaultChatAppearance;

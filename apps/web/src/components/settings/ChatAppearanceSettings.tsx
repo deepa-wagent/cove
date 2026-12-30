@@ -21,7 +21,6 @@ const fields = [
 const enhancements = [
   ["motion", "Chat motion", "Animate the harbor, attachments and composer when motion is allowed."],
   ["visualReplies", "Visual replies", "Request interactive layouts from supported models and enhance compatible Markdown replies."],
-  ["followUpSuggestions", "Follow-up suggestions", "Offer prompts you can edit before sending."],
 ] as const;
 
 export function ChatAppearanceSettings() {
@@ -75,17 +74,24 @@ export function ChatAppearanceSettings() {
           ))}
         </div>
         {enhancements.map(([field, label, detail]) => (
-          <div key={field} className="flex items-center justify-between gap-3 py-2">
-            <label htmlFor={field} className="flex-1 cursor-pointer text-[13px] font-semibold">
-              {label}
-              <span className="block text-xs font-normal leading-5 text-muted-foreground" id={field + "-detail"}>
-                {detail}
-              </span>
-            </label>
-            <Checkbox id={field} aria-label={label} aria-describedby={field + "-detail"} className="size-5"
-              checked={appearance[field]} onCheckedChange={checked => setChatAppearance({ [field]: checked === true })} />
-          </div>
+          <AppearanceOption key={field} id={field} label={label} detail={detail}
+            checked={appearance[field]} onChange={value => setChatAppearance({ [field]: value })} />
         ))}
+        <div role="group" aria-labelledby="followUpSuggestions-label">
+          <AppearanceOption id="followUpSuggestions" label="Follow-up suggestions"
+            detail="Press Tab to insert a suggestion after a reply, or Esc to dismiss it."
+            controls="modelPredictions" checked={appearance.followUpSuggestions}
+            onChange={enabled => setChatAppearance(enabled
+              ? { followUpSuggestions: true }
+              : { followUpSuggestions: false, modelPredictions: false })} />
+          <div className="relative pl-7">
+            <span aria-hidden="true" className="absolute left-2 top-0 h-[18px] w-3 rounded-bl-md border-b border-l border-input" />
+            <AppearanceOption id="modelPredictions" label="Predict with the chat model"
+              detail="Use up to four recent exchanges in one extra request to the same model. Extra tokens may cost money. Leave off for local templates only."
+              disabled={!appearance.followUpSuggestions} checked={appearance.modelPredictions}
+              onChange={modelPredictions => setChatAppearance({ modelPredictions })} />
+          </div>
+        </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2">
           <p className="text-xs text-muted-foreground">Changes apply immediately in this browser.</p>
           <Button variant="ghost" size="xs" type="button" className="text-xs text-primary"
@@ -93,5 +99,30 @@ export function ChatAppearanceSettings() {
         </div>
       </DisclosureContent>
     </Disclosure>
+  );
+}
+
+function AppearanceOption({ id, label, detail, controls, disabled, checked, onChange }: {
+  id: string;
+  label: string;
+  detail: string;
+  controls?: string;
+  disabled?: boolean;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2">
+      <label htmlFor={id} className={cn("flex-1 text-[13px] font-semibold leading-5",
+        disabled ? "cursor-not-allowed text-muted-foreground/70" : "cursor-pointer")}>
+        <span id={id + "-label"}>{label}</span>
+        <span id={id + "-detail"} className={cn("block text-xs font-normal leading-5", !disabled && "text-muted-foreground")}>
+          {detail}
+        </span>
+      </label>
+      <Checkbox id={id} aria-labelledby={id + "-label"} aria-describedby={id + "-detail"}
+        aria-controls={controls} className="size-5" disabled={disabled} checked={checked}
+        onCheckedChange={value => onChange(value === true)} />
+    </div>
   );
 }

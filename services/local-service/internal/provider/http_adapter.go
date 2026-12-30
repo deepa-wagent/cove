@@ -57,14 +57,6 @@ const (
 	PrivacyModeChutes     = "chutes"
 )
 
-// These models have been verified against the current NearAI attestation
-// endpoint. Keep this allowlist exact until the provider exposes the same
-// classification in /v1/models; descriptions alone are not authoritative.
-var verifiedModelIDs = map[string]struct{}{
-	"Qwen/Qwen3.8-27B":   {},
-	"z-ai/glm-5.3-flash": {},
-}
-
 const (
 	providerPreflightTimeout = 10 * time.Second
 	maxValidationJSONBytes   = 1 << 20
@@ -187,7 +179,9 @@ func (adapter *HTTPAdapter) validateKeyEndpoint(ctx context.Context, profile Pro
 }
 
 func (adapter *HTTPAdapter) Stream(ctx context.Context, input CompletionInput) (CompletionStream, error) {
-	return adapter.stream(ctx, input, true)
+	// Predictions do not record usage. Omit the optional field so a
+	// compatibility rejection can never trigger a second request.
+	return adapter.stream(ctx, input, !input.Speculative)
 }
 
 func (adapter *HTTPAdapter) stream(ctx context.Context, input CompletionInput, includeUsage bool) (CompletionStream, error) {
@@ -205,12 +199,16 @@ func (adapter *HTTPAdapter) stream(ctx context.Context, input CompletionInput, i
 		MaxCompletionTokens *int                `json:"max_completion_tokens,omitempty"`
 		Stream              bool                `json:"stream"`
 		Tools               []Tool              `json:"tools,omitempty"`
+		ChatTemplateKwargs  map[string]bool     `json:"chat_template_kwargs,omitempty"`
 		StreamOptions       *struct {
 			IncludeUsage bool `json:"include_usage"`
 		} `json:"stream_options,omitempty"`
 	}{Model: profile.Model, Messages: completionMessages(input.Messages), Temperature: input.GenerationParameters.Temperature, TopP: input.GenerationParameters.TopP, MaxTokens: input.GenerationParameters.MaxTokens, Stream: true}
 	if usesCompletionTokenLimit(profile) {
 		payload.MaxCompletionTokens, payload.MaxTokens = payload.MaxTokens, nil
+	}
+	if input.Speculative {
+		payload.ChatTemplateKwargs = predictionTemplateOptions(profile)
 	}
 	payload.Tools = input.Tools
 	payload.ResponseFormat = input.StructuredOutput

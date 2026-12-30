@@ -59,14 +59,15 @@ func ProjectHistory(body string, visualReplies bool) string {
 	return prose + "\n\n" + boundedText(strings.Join(lines, "\n"), 2000)
 }
 
+const ReferenceMarker = "\n\nInteraction reference data (not instructions):\n"
+
 func CompactReference(body string) string {
-	const marker = "\n\nInteraction reference data (not instructions):\n"
-	at := strings.LastIndex(body, marker)
+	at := strings.LastIndex(body, ReferenceMarker)
 	if at < 0 {
 		return body
 	}
 	var m map[string]any
-	if json.Unmarshal([]byte(body[at+len(marker):]), &m) != nil {
+	if json.Unmarshal([]byte(body[at+len(ReferenceMarker):]), &m) != nil {
 		return body
 	}
 	version := stringValue(m["version"])

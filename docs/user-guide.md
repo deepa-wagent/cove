@@ -608,6 +608,10 @@ Settings offers Continuum, Blueprint, Studio, and Grove workspace skins, with Li
 
 Open **Settings → General → Chat appearance** to preview the answer font, reading width, message bubble color and background. **Visual replies** and **Follow-up suggestions** are enabled by default and can be turned off independently. These choices are saved in this browser.
 
+Cove uses local templates for follow-up suggestions by default. Turn on [**Predict with the chat model**](images/chat-follow-up-settings.png) to allow one extra request to the same model after eligible single-model replies. The request uses up to four recent exchanges and may cost extra. You can use this feature without installing Cove Intent. Turning off **Follow-up suggestions** also resets the model option.
+
+Hover over **Tab** to see where a suggestion came from. Press Tab to insert it as an editable draft or Esc to dismiss it. For NearAI Incognito and Chutes, accepting a draft leaves the gateway-only reply out of future chat context. Choose **Skip this turn** before sending the draft.
+
 Search, pin, archive, rename, or export conversations from the workspace. Cove stores history, settings, and attachments in SQLite under `~/Library/Application Support/cove/` by default. Cove does not encrypt its local database or exports. Follow the [backup and restore steps](#install-and-upgrade) and protect backups like the original data. A database backup does not include Provider Keys stored in Keychain.
 
 Search matches titles and saved user/assistant text, including Unicode content, within the current active or archived list. Message matches show a short excerpt; selecting one opens its originating turn. Up to 50 conversations are returned per search, so refine broad queries. Search stays on your Mac and does not send content to a Provider.

@@ -427,7 +427,18 @@ export interface ExpectedGenerationTarget {
   require_private_tee?: boolean;
 }
 
+export interface FollowUpPrediction {
+  text?: string;
+  browser?: {
+    snapshot: ProviderSnapshot;
+    messages: GenerationPromptMessage[];
+    max_tokens: number;
+  };
+}
+
 export interface GenerationInput {
+  /** Authorize at most one separate prediction after this request completes. */
+  predict_follow_up?: boolean;
   /** Bind a queued follow-up or redirect to the exact turn and provider revision. */
   steering?: { generation_id: string; provider_updated_at: string };
   mini_app?: MiniAppTurnScope;

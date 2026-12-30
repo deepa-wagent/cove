@@ -5,11 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,5 +208,131 @@ func TestRoutedCloudStreamBypassesBusyLocalInference(t *testing.T) {
 	stop()
 	if err := <-result; !errors.Is(err, context.Canceled) || !m.InferenceBusy() {
 		t.Fatal("cancelling a queued stream changed the owner's lease", err)
+	}
+}
+
+func TestSpeculativeChatUsesEveryResidentChatModel(t *testing.T) {
+	for _, model := range Registry {
+		if model.Role != "chat" {
+			continue
+		}
+		t.Run(model.ID, func(t *testing.T) {
+			m := New(t.TempDir(), "unused")
+			defer m.Close()
+			calls := 0
+			client := &http.Client{Transport: downloadTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				var payload map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Fatal(err)
+				}
+				if payload["model"] != model.ID || payload["chat_template_kwargs"] != nil || payload["stream_options"] != nil {
+					t.Fatal("wrong model or incompatible options on the local request")
+				}
+				body := "data: {\"choices\":[{\"delta\":{\"content\":\"Tell me more.\"}}]}\n\ndata: [DONE]\n\n"
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			// Simulate an already loaded model without downloading weights.
+			m.workers[model.ID] = &worker{client: client, endpoint: "http://127.0.0.1:1", key: "fixture", done: make(chan struct{})}
+			defer delete(m.workers, model.ID)
+			router := RoutedProvider{Local: m}
+			stream, err := router.Stream(t.Context(), provider.CompletionInput{
+				Profile:     provider.Profile{ID: ProviderID, Kind: provider.KindLocal, Model: model.ID, AuthMethod: provider.AuthBearer},
+				Messages:    []provider.ProviderMessage{{Role: "user", Content: "Predict a follow-up."}},
+				Speculative: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.Close()
+			var draft string
+			for {
+				event, err := stream.Recv(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				draft += event.Delta
+				if event.Type == provider.EventCompleted {
+					break
+				}
+			}
+			if calls != 1 || draft != "Tell me more." {
+				t.Fatal("expected one local request and its draft")
+			}
+		})
+	}
+}
+
+func TestSpeculativeChatSkipsColdAndBusyWorkers(t *testing.T) {
+	m := New(t.TempDir(), "unused")
+	defer m.Close()
+	router := RoutedProvider{Local: m}
+	input := provider.CompletionInput{Profile: provider.Profile{ID: ProviderID, Kind: provider.KindLocal, Model: ChatID}, Speculative: true}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := router.Stream(ctx, input); !errors.Is(err, provider.ErrModelUnavailable) || m.InferenceBusy() {
+		t.Fatal("cold prediction started a worker or held its lease")
+	}
+	if err := m.acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer m.release()
+	if _, err := router.Stream(ctx, input); !errors.Is(err, provider.ErrModelUnavailable) || !m.InferenceBusy() {
+		t.Fatal("busy prediction waited for the lease or released another owner")
+	}
+}
+
+func TestSpeculativeCancellationKeepsWarmWorker(t *testing.T) {
+	for _, phase := range []string{"before headers", "during stream"} {
+		t.Run(phase, func(t *testing.T) {
+			m := New(t.TempDir(), "unused")
+			defer m.Close()
+			cmd := exec.Command("/bin/sleep", "30")
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			w := &worker{command: cmd, done: make(chan struct{}), endpoint: "http://127.0.0.1:1", key: "fixture"}
+			go func() { _ = cmd.Wait(); close(w.done) }()
+			m.workers[ChatID] = w
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			w.client = &http.Client{Transport: downloadTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if calls == 1 && phase == "before headers" {
+					cancel()
+					return nil, r.Context().Err()
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: [DONE]\n\n"))}, nil
+			})}
+			router := RoutedProvider{Local: m}
+			input := provider.CompletionInput{Speculative: true, Profile: provider.Profile{
+				ID: ProviderID, Kind: provider.KindLocal, Name: "Fixture", Model: ChatID, AuthMethod: provider.AuthBearer,
+			}}
+			stream, err := router.Stream(ctx, input)
+			if phase == "before headers" {
+				if err == nil || ctx.Err() == nil {
+					t.Fatal("expected a canceled request")
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				cancel()
+				_ = stream.Close()
+			}
+			if m.workers[ChatID] != w || m.InferenceBusy() {
+				t.Fatal("cancellation evicted the worker or held the lease")
+			}
+			input.Speculative = false
+			next, err := router.Stream(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = next.Close()
+			if calls != 2 || m.workers[ChatID] != w {
+				t.Fatal("foreground send did not reuse the resident worker")
+			}
+		})
 	}
 }

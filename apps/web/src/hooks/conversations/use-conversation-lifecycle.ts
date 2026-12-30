@@ -60,10 +60,12 @@ type Dependencies = Pick<
   > & {
     copy: ApplicationCopy;
     attachmentDraft: AttachmentDraft;
+    onConversationDeleted?: (id: string) => void;
     onChatDataCleared?: () => void;
   };
 
 export function useConversationLifecycle({
+  onConversationDeleted,
   onChatDataCleared,
   selectedId,
   generationBatch,
@@ -246,6 +248,7 @@ export function useConversationLifecycle({
     setFeedback(undefined);
     try {
       await deleteConversation(id);
+      onConversationDeleted?.(id);
       const refreshed = await getConversations({ archived: showingArchived });
 
       if (id === selectedId) {

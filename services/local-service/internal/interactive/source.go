@@ -15,6 +15,19 @@ func HasCandidate(body string) bool {
 	return block.candidate
 }
 
+// ProseOnly removes the exact span used by the card renderer. Never return
+// an ambiguous or unfinished payload, a card summary, or user selections.
+func ProseOnly(body string) string {
+	block, err := modelBlock(body)
+	if !block.candidate {
+		return body
+	}
+	if err != nil {
+		return ""
+	}
+	return body[:block.start] + body[block.end:]
+}
+
 func modelFenceLabel(raw string) string {
 	tag := strings.ToLower(strings.TrimSpace(raw))
 	if tag == "cove-ui" || strings.HasPrefix(tag, "cove-ui ") || strings.HasPrefix(tag, "cove-ui\t") {

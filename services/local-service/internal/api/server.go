@@ -249,6 +249,7 @@ func (server *Server) Handler() http.Handler {
 	mux.Handle("GET /api/generation-batches/{id}/attachments/{document}/snapshot", browserSession(http.HandlerFunc(server.attachmentSnapshot)))
 	mux.Handle("GET /api/generation-batches/{id}/attachments/{document}", browserSession(http.HandlerFunc(server.downloadAttachment)))
 	mux.Handle("GET /api/generation-batches/{id}", browserSession(http.HandlerFunc(server.getGenerationBatch)))
+	mux.Handle("POST /api/generation-batches/{id}/prediction", browserSession(http.HandlerFunc(server.predictFollowUp)))
 	mux.Handle("GET /api/generation-batches/{id}/context", browserSession(http.HandlerFunc(server.getGenerationBatchContext)))
 	mux.Handle("GET /api/generation-batches/{id}/events", browserSession(http.HandlerFunc(server.generationBatchEvents)))
 	mux.Handle("POST /api/generation-batches/{id}/cancel", browserSession(http.HandlerFunc(server.cancelGenerationBatch)))
@@ -770,6 +771,7 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 		return
 	}
 	var input struct {
+		PredictFollowUp   bool                            `json:"predict_follow_up"`
 		MiniApp           *persistence.MiniAppScope       `json:"mini_app"`
 		VisualReplies     bool                            `json:"visual_replies"`
 		Interactive       bool                            `json:"interactive"`
@@ -794,7 +796,8 @@ func (server *Server) createGeneration(writer http.ResponseWriter, request *http
 	}
 	session, _ := localsecurity.SessionFromRequest(request)
 	started, err := server.chat.StartGenerationBatch(chat.WithApproval(request.Context(), session.ID, request.Header.Get("X-Cove-Review")), chat.SendInput{
-		MiniApp: input.MiniApp, Interactive: input.Interactive, VisualReplies: input.VisualReplies, Card: input.Card,
+		PredictFollowUp: input.PredictFollowUp,
+		MiniApp:         input.MiniApp, Interactive: input.Interactive, VisualReplies: input.VisualReplies, Card: input.Card,
 		LocalOnly: input.LocalOnly, ExpectedProject: input.ExpectedProject,
 		EditOfBatchID: input.EditOfBatchID, ConversationID: request.PathValue("id"),
 		ClientRequestID: input.ClientRequestID, Body: input.Body, Attachments: input.Attachments,

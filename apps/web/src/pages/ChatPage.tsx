@@ -532,6 +532,7 @@ function ChatWorkspacePage({
                                 setSettingsEntry("provider")
                               }
                               generationBatch={generationBatch}
+                              predictionGenerationId={workspace.predictionGenerationId}
                               history={workspace.history}
                               navigation={conversationNavigation}
                               generationBatches={

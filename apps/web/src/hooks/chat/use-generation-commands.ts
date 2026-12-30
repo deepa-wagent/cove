@@ -72,6 +72,7 @@ type Dependencies = Pick<
     attachmentDraft: AttachmentDraft;
     interactiveEnabled?: boolean;
     visualReplies?: boolean;
+    onPredictFollowUp?: (generationId: string) => void;
     webSearchEnabled?: boolean;
     expectedWebSearch?: GenerationInput["expected_web_search"];
     invalidateWebSearch?: () => void;
@@ -83,6 +84,7 @@ export function useGenerationCommands({
   localOnly = false,
   interactiveEnabled,
   visualReplies,
+  onPredictFollowUp,
   webSearchEnabled,
   expectedWebSearch,
   invalidateWebSearch,
@@ -260,7 +262,11 @@ export function useGenerationCommands({
         (preparedReference
           ? (cardReference as import("@cove/api-contract").CardSubmission)
           : undefined);
+      const predictFollowUp = !!onPredictFollowUp && selectedTargets.length === 1 &&
+        !interaction && !override?.miniApp && !webSearchEnabled && !submittedAttachments.length &&
+        !body.includes("cove://open/");
       const selection = {
+        ...(predictFollowUp ? { predictFollowUp: true } : {}),
         ...(override?.steering ? { steering: override.steering } : {}),
         ...(override?.miniApp ? { miniApp:override.miniApp } : {}),
         ...(interactive ? { interactive: true } : {}),
@@ -434,6 +440,10 @@ export function useGenerationCommands({
         setIsSending(false);
         await refreshCurrentConversation();
         return;
+      }
+      // A branch first changes the selection, which clears the previous chat's prediction.
+      if (predictFollowUp && next.targets.length === 1) {
+        onPredictFollowUp?.(next.targets[0]!.generation.id);
       }
       void getConversation(conversationId, { syncList: showingArchived })
         .then((view) => {

@@ -7,7 +7,7 @@ import { modelMetadataForTarget } from "@/components/providers/model-selection";
 import { useCreateConversation } from "@/api/hooks/useConversations";
 import { useExtensionTask } from "@/hooks/workspace/use-extension-task";
 import { type AppDraftTarget } from "@/lib/app-draft-bridge";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { privacyStatusFromConversation } from "@/lib/verification/privacy-status";
 import { flushSync } from "react-dom";
 import { useAnswerTools } from "@/hooks/chat/use-answer-tools";
@@ -15,6 +15,7 @@ import { useConversationSearch } from "@/api/hooks/useConversationSearch";
 import { useProviderCatalogs } from "@/hooks/providers/use-provider-catalogs";
 
 import { useBatchEvents } from "@/hooks/chat/use-batch-events";
+import { FollowUpMemory } from "@/hooks/chat/use-follow-up-prediction";
 import { useGenerationCommands } from "@/hooks/chat/use-generation-commands";
 import { useGenerationState } from "@/hooks/chat/use-generation-state";
 import { useAttachmentDraft } from "@/hooks/chat/use-attachment-draft";
@@ -247,8 +248,17 @@ export function useChatWorkspace({
       workspaceUi.isClearingChatData,
   });
 
-  const { visualReplies } = useChatAppearance();
+  const { visualReplies, followUpSuggestions, modelPredictions } = useChatAppearance();
+  const [predictionGenerationId, setPredictionGenerationId] = useState<string>();
+  const [followUps] = useState(() => new FollowUpMemory());
+  useEffect(() => {
+    if (!modelPredictions || !followUpSuggestions) followUps.clear();
+  }, [followUps, modelPredictions, followUpSuggestions]);
+  const predict = modelPredictions && followUpSuggestions && !quickPanel && !workspaceUi.focusMode;
+  // Never start billable work by reopening history or enabling a preference.
+  useEffect(() => setPredictionGenerationId(undefined), [selectedId, predict]);
   const generationCommands = useGenerationCommands({
+    onPredictFollowUp: predict ? setPredictionGenerationId : undefined,
     interactiveEnabled,
     visualReplies: visualReplies && !quickPanel && !workspaceUi.focusMode,
     webSearchEnabled: webSearch.enabled && !workspaceUi.localOnly,
@@ -296,7 +306,11 @@ export function useChatWorkspace({
       const sideStopped = await answerTools.cancel();
       return sideStopped && (await generationCommands.handleCancel());
     },
-    onChatDataCleared: answerTools.clear,
+    onConversationDeleted: id => followUps.forget(id),
+    onChatDataCleared: () => {
+      followUps.clear();
+      answerTools.clear();
+    },
   });
 
   const { extensionTask, openExtensionTask, closeExtensionTask } = useExtensionTask(
@@ -561,6 +575,8 @@ export function useChatWorkspace({
     ...providerActions,
     ...workspaceState,
     ...workspaceUi,
+    followUps,
+    predictionGenerationId,
     ...generationState,
     ...conversationActions,
     ...batchEvents,
