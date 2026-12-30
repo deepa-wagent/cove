@@ -2,6 +2,7 @@ import { observeSubmission } from "@/lib/workspace-study";
 import { prepareComposerCard } from "@/lib/chat/interactive-context";
 import { useQueryClient } from "@tanstack/react-query";
 import type { GenerationInput, ProjectExpectation } from "@cove/api-contract";
+import { useLayoutEffect } from "react";
 import { flushSync } from "react-dom";
 import type { ActiveModelSet } from "@/components/providers/model-selection";
 import { LocalServiceError, releaseWebSource } from "@/api";
@@ -22,7 +23,7 @@ import {
   type ProviderSelectionStatus,
 } from "@/components/providers/model-selection";
 import { type BatchEvents } from "@/hooks/chat/use-batch-events";
-import { type GenerationState } from "@/hooks/chat/use-generation-state";
+import { type GenerationState, type PendingSubmission } from "@/hooks/chat/use-generation-state";
 import { type PrivateGeneration } from "@/hooks/chat/use-private-generation";
 import { type ConversationActions } from "@/hooks/conversations/use-conversation-actions";
 import { type WorkspaceState } from "@/hooks/workspace/use-workspace-state";
@@ -72,7 +73,7 @@ type Dependencies = Pick<
     attachmentDraft: AttachmentDraft;
     interactiveEnabled?: boolean;
     visualReplies?: boolean;
-    onPredictFollowUp?: (generationId: string) => void;
+    onPredictFollowUp?: PendingSubmission["onPredictFollowUp"];
     webSearchEnabled?: boolean;
     expectedWebSearch?: GenerationInput["expected_web_search"];
     invalidateWebSearch?: () => void;
@@ -117,6 +118,14 @@ export function useGenerationCommands({
   conversationView,
   refreshCurrentConversation,
 }: Dependencies) {
+  // Revoking permission while admission is pending is final for that send.
+  // Turning predictions back on only applies to subsequent submissions.
+  useLayoutEffect(() => {
+    if (!onPredictFollowUp && pendingSubmissionRef.current) {
+      pendingSubmissionRef.current.onPredictFollowUp = undefined;
+    }
+  }, [onPredictFollowUp, pendingSubmissionRef]);
+
   const cache = useQueryClient();
   const cancelGeneration = useCancelGeneration().mutateAsync;
   const cancelGenerationBatch = useCancelGenerationBatch().mutateAsync;
@@ -226,9 +235,7 @@ export function useGenerationCommands({
       ? []
       : originalAttachments;
     const clientRequestId = crypto.randomUUID();
-    const submission: { cancelRequested: boolean; batchId?: string } = {
-      cancelRequested: false,
-    };
+    const submission: PendingSubmission = { cancelRequested: false, onPredictFollowUp };
     pendingSubmissionRef.current = submission;
     if (!override?.preserveDraft) setDraft("");
     setFeedback(undefined);
@@ -262,7 +269,7 @@ export function useGenerationCommands({
         (preparedReference
           ? (cardReference as import("@cove/api-contract").CardSubmission)
           : undefined);
-      const predictFollowUp = !!onPredictFollowUp && selectedTargets.length === 1 &&
+      const predictFollowUp = !!submission.onPredictFollowUp && selectedTargets.length === 1 &&
         !interaction && !override?.miniApp && !webSearchEnabled && !submittedAttachments.length &&
         !body.includes("cove://open/");
       const selection = {
@@ -443,7 +450,7 @@ export function useGenerationCommands({
       }
       // A branch first changes the selection, which clears the previous chat's prediction.
       if (predictFollowUp && next.targets.length === 1) {
-        onPredictFollowUp?.(next.targets[0]!.generation.id);
+        submission.onPredictFollowUp?.(next.targets[0]!.generation.id);
       }
       void getConversation(conversationId, { syncList: showingArchived })
         .then((view) => {

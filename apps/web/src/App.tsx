@@ -80,7 +80,7 @@ export function App() {
   return (
     <>
       <WorkspaceActiveContext value={!apps}>
-        {!apps && <BrowserSessionNotice />}
+        <BrowserSessionNotice />
         <div
           ref={chatSurface}
           className={apps ? "invisible fixed inset-0" : "contents"}

@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -152,6 +153,62 @@ func TestPredictionAdmission(t *testing.T) {
 				t.Fatal("unexpected permission for a background request")
 			}
 		})
+	}
+}
+
+type pausedPredictionStore struct {
+	*persistence.SQLiteStore
+	loaded chan struct{}
+	resume chan struct{}
+}
+
+func (s *pausedPredictionStore) LoadPredictionTurns(ctx context.Context, batchID, generationID string) ([]persistence.ContextItem, error) {
+	turns, err := s.SQLiteStore.LoadPredictionTurns(ctx, batchID, generationID)
+	close(s.loaded)
+	select {
+	case <-s.resume:
+	case <-ctx.Done():
+	}
+	return turns, err
+}
+
+func TestRetryRevokesPendingPrediction(t *testing.T) {
+	ctx := WithApproval(t.Context(), "owner", "")
+	s, store, upstream, in := predictionFixture(t, predictionStream("Original."), predictionStream("Retried."), predictionStream("Stale draft."))
+	paused := &pausedPredictionStore{SQLiteStore: store, loaded: make(chan struct{}), resume: make(chan struct{})}
+	s.store = paused
+	start, err := s.StartGenerationBatch(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := start.Batch
+	waitForBatch(t, store, batch.ID, persistence.GenerationBatchCompleted)
+
+	// Keep the first tab's prediction live while a second tab retries the answer.
+	target := batch.Targets[0]
+	result := make(chan Prediction, 1)
+	go func() {
+		result <- s.PredictFollowUp(ctx, "owner", batch.ID, PredictionRequest{
+			ConversationID: in.ConversationID, GenerationID: target.Generation.ID,
+		})
+	}()
+	select {
+	case <-paused.loaded:
+	case <-result:
+		t.Fatal("prediction ended before reading the original answer")
+	}
+	_, err = s.RetryGenerationTarget(WithApproval(t.Context(), "other", ""), target.ID, "retry")
+	if err != nil {
+		close(paused.resume)
+		t.Fatal(err)
+	}
+	waitForBatch(t, store, batch.ID, persistence.GenerationBatchCompleted)
+	close(paused.resume)
+	if draft := <-result; draft != (Prediction{}) {
+		t.Error("prediction for the replaced answer returned a draft")
+	}
+	if got := len(upstream.messagesFor(in.ModelID)); got != 2 {
+		t.Fatalf("expected only the original send and its retry, got %d requests", got)
 	}
 }
 

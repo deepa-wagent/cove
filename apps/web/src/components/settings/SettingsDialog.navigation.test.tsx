@@ -152,3 +152,20 @@ test("vertical arrow keys follow the visible settings rows after a resize", asyn
   await user.keyboard("{ArrowDown}");
   expect(document.activeElement).toBe(screen.getByRole("tab", { name: "On this Mac", selected: true }));
 });
+
+test("settings search prefers System Prompt for prompt and finds predictions for next prompt", async () => {
+  const user = userEvent.setup();
+  render(
+    <SettingsDialog open onClose={vi.fn()}>
+      <section data-settings-section="general">General content</section>
+    </SettingsDialog>,
+  );
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  await user.type(search, "prompt");
+  expect(screen.getAllByRole("option")[0]).toBe(
+    screen.getByRole("option", { name: "System Prompt in General" }),
+  );
+  await user.clear(search);
+  await user.type(search, "next prompt");
+  expect(screen.getByRole("option", { name: "Chat appearance in General" })).toBeTruthy();
+});

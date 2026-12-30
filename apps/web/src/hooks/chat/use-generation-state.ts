@@ -6,6 +6,12 @@ import {
 } from "@cove/api-contract";
 import { useRef, useState, useSyncExternalStore } from "react";
 
+export type PendingSubmission = {
+  cancelRequested: boolean;
+  batchId?: string;
+  onPredictFollowUp?: (generationId: string) => void;
+};
+
 export function useGenerationState() {
   const ownedBatchRef = useRef<string | undefined>(undefined);
   const [generationBatch, setGenerationBatch] = useState<GenerationBatch>();
@@ -16,9 +22,7 @@ export function useGenerationState() {
   const liveTurn = useSyncExternalStore(liveStream.subscribe, liveStream.getStatus, liveStream.getStatus);
 
   const [isSending, setIsSending] = useState(false);
-  const pendingSubmissionRef = useRef<{ cancelRequested: boolean; batchId?: string } | undefined>(
-    undefined,
-  );
+  const pendingSubmissionRef = useRef<PendingSubmission | undefined>(undefined);
 
   const [resumeGenerationBatch, setResumeGenerationBatch] =
     useState<GenerationBatch>();

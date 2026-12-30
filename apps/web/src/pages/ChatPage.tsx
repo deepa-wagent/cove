@@ -27,7 +27,7 @@ import { secureInferenceTargetSelected } from "@/components/providers/model-sele
 
 import { useWorkspaceActive } from "@/lib/workspace-active";
 import { useChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
-import { useDebateTopic } from "@/api/hooks/useDebates";
+import { useDebateTopic } from "@/api/hooks/useDebateTopic";
 import {
   AppWorkspaceProvider,
   useAppWorkspace,

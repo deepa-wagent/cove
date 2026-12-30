@@ -211,6 +211,9 @@ test("expired Chat sessions prompt once and leave the draft in place", async () 
   ).toBeDefined();
   expect(screen.getByText("Open Chat")).toBeDefined();
   await user.click(screen.getByRole("button", { name: "Got it" }));
+  await act(async () => navigateWorkspace("/apps"));
+  await user.click(await screen.findByRole("button", { name: "Open Chat" }));
+  await screen.findByRole("heading", { name: "Chat" });
   await act(async () => {
     await check();
   });

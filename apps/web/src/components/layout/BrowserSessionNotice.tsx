@@ -8,9 +8,11 @@ import {
   DialogOverlay,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useWorkspaceActive } from "@/lib/workspace-active";
 import { dialogStyles } from "@/styles/conversation-dialog";
 
 export function BrowserSessionNotice() {
+  const active = useWorkspaceActive();
   const descriptionId = useId();
   const [status, setStatus] = useState<"active" | "expired" | "dismissed">(
     "active",
@@ -19,9 +21,9 @@ export function BrowserSessionNotice() {
   // Subscribe before Chat starts its queries. Background retries in this tab
   // must not interrupt someone copying their work after dismissing the notice.
   useLayoutEffect(() => {
-    if (status !== "active") return;
+    if (!active || status !== "active") return;
     return observeBrowserSessionExpiry(() => setStatus("expired"));
-  }, [status]);
+  }, [active, status]);
 
   const dismiss = () => setStatus("dismissed");
   return (

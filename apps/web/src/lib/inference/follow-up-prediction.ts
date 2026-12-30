@@ -1,6 +1,5 @@
 import type { FollowUpPrediction } from "@cove/api-contract";
 import { splitReasoning } from "@/lib/chat/reasoning";
-import { runVerifiedBrowserTurn } from "./debate-browser-turn";
 
 // The suggestion must be a single editable message, never an App invocation,
 // markup, a control character or an invisible second line.
@@ -16,6 +15,8 @@ export async function verifiedPrediction(
   { snapshot, messages, max_tokens }: NonNullable<FollowUpPrediction["browser"]>,
   signal: AbortSignal,
 ) {
+  const { runVerifiedBrowserTurn } = await import("./debate-browser-turn");
+  if (signal.aborted) return;
   let result: string | undefined;
   await runVerifiedBrowserTurn({
     claim: async () => ({

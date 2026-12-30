@@ -603,6 +603,7 @@ func (service *Service) RetryGenerationTarget(ctx context.Context, targetID, cli
 	if err != nil {
 		return GenerationStart{}, err
 	}
+	service.forgetPrediction(batch.ConversationID)
 	// A retry stream contains one new attempt; earlier terminal targets do not
 	// emit duplicate terminal events. The hub therefore waits for this target.
 	service.batchHub.activate(batch.ID, 1)

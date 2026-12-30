@@ -3,6 +3,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { setupControlTests, chooseOption } from "@/test/control-helpers";
 
 import * as transport from "@/api";
+import { setChatAppearance } from "@/theme/chat-appearance";
 import * as conversationApi from "@/api/conversations";
 import * as localApi from "@/api/local-models";
 import * as searchApi from "@/api/web-search";
@@ -2977,6 +2978,37 @@ function mountWorkspaceController() {
     wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
   });
 }
+
+test("a pending send loses prediction permission when predictions are toggled off and on", async () => {
+  let admit!: (batch: typeof fixture.pendingBatch) => void;
+  vi.mocked(transport.createGenerationBatch).mockReturnValueOnce(
+    new Promise((resolve) => { admit = resolve; }),
+  );
+  setChatAppearance({ followUpSuggestions: true, modelPredictions: true });
+  try {
+    const { result } = mountWorkspaceController();
+    await waitFor(() => expect(result.current.selectionStatus).toBe("ready"));
+    let sending!: Promise<void>;
+    act(() => {
+      sending = result.current.handleSend({ body: "Plan my weekend." });
+    });
+    await waitFor(() => expect(transport.createGenerationBatch).toHaveBeenCalled());
+    expect(vi.mocked(transport.createGenerationBatch).mock.calls[0]![1].predictFollowUp).toBe(true);
+
+    act(() => setChatAppearance({ modelPredictions: false }));
+    act(() => setChatAppearance({ modelPredictions: true }));
+    await act(async () => {
+      admit(fixture.pendingBatch);
+      feed.emit(0, "completed");
+      feed.close();
+      await sending;
+    });
+    expect(transport.subscribeGenerationBatch).toHaveBeenCalled();
+    expect(result.current.predictionGenerationId).toBeUndefined();
+  } finally {
+    act(() => setChatAppearance({ modelPredictions: false }));
+  }
+});
 
 test("draft edits do not rerender the workspace and an existing navigation command sees the latest value", async () => {
   const { result } = mountWorkspaceController();
