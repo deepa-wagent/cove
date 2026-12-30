@@ -427,28 +427,31 @@ try {
     const { prepareVoiceModels } = await import("./speech-playback.mjs");
     await prepareVoiceModels(temp);
   }
-  service = spawn(
-    process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
-    [
-      "--control-token",
-      control,
-      "--port",
-      process.env.COVE_BROWSER_SERVICE_PORT ?? "19520",
-      "--insecure-file-secret-store",
-    ],
-    {
-      env: {
-        ...process.env,
-        COVE_DATA_DIR: temp,
-        COVE_INSECURE_FILE_SECRET_STORE: "1",
+  async function startService() {
+    service = spawn(
+      process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
+      [
+        "--control-token",
+        control,
+        "--port",
+        process.env.COVE_BROWSER_SERVICE_PORT ?? "19520",
+        "--insecure-file-secret-store",
+      ],
+      {
+        env: {
+          ...process.env,
+          COVE_DATA_DIR: temp,
+          COVE_INSECURE_FILE_SECRET_STORE: "1",
+        },
+        stdio: ["ignore", "pipe", "ignore"],
       },
-      stdio: ["ignore", "pipe", "ignore"],
-    },
-  );
-  const lines = createInterface({ input: service.stdout });
-  const ready = JSON.parse(
-    (await once(lines, "line", { signal: AbortSignal.timeout(10000) }))[0],
-  );
+    );
+    const lines = createInterface({ input: service.stdout });
+    return JSON.parse(
+      (await once(lines, "line", { signal: AbortSignal.timeout(10000) }))[0],
+    );
+  }
+  const ready = await startService();
   const origin = ready.url;
   const launch = await fetch(
     origin + "/launch?token=" + encodeURIComponent(ready.launch_token),
@@ -840,7 +843,41 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (predictions) {
+  if (process.env.COVE_BROWSER_SCENARIO === "session-expiry") {
+    await click('button[aria-label="Settings"]');
+    await click("#settings-tab-provider");
+    await click("#provider-settings [data-slot=select-trigger]");
+    await click("[data-slot=select-item]");
+    const name = "#provider-settings .prov__body label input";
+    await fill(name, "Unsaved provider name");
+
+    // A Launcher restart invalidates the open tab's session, even on the same port.
+    const exit = once(service, "exit");
+    service.kill();
+    await exit;
+    const restarted = await startService();
+    assert.equal(restarted.url, origin);
+    await click(".prov__foot button:first-child");
+    const notice = '[data-dialog-layer="confirmation"]';
+    const expired = `document.querySelector('${notice} h2')?.textContent === 'Reopen Cove to continue'`;
+    await until(expired);
+    await snapshot("session-expired");
+    await click(notice + " button");
+    await until(`!document.querySelector('${notice}')`);
+    assert.equal(await evaluate(`document.querySelector('${name}').value`), "Unsaved provider name");
+
+    // A refresh of the stale tab must also catch the first unauthorized query.
+    await reloadPage();
+    await until(expired);
+    await loadPage("Page.navigate", {
+      url: origin + "/launch?token=" + encodeURIComponent(restarted.launch_token),
+    });
+    await until(`document.querySelector('.model-selector')?.dataset.catalogStatus === 'ready'`);
+    assert.equal(await evaluate(expired), false);
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Session notice, retained Settings edits and fresh launch passed.");
+  } else if (predictions) {
     const { runPredictions } = await import("./predictions.mjs");
     await runPredictions({ cdp, evaluate, until, click, fill, snapshot, reloadPage, requests, pause });
     assert.equal(exceptions.length, 0);

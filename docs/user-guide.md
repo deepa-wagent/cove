@@ -30,6 +30,8 @@ Existing Cove history and settings remain in the local data directory. Provider 
 
 The Launcher menu offers Open Quick Panel, Open Chat, New Chat, and Settings. When setup is needed, choose **Set Up Local Models…** or **Set Up Provider**. The status line shows active model work and download progress. Launcher Settings contains Launch at Login and the optional Quick Panel shortcut. macOS may require approval for a login item. Login launches stay in the menu bar without opening the browser. Manual launches and reopening Cove open Chat. If the Local Service fails, choose Retry and Open Chat.
 
+If you see [**Reopen Cove to continue**](images/chat-session-expired.png), copy any unsaved work before closing the tab. Click the Cove icon in the Mac menu bar and choose **Open Chat**. The new tab starts a fresh session.
+
 Troubleshooting contains Restart Local Service, Open Data Folder, and Copy Diagnostics. The diagnostic summary excludes credentials, launch URLs, errors, and conversations. Check for Updates groups stable and explicit beta checks. After a newer release is found, the menu displays Update Available and keeps its download link available after dismissing the alert. About Cove contains the installed version/build and a Release Notes link for that exact version, including beta releases. Help & Feedback opens the user guide or issue tracker without submitting a report.
 
 ## Start your first chat
