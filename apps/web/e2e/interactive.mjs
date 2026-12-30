@@ -670,6 +670,12 @@ export async function runInteractiveAcceptance({
     };
   })()`);
   await click("[role=dialog] [role=radio]:not([aria-checked=true])");
+  // This save uses an expired session. Dismiss the notice before checking
+  // the card's inline error and retrying with the original session.
+  const notice = '[data-dialog-layer="confirmation"]';
+  await until(`document.querySelector('${notice} h2')?.textContent === 'Reopen Cove to continue'`);
+  await button("Got it", notice + " button");
+  await until(`!document.querySelector('${notice}')`);
   await until(
     "document.querySelector('[role=dialog] [role=alert]')?.textContent.includes('A valid browser session is required.')",
   );
