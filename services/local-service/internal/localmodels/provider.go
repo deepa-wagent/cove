@@ -105,16 +105,36 @@ func (router RoutedProvider) Stream(ctx context.Context, input provider.Completi
 	if input.Activity != nil {
 		input.Activity("Waiting for local inference…")
 	}
-	if err := manager.acquire(ctx); err != nil {
-		return nil, err
-	}
-	if input.Activity != nil {
-		input.Activity("Preparing local model…")
-	}
-	w, err := manager.startWorker(ctx, modelID)
-	if err != nil {
-		manager.release()
-		return nil, err
+	var w *worker
+	if input.Speculative {
+		if !manager.scheduler.TryLocal(ctx) {
+			return nil, provider.ErrModelUnavailable
+		}
+		w = manager.workers[modelID]
+		if w == nil {
+			manager.release()
+			return nil, provider.ErrModelUnavailable
+		}
+		// Never restart a dead worker or displace another resident model.
+		select {
+		case <-w.done:
+			manager.release()
+			return nil, provider.ErrModelUnavailable
+		default:
+		}
+	} else {
+		if err := manager.acquire(ctx); err != nil {
+			return nil, err
+		}
+		if input.Activity != nil {
+			input.Activity("Preparing local model…")
+		}
+		var err error
+		w, err = manager.startWorker(ctx, modelID)
+		if err != nil {
+			manager.release()
+			return nil, err
+		}
 	}
 	input.Profile.Kind = provider.KindOpenAICompatible
 	input.Profile.Endpoint = w.endpoint
@@ -128,32 +148,36 @@ func (router RoutedProvider) Stream(ctx context.Context, input provider.Completi
 	}
 	stream, err := provider.NewHTTPAdapter(w.client).Stream(ctx, input)
 	if err != nil {
-		if ctx.Err() != nil {
-			manager.stopWorker(modelID)
-		}
-		manager.release()
+		manager.finishChatStream(ctx, modelID, input.Speculative)
 		return nil, err
 	}
-	return &localStream{CompletionStream: stream, manager: manager, ctx: ctx, modelID: modelID}, nil
+	return &localStream{CompletionStream: stream, manager: manager, ctx: ctx, modelID: modelID, speculative: input.Speculative}, nil
 }
 
 type localStream struct {
 	provider.CompletionStream
-	manager *Manager
-	ctx     context.Context
-	modelID string
-	once    sync.Once
+	manager     *Manager
+	ctx         context.Context
+	modelID     string
+	speculative bool
+	once        sync.Once
 }
 
 func (stream *localStream) Close() error {
 	err := stream.CompletionStream.Close()
 	stream.once.Do(func() {
-		if stream.ctx.Err() != nil {
-			stream.manager.stopWorker(stream.modelID)
-		} else if w := stream.manager.workers[stream.modelID]; w != nil {
-			w.lastUsed = time.Now()
-		}
-		stream.manager.release()
+		stream.manager.finishChatStream(stream.ctx, stream.modelID, stream.speculative)
 	})
 	return err
+}
+
+// Typing interrupts the prediction HTTP request, not the resident process.
+// An explicit Stop on a foreground generation still terminates its worker.
+func (manager *Manager) finishChatStream(ctx context.Context, modelID string, speculative bool) {
+	if ctx.Err() != nil && !speculative {
+		manager.stopWorker(modelID)
+	} else if w := manager.workers[modelID]; w != nil {
+		w.lastUsed = time.Now()
+	}
+	manager.release()
 }

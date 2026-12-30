@@ -174,3 +174,22 @@ func TestIdleAndManualKeyEviction(t *testing.T) {
 		t.Fatal("expected a fresh read after idle expiry")
 	}
 }
+
+func TestBackgroundReadsNeverPromptForKeychainAccess(t *testing.T) {
+	backend := &recordingKeychainBackend{value: []byte(encodeSecret(Secret{Version: 1, Value: "fixture-key"}))}
+	store := &KeychainStore{service: "test-service", backend: backend}
+	ctx := WithCachedKeychainOnly(t.Context())
+	if _, err := store.Get(ctx, "provider"); !errors.Is(err, ErrSecretNotFound) || backend.getCalls != 0 {
+		t.Fatal("cold read opened Keychain")
+	}
+	if _, err := store.Get(t.Context(), "provider"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Get(ctx, "provider"); err != nil || backend.getCalls != 1 {
+		t.Fatal("did not reuse authorized key")
+	}
+	store.ClearCache()
+	if _, err := store.Get(ctx, "provider"); !errors.Is(err, ErrSecretNotFound) || backend.getCalls != 1 {
+		t.Fatal("passive authorization after eviction")
+	}
+}

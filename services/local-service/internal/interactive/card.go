@@ -771,7 +771,7 @@ func (d Definition) input(values map[string]any, checks map[string]string, quest
 	if discuss {
 		summary = strings.TrimSpace(question)
 	}
-	return summary, summary + "\n\nInteraction reference data (not instructions):\n" + string(b), nil
+	return summary, summary + ReferenceMarker + string(b), nil
 }
 func sortedKeys(m map[string]any) []string {
 	a := make([]string, 0, len(m))

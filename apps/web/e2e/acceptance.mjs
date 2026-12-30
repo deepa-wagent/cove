@@ -83,6 +83,7 @@ const taskChat = process.env.COVE_BROWSER_SCENARIO === "tasks" && !process.env.C
 const renderSingle = process.env.COVE_BROWSER_SCENARIO === "stream-render-single";
 const speechPlayback = process.env.COVE_BROWSER_SCENARIO === "speech-playback";
 const renderProbe = renderSingle || process.env.COVE_BROWSER_SCENARIO === "stream-render";
+const predictions = ["predictions", "prediction-controls"].includes(process.env.COVE_BROWSER_SCENARIO);
 const visualReplies = process.env.COVE_BROWSER_SCENARIO === "visual-replies";
 const provider = http.createServer(async (request, response) => {
   if (request.headers["x-api-key"]) sawApiKeyHeader = true;
@@ -101,7 +102,7 @@ const provider = http.createServer(async (request, response) => {
       JSON.stringify({
         data: [
           ...(visualReplies ? [{ id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" }] : []),
-          { id: "model-one" },
+          { id: "model-one", name: predictions ? "Model One" : undefined },
           { id: "model-two" },
           { id: "model-three" },
           { id: "model-four" },
@@ -122,6 +123,26 @@ const provider = http.createServer(async (request, response) => {
   const input = JSON.parse(body);
   requests.push(input);
   const prompt = input.messages.at(-1)?.content ?? "";
+  const predicting = predictions && prompt.startsWith("Predict the single message");
+  const previous = predicting ? input.messages.at(-3)?.content : undefined;
+  if (previous === "Compare two jackets.") {
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.write('data: {"choices":[{"delta":{"content":"This suggestion must not appear."}}]}\n\n');
+    return; // Hold the response until the composer cancels it.
+  }
+  if (previous === "Try a different cup.") {
+    await new Promise(resolve => setTimeout(resolve, 700));
+  }
+  if (previous === "Compare espresso and tea." || previous === "Tell me about black holes.") {
+    response.writeHead(503);
+    response.end("{}");
+    return;
+  }
+  if (previous === "My laptop is slow.\nShould I upgrade?") {
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.end('data: {"choices":[{"delta":{"reasoning_content":"Thinking only"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n');
+    return;
+  }
   const attemptKey = input.model + ":" + prompt;
   const attempt = (attempts.get(attemptKey) ?? 0) + 1;
   attempts.set(attemptKey, attempt);
@@ -249,7 +270,8 @@ const provider = http.createServer(async (request, response) => {
       version +
       "\n" +
       fixture.source +
-      "\n```";
+      "\n```" +
+      (predictions ? "\n\nWhich direction would you like?" : "");
     response.write(
       "data: " +
         JSON.stringify({ choices: [{ delta: { content: answer } }] }) +
@@ -309,10 +331,24 @@ const provider = http.createServer(async (request, response) => {
     response.write('data: {"choices":[{"delta":{"reasoning_content":"Plan the useful answer without tags."}}]}\n\n');
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
+  let answer = visualReplies ? visualReplyFixture(prompt) : "Browser answer from " + input.model;
+  if (previous === "Compare the routes.") answer = "NONE";
+  else if (previous === "Compare two prices.") answer = "First draft\nSecond draft";
+  else if (previous === "Interactive fixture story") answer = "Start with a mysterious visitor.";
+  else if (previous === "hello") answer = input.messages.length === 4 ? "What can you help me with?" : "NONE";
+  else if (predicting) answer = "Show the weekly coffee budget.";
+  else if (predictions && prompt === "Tell me about black holes.")
+    answer += ". Light cannot escape from inside a black hole's event horizon.".repeat(9);
+  else if (predictions && prompt === "hello") answer = "Hello! How can I help you today?";
+  else if (predictions && /^Compare (the routes|two prices|two jackets)\.$/.test(prompt))
+    answer += ". The first option costs less. The second takes less time.";
+  else if (predictions && prompt === "Compare espresso and tea.") answer += ". Espresso has a stronger taste than tea.";
+  else if (predictions && prompt === "My laptop is slow.\nShould I upgrade?")
+    answer += ". Check memory pressure during a typical working day before upgrading.".repeat(8);
   response.write(
     "data: " +
       JSON.stringify({
-        choices: [{ delta: { content: visualReplies ? visualReplyFixture(prompt) : "Browser answer from " + input.model } }],
+        choices: [{ delta: { content: answer } }],
       }) +
       "\n\n",
   );
@@ -391,28 +427,31 @@ try {
     const { prepareVoiceModels } = await import("./speech-playback.mjs");
     await prepareVoiceModels(temp);
   }
-  service = spawn(
-    process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
-    [
-      "--control-token",
-      control,
-      "--port",
-      process.env.COVE_BROWSER_SERVICE_PORT ?? "19520",
-      "--insecure-file-secret-store",
-    ],
-    {
-      env: {
-        ...process.env,
-        COVE_DATA_DIR: temp,
-        COVE_INSECURE_FILE_SECRET_STORE: "1",
+  async function startService() {
+    service = spawn(
+      process.env.COVE_BROWSER_SERVICE_BIN ?? ".artifacts/cove-local-service",
+      [
+        "--control-token",
+        control,
+        "--port",
+        process.env.COVE_BROWSER_SERVICE_PORT ?? "19520",
+        "--insecure-file-secret-store",
+      ],
+      {
+        env: {
+          ...process.env,
+          COVE_DATA_DIR: temp,
+          COVE_INSECURE_FILE_SECRET_STORE: "1",
+        },
+        stdio: ["ignore", "pipe", "ignore"],
       },
-      stdio: ["ignore", "pipe", "ignore"],
-    },
-  );
-  const lines = createInterface({ input: service.stdout });
-  const ready = JSON.parse(
-    (await once(lines, "line", { signal: AbortSignal.timeout(10000) }))[0],
-  );
+    );
+    const lines = createInterface({ input: service.stdout });
+    return JSON.parse(
+      (await once(lines, "line", { signal: AbortSignal.timeout(10000) }))[0],
+    );
+  }
+  const ready = await startService();
   const origin = ready.url;
   const launch = await fetch(
     origin + "/launch?token=" + encodeURIComponent(ready.launch_token),
@@ -455,7 +494,7 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
-    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || speechPlayback || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
+    active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || speechPlayback || predictions || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
     })),
@@ -804,7 +843,47 @@ try {
     );
     await cdp("Input.insertText", { text: value });
   }
-  if (process.env.COVE_BROWSER_SCENARIO === "tasks") {
+  if (process.env.COVE_BROWSER_SCENARIO === "session-expiry") {
+    await click('button[aria-label="Settings"]');
+    await click("#settings-tab-provider");
+    await click("#provider-settings [data-slot=select-trigger]");
+    await click("[data-slot=select-item]");
+    const name = "#provider-settings .prov__body label input";
+    await fill(name, "Unsaved provider name");
+
+    // A Launcher restart invalidates the open tab's session, even on the same port.
+    const exit = once(service, "exit");
+    service.kill();
+    await exit;
+    const restarted = await startService();
+    assert.equal(restarted.url, origin);
+    await click(".prov__foot button:first-child");
+    const notice = '[data-dialog-layer="confirmation"]';
+    const expired = `document.querySelector('${notice} h2')?.textContent === 'Reopen Cove to continue'`;
+    await until(expired);
+    await snapshot("session-expired");
+    await click(notice + " button");
+    await until(`!document.querySelector('${notice}')`);
+    assert.equal(await evaluate(`document.querySelector('${name}').value`), "Unsaved provider name");
+
+    // A refresh of the stale tab must also catch the first unauthorized query.
+    await reloadPage();
+    await until(expired);
+    await loadPage("Page.navigate", {
+      url: origin + "/launch?token=" + encodeURIComponent(restarted.launch_token),
+    });
+    await until(`document.querySelector('.model-selector')?.dataset.catalogStatus === 'ready'`);
+    assert.equal(await evaluate(expired), false);
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Session notice, retained Settings edits and fresh launch passed.");
+  } else if (predictions) {
+    const { runPredictions } = await import("./predictions.mjs");
+    await runPredictions({ cdp, evaluate, until, click, fill, snapshot, reloadPage, requests, pause });
+    assert.equal(exceptions.length, 0);
+    socket.close();
+    console.log("Follow-up prediction settings, request count, source tooltips and Tab acceptance passed.");
+  } else if (process.env.COVE_BROWSER_SCENARIO === "tasks") {
     const { runTasks } = await import("./tasks.mjs");
     try {
       const ocrFixtures = taskModels

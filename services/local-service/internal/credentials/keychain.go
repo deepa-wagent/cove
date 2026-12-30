@@ -63,6 +63,14 @@ func (store *KeychainStore) Exists(ctx context.Context, providerID string) (bool
 	return exists, nil
 }
 
+type cachedKeychainOnly struct{}
+
+// WithCachedKeychainOnly prevents speculative work from opening a native
+// authorization dialog after a lock, eviction or expiry.
+func WithCachedKeychainOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, cachedKeychainOnly{}, true)
+}
+
 func (store *KeychainStore) Get(ctx context.Context, providerID string) (Secret, error) {
 	if err := ctx.Err(); err != nil {
 		return Secret{}, err
@@ -71,6 +79,10 @@ func (store *KeychainStore) Get(ctx context.Context, providerID string) (Secret,
 	if secret, ok := store.cachedLocked(providerID); ok {
 		store.mu.Unlock()
 		return secret, nil
+	}
+	if ctx.Value(cachedKeychainOnly{}) == true {
+		store.mu.Unlock()
+		return Secret{}, ErrSecretNotFound
 	}
 	if pending := store.reads[providerID]; pending != nil {
 		store.mu.Unlock()

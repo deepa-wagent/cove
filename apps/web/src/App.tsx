@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { Portal } from "@headlessui/react";
+import { BrowserSessionNotice } from "@/components/layout/BrowserSessionNotice";
 import { ChatPage } from "@/pages/ChatPage";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import {
@@ -79,6 +80,7 @@ export function App() {
   return (
     <>
       <WorkspaceActiveContext value={!apps}>
+        <BrowserSessionNotice />
         <div
           ref={chatSurface}
           className={apps ? "invisible fixed inset-0" : "contents"}

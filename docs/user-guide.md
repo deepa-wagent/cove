@@ -30,6 +30,8 @@ Existing Cove history and settings remain in the local data directory. Provider 
 
 The Launcher menu offers Open Quick Panel, Open Chat, New Chat, and Settings. When setup is needed, choose **Set Up Local Models…** or **Set Up Provider**. The status line shows active model work and download progress. Launcher Settings contains Launch at Login and the optional Quick Panel shortcut. macOS may require approval for a login item. Login launches stay in the menu bar without opening the browser. Manual launches and reopening Cove open Chat. If the Local Service fails, choose Retry and Open Chat.
 
+If you see [**Reopen Cove to continue**](images/chat-session-expired.png), copy any unsaved work before closing the tab. Click the Cove icon in the Mac menu bar and choose **Open Chat**. The new tab starts a fresh session.
+
 Troubleshooting contains Restart Local Service, Open Data Folder, and Copy Diagnostics. The diagnostic summary excludes credentials, launch URLs, errors, and conversations. Check for Updates groups stable and explicit beta checks. After a newer release is found, the menu displays Update Available and keeps its download link available after dismissing the alert. About Cove contains the installed version/build and a Release Notes link for that exact version, including beta releases. Help & Feedback opens the user guide or issue tracker without submitting a report.
 
 ## Start your first chat
@@ -607,6 +609,10 @@ Changes to theme, skin and app suggestions apply immediately. Choose **Save sett
 Settings offers Continuum, Blueprint, Studio, and Grove workspace skins, with Light, Dark, and System appearance. Skin choice is saved in the browser for the Local Service address. Toggle light and dark appearance at the bottom of the sidebar or in the header when the sidebar is hidden. Continuum shows a daylight or moonlit lighthouse in an empty chat.
 
 Open **Settings → General → Chat appearance** to preview the answer font, reading width, message bubble color and background. **Visual replies** and **Follow-up suggestions** are enabled by default and can be turned off independently. These choices are saved in this browser.
+
+Cove uses local templates for follow-up suggestions by default. Turn on [**Predict with the chat model**](images/chat-follow-up-settings.png) to allow one extra request to the same model after eligible single-model replies. The request uses up to four recent exchanges and may cost extra. You can use this feature without installing Cove Intent. Turning off **Follow-up suggestions** also resets the model option.
+
+Hover over **Tab** to see where a suggestion came from. Press Tab to insert it as an editable draft or Esc to dismiss it. For NearAI Incognito and Chutes, accepting a draft leaves the gateway-only reply out of future chat context. Choose **Skip this turn** before sending the draft.
 
 Search, pin, archive, rename, or export conversations from the workspace. Cove stores history, settings, and attachments in SQLite under `~/Library/Application Support/cove/` by default. Cove does not encrypt its local database or exports. Follow the [backup and restore steps](#install-and-upgrade) and protect backups like the original data. A database backup does not include Provider Keys stored in Keychain.
 

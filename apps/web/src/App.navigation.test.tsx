@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { fetchLocalService } from "@/api/client";
 import {
   isWorkspaceNavigation,
   navigateWorkspace,
@@ -81,6 +82,7 @@ vi.mock("@/pages/ChatPage", async () => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
@@ -188,4 +190,58 @@ test("App routes retain priority over a Quick Panel query parameter", async () =
   render(<App />);
   await screen.findByRole("heading", { name: "Apps" });
   expect(screen.queryByText("Quick Panel")).toBeNull();
+});
+
+test("expired Chat sessions prompt once and leave the draft in place", async () => {
+  const request = vi.fn(async () =>
+    Response.json({ error: { code: "invalid_session" } }, { status: 401 }),
+  );
+  vi.stubGlobal("fetch", request);
+  render(<App />);
+  const user = userEvent.setup();
+  const draft = screen.getByRole<HTMLInputElement>("textbox", { name: "Draft" });
+  await user.type(draft, "Unsaved draft");
+  const check = () => fetchLocalService("/api/session");
+  await act(async () => {
+    await Promise.all([check(), check()]);
+  });
+
+  expect(
+    screen.getByRole("dialog", { name: "Reopen Cove to continue" }),
+  ).toBeDefined();
+  expect(screen.getByText("Open Chat")).toBeDefined();
+  await user.click(screen.getByRole("button", { name: "Got it" }));
+  await act(async () => navigateWorkspace("/apps"));
+  await user.click(await screen.findByRole("button", { name: "Open Chat" }));
+  await screen.findByRole("heading", { name: "Chat" });
+  await act(async () => {
+    await check();
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(draft.value).toBe("Unsaved draft");
+  expect(calls.unmount).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+test("provider errors and other workspace sessions do not open the Chat notice", async () => {
+  const unauthorized = (code: string) =>
+    Response.json({ error: { code } }, { status: 401 });
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(unauthorized("authentication_failed"))
+    .mockResolvedValueOnce(unauthorized("invalid_session"));
+  vi.stubGlobal("fetch", request);
+  render(<App />);
+  await act(async () => {
+    await fetchLocalService("/api/providers");
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Open Apps" }));
+  await screen.findByRole("heading", { name: "Apps" });
+  await act(async () => {
+    await fetchLocalService("/api/session");
+    navigateWorkspace("/");
+  });
+  await screen.findByRole("heading", { name: "Chat" });
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

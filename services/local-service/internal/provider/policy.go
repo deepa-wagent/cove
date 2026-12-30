@@ -6,6 +6,34 @@ import (
 	"strings"
 )
 
+const qwen38ModelID = "Qwen/Qwen3.8-27B"
+
+// These models have been verified against the current NearAI attestation
+// endpoint. Keep this allowlist exact until the provider exposes the same
+// classification in /v1/models; descriptions alone are not authoritative.
+var verifiedModelIDs = map[string]struct{}{
+	qwen38ModelID:        {},
+	"z-ai/glm-5.3-flash": {},
+}
+
+// Overrides reserve the short draft budget for visible text. They do not
+// determine prediction eligibility or grant verified transport.
+var nearAIPredictionOptions = map[string]map[string]bool{
+	qwen38ModelID: {"enable_thinking": false},
+}
+
+func predictionTemplateOptions(profile Profile) map[string]bool {
+	options := nearAIPredictionOptions[profile.Model]
+	if options == nil || profile.Kind != KindOpenAICompatible {
+		return nil
+	}
+	endpoint, ok := normalizedPresetEndpoint(profile.Endpoint)
+	if !ok || !strings.HasSuffix(endpoint.host, ".near.ai") {
+		return nil
+	}
+	return options
+}
+
 // Normalize advertised modalities and transport against the configured
 // provider. A compatible endpoint cannot opt itself into verified inference.
 type Capabilities struct {

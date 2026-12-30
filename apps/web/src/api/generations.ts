@@ -24,6 +24,7 @@ export async function getAttachmentSnapshot(batchId: string, documentId: string,
 }
 
 export type GenerationSelection = {
+  predictFollowUp?: boolean;
   steering?: GenerationInput["steering"];
   miniApp?: GenerationInput["mini_app"];
   interactive?: boolean;
@@ -46,6 +47,7 @@ export function createGenerationBatch(
   selection: GenerationSelection,
 ): Promise<GenerationBatch> {
   const input: GenerationInput = {
+    ...(selection.predictFollowUp ? { predict_follow_up: true } : {}),
     steering: selection.steering,
     mini_app: selection.miniApp,
     interactive: selection.interactive,
@@ -243,4 +245,18 @@ export function getBrowserAppTurn(id: string, signal?: AbortSignal) {
     instructions?: string;
     proposal?: { action: string; inputs: import("@cove/api-contract").MiniAppFields };
   }>("/api/generations/" + encodeURIComponent(id) + "/app-turn", { signal });
+}
+
+export function requestFollowUpPrediction(
+  batchId: string, conversationId: string, generationId: string, localOnly: boolean, signal: AbortSignal,
+) {
+  return request<import("@cove/api-contract").FollowUpPrediction>(
+    `/api/generation-batches/${encodeURIComponent(batchId)}/prediction`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conversation_id: conversationId, generation_id: generationId, local_only: localOnly }),
+      signal,
+    },
+  );
 }

@@ -108,6 +108,7 @@ export function NextContext({
   const skipped = batch.context_skipped;
   const blind = comparison && !selected && !skipped && arena?.hidden(batch.client_request_id);
   const available = batch.targets.some(t => canUseReply(t.generation));
+  const gatewayOnly = !comparison && batch.targets[0]?.generation.verification?.status === "verified_gateway";
   const viewed = tabs.viewed(batch.client_request_id, batch);
   const target = tabbed && !blind && available
     ? batch.targets.find(t => t.position === viewed && t.generation.id !== batch.selected_generation_id)
@@ -153,7 +154,8 @@ export function NextContext({
             <span className="line-clamp-2 [overflow-wrap:anywhere]" title={nextName}>
               {copy.contextIncluded} <strong>{nextName}</strong>.
             </span>
-          ) : !available ? copy.contextUnavailable : focusMode ? copy.focusContextChoice : (
+          ) : gatewayOnly ? "Gateway verification only. Skip this turn to send your next message."
+            : !available ? copy.contextUnavailable : focusMode ? copy.focusContextChoice : (
             <span title={copy.contextDispositionNote}>
               {copy.nextTurn} · <strong>{copy.contextNotChosen}</strong>
               <span className="sr-only">. {copy.contextDispositionNote}</span>

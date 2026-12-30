@@ -44,7 +44,7 @@ test("changing appearance updates chat immediately without saving workspace sett
   }
   expect(result.current).toEqual({
     font: "serif", size: "small", width: "wide", bubble: "mint", background: "dots",
-    motion: false, visualReplies: false, followUpSuggestions: false,
+    motion: false, visualReplies: false, followUpSuggestions: false, modelPredictions: false,
   });
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual(result.current);
   expect(document.documentElement.dataset).toMatchObject({
@@ -68,6 +68,10 @@ test("only recognized settings are restored at startup and after another tab cha
   }
   sync(JSON.stringify({ visualReplies: false, size: "large", width: "narrow" }));
   expect(result.current).toEqual({ ...defaultChatAppearance, visualReplies: false, size: "large", width: "narrow" });
+  sync(JSON.stringify({ followUpSuggestions: true, modelPredictions: true }));
+  expect(result.current.modelPredictions).toBe(true);
+  sync(JSON.stringify({ followUpSuggestions: false, modelPredictions: true }));
+  expect(result.current).toMatchObject({ followUpSuggestions: false, modelPredictions: false });
   sync("broken");
   expect(result.current).toEqual(defaultChatAppearance);
 });
@@ -110,4 +114,25 @@ test("a queued preview merges rapid changes with the latest settings under the l
   expect(result.current).toMatchObject({ font: "serif", bubble: "mint", visualReplies: false });
   act(() => release());
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual(result.current);
+});
+
+test("model predictions require an explicit opt-in and turning suggestions off revokes it", async () => {
+  localStorage.setItem(key, JSON.stringify({ modelPredictions: "true" }));
+  dispose = initializeChatAppearance();
+  const user = userEvent.setup();
+  render(<WorkspaceSettingsPanel settings={defaultWorkspaceSettings} onSave={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Chat appearance" }));
+  const model = screen.getByRole("checkbox", { name: "Predict with the chat model" });
+  const master = screen.getByRole("checkbox", { name: "Follow-up suggestions" });
+  const group = screen.getByRole("group", { name: "Follow-up suggestions" });
+  expect(group.contains(master) && group.contains(model)).toBe(true);
+  expect(master.getAttribute("aria-controls")).toBe(model.id);
+  expect(model.getAttribute("aria-checked")).toBe("false");
+  await user.click(model);
+  expect(JSON.parse(localStorage.getItem(key)!).modelPredictions).toBe(true);
+  await user.click(master);
+  expect(model.getAttribute("aria-checked")).toBe("false");
+  expect(model.hasAttribute("disabled")).toBe(true);
+  await user.click(master);
+  expect(model.getAttribute("aria-checked")).toBe("false");
 });

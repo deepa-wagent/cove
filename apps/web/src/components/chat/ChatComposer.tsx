@@ -1,3 +1,4 @@
+import { useFollowUpPrediction } from "@/hooks/chat/use-follow-up-prediction";
 import { useComposerApps } from "./use-composer-apps";
 import { type ComposerDraft, useDraftText } from "@/hooks/chat/use-composer-draft";
 import {
@@ -35,10 +36,12 @@ import {
 import { AppMentionMenu } from "@/components/browserapps/AppMentionMenu";
 import {
   type ConversationView,
+  type GenerationBatch,
   type MiniAppTurnScope,
   type ProviderProfile,
 } from "@cove/api-contract";
-import { type ActiveModelSet } from "@/components/providers/model-selection";
+import { type ActiveModelSet, modelMetadataForTarget } from "@/components/providers/model-selection";
+import { useActiveChat } from "../studio/StudioContext";
 import { composerShortcut, shouldSubmitComposerKey } from "@/components/chat/composer-keyboard";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -62,6 +65,8 @@ const ComposerAppPicker = lazy(() => import("./ComposerAppPicker"));
 
 export type ComposerProps = {
   completion?: string;
+  prediction?: GenerationBatch;
+  onPredictionUnavailable?: (generationId: string) => void;
   interactive?: boolean;
   visualReplies?: boolean;
   execution?: {
@@ -107,6 +112,8 @@ export type ComposerProps = {
 };
 export function ChatComposer({
   completion,
+  prediction,
+  onPredictionUnavailable,
   interactive,
   visualReplies,
   execution,
@@ -194,16 +201,32 @@ export function ChatComposer({
     ? "Experimental local model. Check facts, code and citations."
     : "Your question, selected history, project context and attachments go to the selected models.";
   const toolsDisabled = isSending || navigationBusy || !connectionReady || !!changingRecipients;
-  const [dismissedHint, dismissHint] = useState<string>();
+  const { catalogs, followUps } = useActiveChat() ?? {};
+  const [dismissedHint, setDismissedHint] = useState<string>();
   const replyId = view.messages.at(-1)?.id;
-  const hint = completion && replyId && dismissedHint !== replyId && !draft && !composing &&
-    !toolsDisabled && !requiresContextChoice && !compact && !quickPanel && !selectedApp &&
-    !mention && !appsOpen && !appWorkspace?.panel && !attachmentDraft?.attachments.length
-    ? completion : undefined;
+  function dismissHint(id?: string) {
+    if (!id) return;
+    if (mainComposer) followUps?.save(view.id, { dismissedReplyId: id });
+    setDismissedHint(id);
+  }
+  const showHint = !!replyId && dismissedHint !== replyId && !followUps?.dismissed(view.id, replyId) && !draft && !composing &&
+    !toolsDisabled && (!requiresContextChoice || !!prediction) && !compact && !quickPanel && !selectedApp &&
+    !mention && !appsOpen && !appWorkspace?.panel && !attachmentDraft?.attachments.length;
+  const suggestion = useFollowUpPrediction(
+    showHint ? prediction : undefined,
+    !!(execution?.localOnly || attachmentDraft?.localOnly),
+    completion,
+    followUps,
+    onPredictionUnavailable,
+  );
+  const hint = showHint ? suggestion : undefined;
+  const hintSource = hint?.source === "model"
+    ? "AI prediction · " + ((catalogs && modelMetadataForTarget(catalogs, hint)?.name?.trim()) || hint.modelId)
+    : "Local suggestion";
   function acceptHint() {
     if (!hint) return;
     dismissHint(replyId);
-    useText(hint);
+    useText(hint.text);
   }
   const webSearchDisabled = Boolean(
     webSearch?.busy ||
@@ -470,17 +493,17 @@ export function ChatComposer({
         <div className={compact ? "contents" : "relative"}>
           <Textarea
             className={cn("focus-visible:ring-0 focus-visible:outline-none focus-visible:bg-transparent", hint && "!pr-14")}
-            aria-description={hint ? "Press Tab to insert the suggestion, or Escape to dismiss it." : undefined}
+            aria-description={hint ? hintSource + ". Press Tab to insert the suggestion, or Escape to dismiss it." : undefined}
             id={composerId}
             onCompositionStart={() => {
-              if (hint) dismissHint(replyId);
+              if (hint || prediction) dismissHint(replyId);
               setComposing(true);
             }}
             onCompositionEnd={()=>setComposing(false)}
             value={draft}
             disabled={navigationBusy}
             placeholder={
-              hint ?? (quickPanel
+              hint?.text ?? (quickPanel
                 ? "Ask anything…"
                 : compact
                   ? copy.focusComposerPlaceholder
@@ -489,7 +512,7 @@ export function ChatComposer({
             rows={compact ? 1 : undefined}
             aria-controls={mentionVisible ? composerId + "-apps" : undefined}
             onChange={(event) => {
-              if (hint && event.target.value) dismissHint(replyId);
+              if ((hint || prediction) && event.target.value) dismissHint(replyId);
               onDraftChange(event.target.value);
               setCaret(event.target.selectionStart);
               setDismissedMention("");
@@ -541,11 +564,13 @@ export function ChatComposer({
             }}
           />
           {hint && (
-            <Button type="button" variant="outline" size="xs" tabIndex={-1} aria-label="Insert suggested reply"
-              title="Insert suggested reply" className="absolute right-1 top-0 inline-flex h-6 items-center rounded-md border bg-muted/40 px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-              onMouseDown={event => event.preventDefault()} onClick={acceptHint}>
-              <kbd className="font-sans">Tab</kbd>
-            </Button>
+            <Tooltip content={hintSource} className="[overflow-wrap:anywhere]">
+              <Button type="button" variant="outline" size="xs" tabIndex={-1} aria-label="Insert suggested reply"
+                className="absolute right-1 top-0 inline-flex h-6 items-center rounded-md border bg-muted/40 px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                onMouseDown={event => event.preventDefault()} onClick={acceptHint}>
+                <kbd className="font-sans">Tab</kbd>
+              </Button>
+            </Tooltip>
           )}
         </div>
         <div

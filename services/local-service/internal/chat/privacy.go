@@ -21,10 +21,13 @@ import (
 )
 
 type privacyKey struct{}
-type approval struct{ session, token string }
+type approval struct {
+	session, token string
+	background     bool
+}
 
 func WithApproval(ctx context.Context, session, token string) context.Context {
-	return context.WithValue(ctx, privacyKey{}, approval{session, token})
+	return context.WithValue(ctx, privacyKey{}, approval{session: session, token: token})
 }
 
 type ReviewRequired struct{ Token, Prompt string }
@@ -205,7 +208,7 @@ func (p *Privacy) check(ctx context.Context, requestID string, project *persiste
 	if len(reasons) == 0 {
 		return nil
 	}
-	if auth.session == "" {
+	if auth.session == "" || auth.background {
 		return errors.New("review outbound data in Cove before sending")
 	}
 	h := sha256.New()
