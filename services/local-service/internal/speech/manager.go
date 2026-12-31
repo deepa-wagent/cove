@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -107,14 +106,16 @@ func (manager *Manager) Statuses() []localmodels.Status {
 	result := make([]localmodels.Status, 0, len(Registry))
 	for _, model := range Registry {
 		version := RuntimeVersion
-		switch model.Engine {
-		case "kitten":
+		if model.Engine == "kitten" {
 			version = "sherpa-onnx-2.0.3/espeak-1.52.0"
-		case "supertonic":
+		}
+		if model.Engine == "supertonic" {
 			version = "sherpa-onnx-2.0.3/onnx-1.28.2"
-		case "pocket":
+		}
+		if model.Engine == "pocket" {
 			version = PocketRuntimeVersion
-		case "mili":
+		}
+		if model.Engine == "mili" {
 			version = MiliRuntimeVersion
 		}
 		status := localmodels.Status{Model: model.Model, State: "not_installed", RuntimeReady: manager.RuntimeReady(model), RuntimeVersion: version}
@@ -357,16 +358,6 @@ func (manager *Manager) SaveSettings(ctx context.Context, value persistence.Spee
 	}
 	if stored.Provider != "" && stored.Provider != value.Provider {
 		manager.purgeAudio(func(k cacheKey) bool { return k.provider == stored.Provider })
-	}
-	return manager.persistSettings(ctx, value)
-}
-
-// All settings writes, including approval changes, receive hydrated profiles.
-// Keep the implicit Mili default out of older installations' preferences.
-func (manager *Manager) persistSettings(ctx context.Context, value persistence.SpeechSettings) error {
-	if profile, ok := value.Profiles[MiliModelID]; ok && profile == DefaultSettings().Profiles[MiliModelID] {
-		value.Profiles = maps.Clone(value.Profiles)
-		delete(value.Profiles, MiliModelID)
 	}
 	return manager.store.SaveSpeechSettings(ctx, value)
 }

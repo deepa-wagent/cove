@@ -211,15 +211,10 @@ func (m *Manager) passages(ctx context.Context, s persistence.SpeechSettings, in
 		}
 
 		limit := 600
-		// English numbers can expand into many words. Leave headroom for
-		// the two-minute WAV limit, especially at slower speeds.
-		miliNumbers := choice.model.Engine == "mili" && strings.ContainsFunc(line, unicode.IsDigit)
 		if input.Provider == "" {
 			limit = 240
-			if language != "en" || miliNumbers && choice.profile.Speed < 1 {
+			if language != "en" {
 				limit = 96
-			} else if miliNumbers {
-				limit = 120
 			}
 		}
 		if len(parts) != 0 {
@@ -235,7 +230,7 @@ func (m *Manager) passages(ctx context.Context, s persistence.SpeechSettings, in
 			}
 		}
 		var fragments []string
-		if input.Provider == "" && !miliNumbers {
+		if input.Provider == "" {
 			fragments = splitText(line)
 		} else {
 			fragments = splitPassages(line, limit)

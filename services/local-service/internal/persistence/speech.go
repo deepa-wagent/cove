@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
-	"slices"
 )
 
 const speechMigration = `CREATE TABLE IF NOT EXISTS speech_settings(id INTEGER PRIMARY KEY CHECK(id=1),configuration TEXT NOT NULL); INSERT OR IGNORE INTO speech_settings(id,configuration) VALUES(1,'{}'); PRAGMA user_version=27;`
@@ -88,76 +86,19 @@ type SpeechSettings struct {
 	Threads             int                           `json:"threads"`
 }
 
-// Beta 31 rejects the entire settings row if a local profile, selection or
-// preset references a model it doesn't know. Keep Mili choices in optional
-// SQLite-only fields that it ignores. Older rows and API payloads stay valid.
-const MiliSpeechModelID = "mili-tts-zh-en"
-
-type storedSpeechSettings struct {
-	SpeechSettings
-	MiliProfile *SpeechProfile `json:"mili_profile,omitempty"`
-	MiliMode    string         `json:"mili_mode,omitempty"`
-	MiliEnglish bool           `json:"mili_english,omitempty"`
-	MiliChinese bool           `json:"mili_chinese,omitempty"`
-	AllPresets  []SpeechPreset `json:"presets_with_mili,omitempty"`
-}
-
-func speechSettingsForStorage(s SpeechSettings) storedSpeechSettings {
-	row := storedSpeechSettings{SpeechSettings: s}
-	if profile, ok := s.Profiles[MiliSpeechModelID]; ok {
-		row.MiliProfile = &profile
-		row.Profiles = maps.Clone(s.Profiles)
-		delete(row.Profiles, MiliSpeechModelID)
-	}
-	if s.ModelID == MiliSpeechModelID {
-		row.MiliMode = s.Mode
-		row.Mode, row.ModelID = "auto", ""
-	}
-	if s.EnglishModelID == MiliSpeechModelID {
-		row.MiliEnglish, row.EnglishModelID = true, ""
-	}
-	if s.ChineseModelID == MiliSpeechModelID {
-		row.MiliChinese, row.ChineseModelID = true, ""
-	}
-	isMili := func(p SpeechPreset) bool { return p.Provider == "" && p.ModelID == MiliSpeechModelID }
-	if slices.ContainsFunc(s.Presets, isMili) {
-		row.AllPresets = s.Presets
-		row.Presets = slices.DeleteFunc(slices.Clone(s.Presets), isMili)
-	}
-	return row
-}
-
 func (store *SQLiteStore) GetSpeechSettings(ctx context.Context) (SpeechSettings, error) {
 	var value string
 	if err := store.db.QueryRowContext(ctx, `SELECT configuration FROM speech_settings WHERE id=1`).Scan(&value); err != nil {
 		return SpeechSettings{}, fmt.Errorf("read speech preferences: %w", err)
 	}
-	var result storedSpeechSettings
+	var result SpeechSettings
 	if err := json.Unmarshal([]byte(value), &result); err != nil {
 		return SpeechSettings{}, fmt.Errorf("decode speech preferences: %w", err)
 	}
-	if result.MiliProfile != nil {
-		if result.Profiles == nil {
-			result.Profiles = make(map[string]SpeechProfile)
-		}
-		result.Profiles[MiliSpeechModelID] = *result.MiliProfile
-	}
-	if result.MiliMode != "" {
-		result.Mode, result.ModelID = result.MiliMode, MiliSpeechModelID
-	}
-	if result.MiliEnglish {
-		result.EnglishModelID = MiliSpeechModelID
-	}
-	if result.MiliChinese {
-		result.ChineseModelID = MiliSpeechModelID
-	}
-	if result.AllPresets != nil {
-		result.Presets = result.AllPresets
-	}
-	return result.SpeechSettings, nil
+	return result, nil
 }
 func (store *SQLiteStore) SaveSpeechSettings(ctx context.Context, value SpeechSettings) error {
-	encoded, err := json.Marshal(speechSettingsForStorage(value))
+	encoded, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}

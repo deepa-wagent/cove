@@ -13,7 +13,7 @@ import (
 
 const RuntimeVersion = "sherpa-onnx-1.12.40/onnx-1.28.2"
 const JapaneseModelID = "supertonic-3-ja"
-const MiliModelID = persistence.MiliSpeechModelID
+const MiliModelID = "mili-tts-zh-en"
 const MiliRuntimeVersion = "mili-tts-0.3.0+5ac3f27"
 
 func (model Model) workerName() string {

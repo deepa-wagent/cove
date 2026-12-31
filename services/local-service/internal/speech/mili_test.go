@@ -103,7 +103,7 @@ func TestMiliFollowsExistingAutomaticChineseVoices(t *testing.T) {
 	}
 }
 
-func TestMiliDefaultOnlyHydratesInMemory(t *testing.T) {
+func TestMiliUsesExistingSpeechPreferences(t *testing.T) {
 	root := t.TempDir()
 	store, err := persistence.OpenSQLite(filepath.Join(root, "speech.sqlite"))
 	if err != nil {
@@ -113,7 +113,10 @@ func TestMiliDefaultOnlyHydratesInMemory(t *testing.T) {
 	m := New(root, "", store)
 	defer m.Close()
 	settings := DefaultSettings()
-	settings.Volume = .75
+	settings.Mode, settings.ModelID = "manual", MiliModelID
+	profile := settings.Profiles[MiliModelID]
+	profile.VoiceID, profile.Speed = "linxi", 1.25
+	settings.Profiles[MiliModelID] = profile
 	if err := m.SaveSettings(t.Context(), settings); err != nil {
 		t.Fatal(err)
 	}
@@ -121,12 +124,8 @@ func TestMiliDefaultOnlyHydratesInMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, present := stored.Profiles[MiliModelID]; present {
-		t.Fatal("Changing volume persisted the implicit Mili profile")
-	}
-	got, err := m.Settings(t.Context())
-	if err != nil || got.Volume != .75 || got.Profiles[MiliModelID].VoiceID != "suqing" || settings.Profiles[MiliModelID].VoiceID != "suqing" {
-		t.Fatal("Saving preferences lost the default Mili voice", err)
+	if stored.Mode != "manual" || stored.ModelID != MiliModelID || stored.Profiles[MiliModelID] != profile {
+		t.Fatal("Saving preferences lost the selected Mili voice or speed")
 	}
 }
 
@@ -156,32 +155,25 @@ func checkMiliVoices(t *testing.T, ctx context.Context, manager *Manager, model 
 	if len(voices) != len(model.Voices) {
 		t.Fatal("Mili returned identical audio for different voice adapters")
 	}
+	// An empty phoneme sequence still needs one response on the worker pipe.
 	if err := manager.SaveSettings(ctx, DefaultSettings()); err != nil {
 		t.Fatal(err)
 	}
-	checkMiliNumbers(t, ctx, manager)
-	// Check every passage, including the middle of a bilingual reading.
-	// Only a passage with no speakable content should produce the short pause.
 	pause := pcm16Wave(make([]byte, 24000*2/20), 24000)
-	const invoice = "\u4f60\u597d\u3002The invoice number is 9876543210123456."
 	for _, tc := range []struct {
-		text, modelID  string
+		text           string
 		chunks, silent int
 	}{
-		{"... Hello.", "", 2, 0},
-		{"Great! \u2705", "", 2, 1},
-		{"\u4f60\u597d\u3002\U0001f60a\u3002\u518d\u89c1\u3002", "", 3, 1},
-		{"\u7b54\u6848\u662f\u30022026\u3002\u7ed3\u675f\u3002", "", 3, -1},
-		{"3\u30022\u30021\u3002", model.ID, 2, -1},
-		{invoice, "", 2, -1},
-		{invoice, model.ID, 2, -1},
+		{"... Hello.", 2, 0},
+		{"Great! \u2705", 2, 1},
+		{"\u4f60\u597d\u3002\U0001f60a\u3002\u518d\u89c1\u3002", 3, 1},
 	} {
-		job, err := manager.Start(ctx, "native-acceptance", Request{Text: tc.text, Answer: true, ModelID: tc.modelID})
+		job, err := manager.Start(ctx, "native-acceptance", Request{Text: tc.text, Answer: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := manager.WaitForAudio(ctx, "native-acceptance", job.ID); err != nil {
-			t.Fatalf("Mili interrupted %q with model %q: %v", tc.text, tc.modelID, err)
+			t.Fatal("An unspoken passage interrupted the reading", err)
 		}
 		if job.TotalChunks != tc.chunks {
 			t.Fatalf("Expected %d passages for %q, got %d", tc.chunks, tc.text, job.TotalChunks)
@@ -195,62 +187,5 @@ func checkMiliVoices(t *testing.T, ctx context.Context, manager *Manager, model 
 				t.Fatalf("Incorrect speech or pause at passage %d for %q", i, tc.text)
 			}
 		}
-	}
-}
-
-func checkMiliNumbers(t *testing.T, ctx context.Context, manager *Manager) {
-	t.Helper()
-	read := func(text, language string, speed float64, chunks int) []byte {
-		t.Helper()
-		job, err := manager.Start(ctx, "native-acceptance", Request{
-			ModelID: MiliModelID, Text: text, RenderedText: true, Language: language, AbsoluteSpeed: speed,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		wav, err := manager.WaitForAudio(ctx, "native-acceptance", job.ID)
-		if err != nil || len(wav) <= 44 || len(bytes.Trim(wav[44:], "\x00")) == 0 {
-			t.Fatalf("No Mili audio for %s at %.2fx: %v", language, speed, err)
-		}
-		if job.Language != language || job.TotalChunks != chunks {
-			t.Fatalf("Expected %d %s passages, got %d in %s", chunks, language, job.TotalChunks, job.Language)
-		}
-		return wav
-	}
-	// Mili uses a fixed seed. A countdown cue should match the spoken word.
-	en, zh := read("3", "en", 1, 1), read("3", "zh", 1, 1)
-	if bytes.Equal(en, zh) || !bytes.Equal(en, read("three", "en", 1, 1)) || !bytes.Equal(zh, read("\u4e09", "zh", 1, 1)) {
-		t.Fatal("Mili ignored the countdown language")
-	}
-	for _, text := range []string{"3+2=5", "3\u00d75=15", "23:45:56", "1:2", "3\u2705", "2026\u3002"} {
-		read(text, "en", 1, 1)
-	}
-	for _, tc := range []struct{ text, spoken string }{
-		{"\uff13", "three"},
-		{"007", "zero zero seven"},
-		{"Code 00312", "Code zero zero three one two"},
-		{"The invoice number is \uff19\uff18\uff17\uff16\uff15\uff14\uff13\uff12\uff11\uff10\uff11\uff12\uff13\uff14\uff15\uff16.", "The invoice number is 9876543210123456."},
-	} {
-		if !bytes.Equal(read(tc.text, "en", 1, 1), read(tc.spoken, "en", 1, 1)) {
-			t.Fatalf("Mili changed the digits in %q", tc.text)
-		}
-	}
-	// Each fixture exceeds one model invocation (3000 frames or 512 tokens).
-	for _, tc := range []struct {
-		text  string
-		speed float64
-	}{
-		{"The quarterly totals were 1234, 2345, 3456, 4567, 5678, 6789, 7890 and 8901.", 0.5},
-		{"The codes are 123456789 234567890 345678901 456789012 567890123 678901234 789012345 890123456 901234567.", 1},
-	} {
-		wav := read(tc.text, "en", tc.speed, 1)
-		if len(wav) <= 44+3000*256*2 {
-			t.Fatal("Mili truncated the passage at the model frame limit")
-		}
-	}
-	// The longer list crosses Cove's single-WAV budget at half speed.
-	wav := read(strings.TrimSpace(strings.Repeat("128.50 ", 32)), "en", 0.5, 3)
-	if len(wav) <= 44+120*24000*2 {
-		t.Fatal("The exported WAV lost the end of a long number list")
 	}
 }

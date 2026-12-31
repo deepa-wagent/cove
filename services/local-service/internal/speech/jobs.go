@@ -214,7 +214,7 @@ func (manager *Manager) start(ctx context.Context, owner string, input Request, 
 		profile := saved.CloudProfiles[input.Provider]
 		profile.SkipAnswerConfirmation = true
 		saved.CloudProfiles[input.Provider] = profile
-		if err := manager.persistSettings(ctx, saved); err != nil {
+		if err := manager.store.SaveSpeechSettings(ctx, saved); err != nil {
 			return JobStatus{}, errors.New("Could not remember your choice. Try again or confirm just this reading.")
 		}
 	}

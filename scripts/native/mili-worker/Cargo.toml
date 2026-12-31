@@ -7,7 +7,6 @@ publish = false
 [dependencies]
 # The bilingual native API landed immediately after the v0.3.0 weights.
 mili-web = { git = "https://github.com/kevinzhow/mili-tts.git", rev = "5ac3f27832f16f6b5450a5aaf533d27a911eae45" }
-en_frontend = { git = "https://github.com/kevinzhow/mili-tts.git", rev = "5ac3f27832f16f6b5450a5aaf533d27a911eae45" }
 
 [profile.release]
 lto = true

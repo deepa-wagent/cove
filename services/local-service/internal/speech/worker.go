@@ -32,7 +32,7 @@ func (manager *Manager) runWorker(ctx context.Context, model Model, profile pers
 	speed := strconv.FormatFloat(profile.Speed, 'f', 3, 64)
 	var args []string
 	if model.Engine == "mili" {
-		args = []string{voice.ID, speed, language}
+		args = []string{voice.ID, speed}
 	} else {
 		args = []string{
 			"engine", model.Engine, "model", model.ModelFile, "tokens", model.TokensFile,

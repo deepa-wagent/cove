@@ -60,8 +60,6 @@ Sizes include the selected compressed package, supporting data, and voice states
 
 Mili TTS reads Mandarin, English, and mixed passages with Suqing (default), Linxi, or Luchuan. Its download includes a shared Q8_0 model, three voice adapters, and the Q4_1 Chinese pronunciation model. The bundled Rust worker uses one CPU thread and applies speed to both playback and WAV export. Automatic mode tries Kokoro, MeloTTS, then Mili for Chinese. Mili is also the last English fallback. Choose Mili explicitly to use it ahead of other installed voices.
 
-If you return to beta 31, it ignores Mili voice settings and presets and uses automatic selection where you chose Mili. Saving speech settings in beta 31 discards those Mili choices. Opening settings alone preserves them.
-
 ![Mili TTS in Discover with the 7.4 MB download and install button](images/speech-mili-discover.png)
 
 Automatic mode detects Japanese when a passage contains hiragana or katakana, including text beginning with kanji. Japanese readings use Supertonic 3. Select it manually for kanji-only text, which otherwise uses the Chinese setting. English and Chinese retain independent model overrides. Each model retains its own voice and speed. Melo exposes voice variation; Pocket exposes sampling temperature. Volume, CPU threads, and code inclusion are shared preferences. Use Preview voice to try unsaved voice options; save preferences before reading an answer. Selecting a speech model does not change the chat model.
