@@ -58,6 +58,13 @@ export async function runLibrarySettings({ api, cdp, evaluate, until, click, fil
   await until(`document.activeElement.matches('[data-setting="chrome"]')`);
   assert(await evaluate(`document.querySelector('[data-setting=prompt]').value==='Use concise answers.'`));
   await capture("settings-chrome");
+  await fill(search, "desktop sdk");
+  await key("Enter");
+  await until(`document.activeElement.matches('[data-setting="desktop-apps"]')`);
+  assert(await evaluate(`document.querySelector('[data-settings-search]').getBoundingClientRect().top >= 0`),
+    "Jumping to desktop pairing should keep the Settings header visible");
+  assert.equal(await evaluate(`document.querySelectorAll('[aria-labelledby="desktop-apps-heading"] [role="checkbox"][aria-checked="false"]').length`), 4);
+  await capture("settings-desktop-apps");
   await fill(search, "unknownSetting");
   await until("document.body.textContent.includes('No matching settings')");
   await key("Escape");
