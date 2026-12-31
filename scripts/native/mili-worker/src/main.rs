@@ -72,44 +72,71 @@ fn write_wave(output: &mut impl Write, pcm: &[u8]) -> Result<()> {
     Ok(())
 }
 
-// Mili defaults to Mandarin when it sees neither Han nor Latin letters.
-// Use its own English number, date and time rules for ambiguous English cues.
-fn spoken_text<'a>(text: &'a str, language: &str) -> Cow<'a, str> {
-    if language != "en" || !text.as_bytes().iter().any(u8::is_ascii_digit) {
-        return Cow::Borrowed(text);
+// Match the English frontend's digit width before classifying a number.
+// Keep the original text and offsets in Cove. Only the worker sees this copy.
+fn fold_width(c: char) -> char {
+    match c {
+        '\u{ff01}'..='\u{ff5e}' => (b'!' + (c as u32 - 0xff01) as u8) as char,
+        _ => c,
     }
-    // The pinned English cardinal parser supports groups up to trillions.
-    // Spell longer identifiers before normalization to avoid overflow or loss.
-    let identifier = |word: &str| word.bytes().filter(u8::is_ascii_digit).count() > 15;
-    if text.split_whitespace().any(identifier) {
-        const DIGITS: [&str; 10] = [
-            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-        ];
-        let mut expanded = String::new();
-        for word in text.split_whitespace() {
-            if identifier(word) {
-                for c in word.chars() {
-                    if let Some(i) = c.to_digit(10) {
-                        expanded.push(' ');
-                        expanded.push_str(DIGITS[i as usize]);
-                        expanded.push(' ');
-                    } else {
-                        expanded.push(c);
-                    }
-                }
-            } else {
-                expanded.push_str(word);
+}
+
+fn is_identifier(token: &str) -> bool {
+    // The pinned cardinal parser only supports groups through trillions.
+    let digits = token.trim_matches(|c: char| !c.is_ascii_digit());
+    digits.bytes().filter(u8::is_ascii_digit).count() > 15
+        || (digits.len() > 1
+            && digits.starts_with('0')
+            && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// Reuse the source digits when normalization cannot verbalize a cue. Leave
+// boundaries between digits so the model cannot merge them into a cardinal.
+fn spell_digits(token: &str, english: bool) -> String {
+    const EN: [&str; 10] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    ];
+    const ZH: [&str; 10] = [
+        "\u{96f6}", "\u{4e00}", "\u{4e8c}", "\u{4e09}", "\u{56db}", "\u{4e94}", "\u{516d}",
+        "\u{4e03}", "\u{516b}", "\u{4e5d}",
+    ];
+    let digits = if english { &EN } else { &ZH };
+    let mut output = String::new();
+    for c in token.chars() {
+        let word = match c {
+            '0'..='9' => digits[(c as u8 - b'0') as usize],
+            '+' if english => "plus",
+            '-' if english => "minus",
+            '*' | '\u{d7}' if english => "times",
+            '=' if english => "equals",
+            ':' if english => "colon",
+            _ => {
+                output.push(c);
+                continue;
             }
-            expanded.push(' ');
-        }
-        return Cow::Owned(expanded.split_whitespace().collect::<Vec<_>>().join(" "));
+        };
+        output.push(' ');
+        output.push_str(word);
+        output.push(' ');
     }
-    if text.contains(char::is_alphabetic) {
-        return Cow::Borrowed(text);
-    }
+    output.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn english_cue(token: &str, standalone: bool) -> String {
     static LEXICON: LazyLock<CmuLexicon> = LazyLock::new(CmuLexicon::load_embedded);
+    let items = tn::normalize(token, &LEXICON);
+    if !items
+        .iter()
+        .any(|item| matches!(item, NormItem::Word { .. }))
+    {
+        return spell_digits(token, true);
+    }
+    // In English prose the model can use neighboring words for dates and units.
+    if !standalone {
+        return token.to_owned();
+    }
     let mut words = String::new();
-    for item in tn::normalize(text, &LEXICON) {
+    for item in items {
         match item {
             NormItem::Word { surface, .. } => {
                 if !words.is_empty() {
@@ -125,7 +152,38 @@ fn spoken_text<'a>(text: &'a str, language: &str) -> Cow<'a, str> {
             }),
         }
     }
-    Cow::Owned(words)
+    words
+}
+
+fn spoken_text<'a>(text: &'a str, language: &str) -> Cow<'a, str> {
+    if !text.chars().any(|c| fold_width(c).is_ascii_digit()) {
+        return Cow::Borrowed(text);
+    }
+    let folded: String = text.chars().map(fold_width).collect();
+    // A manually selected bilingual voice can receive an English sentence
+    // with the language of an earlier Chinese sentence. Protect identifiers
+    // before Mili routes any English run to its cardinal parser.
+    let standalone = !folded.contains(char::is_alphabetic);
+    let english = if standalone {
+        language == "en"
+    } else {
+        folded.bytes().any(|b| b.is_ascii_alphabetic())
+    };
+    let mut parts = Vec::new();
+    for token in folded.split_whitespace() {
+        let spoken = if is_identifier(token) {
+            spell_digits(token, english)
+        } else if english
+            && token.as_bytes().iter().any(u8::is_ascii_digit)
+            && !token.contains(char::is_alphabetic)
+        {
+            english_cue(token, standalone)
+        } else {
+            token.to_owned()
+        };
+        parts.push(spoken);
+    }
+    Cow::Owned(parts.join(" "))
 }
 
 // Numbers may expand to many more phones than the character count suggests.
@@ -194,12 +252,21 @@ fn run() -> Result<()> {
     while let Some(text) = read_passage(&mut input)? {
         // Mili may split one Cove passage into several shorter sentences.
         // Return exactly one frame per passage so playback and export agree.
-        let sentences = model.read_bilingual(&spoken_text(&text, &language));
+        let mut sentences = model.read_bilingual(&spoken_text(&text, &language));
         if sentences.is_empty() {
-            // Punctuation or emoji alone have no phonemes. Keep the passage
-            // index aligned with Cove's player using 50 ms of mono PCM.
-            write_wave(&mut output, &[0; RATE as usize / 20 * 2])?;
-            continue;
+            // Never report a successful pause for digits that the frontend
+            // dropped. Retry the original digits without surrounding symbols.
+            let digits: String = text
+                .chars()
+                .map(fold_width)
+                .filter(char::is_ascii_digit)
+                .collect();
+            if digits.is_empty() {
+                // Keep a 50 ms frame for standalone punctuation or emoji.
+                write_wave(&mut output, &[0; RATE as usize / 20 * 2])?;
+                continue;
+            }
+            sentences = model.read_bilingual(&spell_digits(&digits, language == "en"));
         }
         let mut pcm = Vec::new();
         for sentence in sentences {
@@ -234,8 +301,16 @@ mod tests {
     fn numeric_cues_use_the_requested_language() {
         assert_eq!(spoken_text("3", "en"), "three");
         assert_eq!(spoken_text("3", "zh"), "3");
+        assert_eq!(spoken_text("\u{ff13}", "en"), "three");
+        assert_eq!(spoken_text("\u{ff13}", "zh"), "3");
         assert_eq!(spoken_text("3. 2. 1.", "en"), "three. two. one.");
         assert_eq!(spoken_text("3.14", "en"), "three point one four");
+        assert_eq!(spoken_text("0.05", "en"), "zero point zero five");
+        assert_eq!(spoken_text("09:45", "en"), "nine forty five");
+        assert_eq!(
+            spoken_text("2026-01-01", "en"),
+            "january first twenty twenty six"
+        );
         assert_eq!(spoken_text("100%", "en"), "one hundred percent");
         for text in [
             "Hello 3",
@@ -249,10 +324,39 @@ mod tests {
     }
 
     #[test]
-    fn long_identifiers_keep_every_digit() {
+    fn unsupported_numeric_tokens_keep_their_digits() {
+        assert_eq!(spoken_text("3+2=5", "en"), "three plus two equals five");
+        assert_eq!(
+            spoken_text("Answer 1+1=2", "en"),
+            "Answer one plus one equals two"
+        );
+        assert_eq!(spoken_text("1:2", "en"), "one colon two");
+        assert_eq!(
+            spoken_text("23:45:56", "en"),
+            "two three colon four five colon five six"
+        );
+        assert_eq!(spoken_text("3\u{2705} 7", "en"), "three \u{2705} seven");
+    }
+
+    #[test]
+    fn identifiers_keep_every_digit_including_leading_zeroes() {
+        assert_eq!(spoken_text("007", "en"), "zero zero seven");
+        assert_eq!(spoken_text("007", "zh"), "\u{96f6} \u{96f6} \u{4e03}");
+        assert_eq!(
+            spoken_text("Code 00312", "en"),
+            "Code zero zero three one two"
+        );
+        assert_eq!(
+            spoken_text("Code \u{ff10}\u{ff10}\u{ff13}\u{ff11}\u{ff12}", "zh"),
+            "Code zero zero three one two"
+        );
         assert_eq!(
             spoken_text("Code 9876543210123456", "en"),
             "Code nine eight seven six five four three two one zero one two three four five six"
+        );
+        assert_eq!(
+            spoken_text("The invoice number is 9876543210123456.", "zh"),
+            spoken_text("The invoice number is 9876543210123456.", "en")
         );
         assert_eq!(
             spoken_text(&"1".repeat(40), "en")

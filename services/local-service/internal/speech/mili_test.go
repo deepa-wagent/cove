@@ -160,22 +160,28 @@ func checkMiliVoices(t *testing.T, ctx context.Context, manager *Manager, model 
 		t.Fatal(err)
 	}
 	checkMiliNumbers(t, ctx, manager)
-	// An empty phoneme sequence still needs one response on the worker pipe.
+	// Check every passage, including the middle of a bilingual reading.
+	// Only a passage with no speakable content should produce the short pause.
 	pause := pcm16Wave(make([]byte, 24000*2/20), 24000)
+	const invoice = "\u4f60\u597d\u3002The invoice number is 9876543210123456."
 	for _, tc := range []struct {
-		text           string
+		text, modelID  string
 		chunks, silent int
 	}{
-		{"... Hello.", 2, 0},
-		{"Great! \u2705", 2, 1},
-		{"\u4f60\u597d\u3002\U0001f60a\u3002\u518d\u89c1\u3002", 3, 1},
+		{"... Hello.", "", 2, 0},
+		{"Great! \u2705", "", 2, 1},
+		{"\u4f60\u597d\u3002\U0001f60a\u3002\u518d\u89c1\u3002", "", 3, 1},
+		{"\u7b54\u6848\u662f\u30022026\u3002\u7ed3\u675f\u3002", "", 3, -1},
+		{"3\u30022\u30021\u3002", model.ID, 2, -1},
+		{invoice, "", 2, -1},
+		{invoice, model.ID, 2, -1},
 	} {
-		job, err := manager.Start(ctx, "native-acceptance", Request{Text: tc.text, Answer: true})
+		job, err := manager.Start(ctx, "native-acceptance", Request{Text: tc.text, Answer: true, ModelID: tc.modelID})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := manager.WaitForAudio(ctx, "native-acceptance", job.ID); err != nil {
-			t.Fatal("An unspoken passage interrupted the reading", err)
+			t.Fatalf("Mili interrupted %q with model %q: %v", tc.text, tc.modelID, err)
 		}
 		if job.TotalChunks != tc.chunks {
 			t.Fatalf("Expected %d passages for %q, got %d", tc.chunks, tc.text, job.TotalChunks)
@@ -216,7 +222,19 @@ func checkMiliNumbers(t *testing.T, ctx context.Context, manager *Manager) {
 	if bytes.Equal(en, zh) || !bytes.Equal(en, read("three", "en", 1, 1)) || !bytes.Equal(zh, read("\u4e09", "zh", 1, 1)) {
 		t.Fatal("Mili ignored the countdown language")
 	}
-	read("9876543210123456", "en", 1, 1)
+	for _, text := range []string{"3+2=5", "3\u00d75=15", "23:45:56", "1:2", "3\u2705", "2026\u3002"} {
+		read(text, "en", 1, 1)
+	}
+	for _, tc := range []struct{ text, spoken string }{
+		{"\uff13", "three"},
+		{"007", "zero zero seven"},
+		{"Code 00312", "Code zero zero three one two"},
+		{"The invoice number is \uff19\uff18\uff17\uff16\uff15\uff14\uff13\uff12\uff11\uff10\uff11\uff12\uff13\uff14\uff15\uff16.", "The invoice number is 9876543210123456."},
+	} {
+		if !bytes.Equal(read(tc.text, "en", 1, 1), read(tc.spoken, "en", 1, 1)) {
+			t.Fatalf("Mili changed the digits in %q", tc.text)
+		}
+	}
 	// Each fixture exceeds one model invocation (3000 frames or 512 tokens).
 	for _, tc := range []struct {
 		text  string
