@@ -1,3 +1,4 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { FileInput } from "@/components/ui/file-input";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { AppWindow, Paperclip, Plus, X } from "lucide-react";
@@ -10,7 +11,6 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { DocumentPreview } from "@/components/chat/SourceDocuments";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import { cn } from "@/lib/utils";
-import { englishConversationCopy as copy } from "@/messages";
 
 export type AttachmentAction = { open: () => void; disabled: boolean; button?: ReactNode };
 
@@ -41,6 +41,7 @@ export function AttachmentDraft({
 }) {
   const localInput = useRef<HTMLInputElement>(null);
   const input = fileInputRef ?? localInput;
+  const copy = useApplicationCopy();
   const [selected, setSelected] = useState<AttachmentSnapshot>();
   const [analysisKey, setAnalysisKey] = useState<string>();
   const [webOpen, setWebOpen] = useState(false);

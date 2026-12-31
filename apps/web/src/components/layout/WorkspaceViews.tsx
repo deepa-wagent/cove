@@ -1,21 +1,24 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { MessageCircle, MessagesSquare, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { useWorkspaceViews } from "@/hooks/workspace/use-workspace-views";
 import { workspaceStyles } from "@/styles/workspace";
 
 const views = [
-  { id: "chat", label: "Chat", icon: MessageCircle },
-  { id: "workbench", label: "Workbench", icon: SquarePen },
-  { id: "debate", label: "Debate", icon: MessagesSquare },
+  { id: "chat", icon: MessageCircle },
+  { id: "workbench", icon: SquarePen },
+  { id: "debate", icon: MessagesSquare },
 ] as const;
 
 export function WorkspaceViews({ views: state }: { views: ReturnType<typeof useWorkspaceViews> }) {
+  const copy = useApplicationCopy();
   return (
-    <div role="group" aria-label="Workspace view" className={workspaceStyles.viewSwitcher}>
-      {views.map(({ id, label, icon: Icon }) => {
+    <div role="group" aria-label={copy.workspaceView} className={workspaceStyles.viewSwitcher}>
+      {views.map(({ id, icon: Icon }) => {
+        const label = copy[id];
         const current = state.view === id;
         const title = id === "debate" && !current
-          ? state.resumeTitle ? `Return to debate: ${state.resumeTitle}` : "New debate"
+          ? state.resumeTitle ? `Return to debate: ${state.resumeTitle}` : copy.newDebate
           : label;
         return (
           <Button

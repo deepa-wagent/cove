@@ -1,3 +1,4 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { ChevronDown, Cloud, Laptop, Server } from "lucide-react";
 import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -25,8 +26,9 @@ export const DeliveryTarget = memo(function DeliveryTarget({
   disabled,
   onChooseModel,
 }: Props) {
+  const copy = useApplicationCopy();
   const [open, setOpen] = useState(false);
-  if (!onChooseModel) return <span className="block truncate">{summary || "Choose a model"}</span>;
+  if (!onChooseModel) return <span className="block truncate">{summary || copy.chooseModel}</span>;
   const server = recipients.length > 0 && recipients.every(target => target.server);
   const Icon = allLocal ? Laptop : server ? Server : Cloud;
   const full = mixed ? mixed + " · " + summary : summary;
@@ -34,8 +36,8 @@ export const DeliveryTarget = memo(function DeliveryTarget({
 
   if (narrow && first) {
     // Keep the routing boundary visible even when model identifiers are very long.
-    const boundary = mixed ?? (allLocal ? "On this Mac" : server ? "Local server" : "External");
-    const shortBoundary = mixed && compact ? boundary.replace("On this Mac", "Mac") : boundary;
+    const boundary = mixed ?? (allLocal ? copy.onThisMac : server ? copy.localServer : copy.external);
+    const shortBoundary = mixed && compact ? boundary.replace(copy.onThisMac, "Mac") : boundary;
     const detail = recipients.length > 1
       ? recipients.length + " models"
       : allLocal ? first.modelId : first.name;
@@ -72,7 +74,7 @@ export const DeliveryTarget = memo(function DeliveryTarget({
           <p className="text-muted-foreground">{notice}</p>
           <Button type="button" variant="outline" size="sm" disabled={disabled}
             onClick={() => { setOpen(false); onChooseModel(); }}>
-            Change answer models <kbd aria-hidden="true" className="ml-auto hidden text-xs text-muted-foreground sm:inline">⌘/ or Ctrl+/</kbd>
+            {copy.changeModels} <kbd aria-hidden="true" className="ml-auto hidden text-xs text-muted-foreground sm:inline">⌘/ or Ctrl+/</kbd>
           </Button>
         </PopoverContent>
       </Popover>
@@ -81,16 +83,16 @@ export const DeliveryTarget = memo(function DeliveryTarget({
 
   const label = mixed || compact
     ? full
-    : allLocal ? "Runs on this Mac"
-    : "Send to " + (recipients.length > 1 ? summary : destinations.join(" + "));
+    : allLocal ? copy.runsOnMac
+    : copy.sendTo + " " + (recipients.length > 1 ? summary : destinations.join(" + "));
   return (
-    <Tooltip content={summary ? <><span className="block font-medium">{summary}</span>{notice}</> : "Choose a model"}>
+    <Tooltip content={summary ? <><span className="block font-medium">{summary}</span>{notice}</> : copy.chooseModel}>
       <Button type="button" variant="ghost" size="xs"
         className={cn("max-w-full justify-start gap-1.5 px-1 text-left text-xs font-normal", compact ? "h-4 text-[11px]" : "h-auto py-1")}
-        onClick={onChooseModel} disabled={disabled} aria-label={"Change answer models · " + full}>
+        onClick={onChooseModel} disabled={disabled} aria-label={copy.changeModels + " · " + full}>
         {first && !compact && <Icon className="size-3.5 shrink-0" aria-hidden="true" />}
         <span className={compact ? "truncate" : "min-w-0 whitespace-normal [overflow-wrap:anywhere]"}>
-          {retrieved && !mixed && "Local search → "}{first ? label : "Choose a model"}
+          {retrieved && !mixed && copy.localSearch + " → "}{first ? label : copy.chooseModel}
         </span>
         <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
       </Button>

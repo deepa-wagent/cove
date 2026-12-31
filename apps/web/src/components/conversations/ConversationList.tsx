@@ -185,7 +185,7 @@ export function ConversationList({
             aria-keyshortcuts="Meta+K Control+K"
             className={workspaceStyles.conversationList_searchInput}
             onChange={(event) => changeQuery(event.target.value)}
-            placeholder={historyCopy.search}
+            placeholder={copy.search}
             ref={searchRef}
             type="text"
             maxLength={256}

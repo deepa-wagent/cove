@@ -1,3 +1,4 @@
+import { LanguageSelect } from "./LanguageSelect";
 import { ChromeExtensionSettings } from "./ChromeExtensionSettings";
 import { setAppSuggestionsPreference, useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,20 +21,20 @@ import {
 import {
   type ApplicationCopy,
   applicationMessages,
-  englishConversationCopy,
 } from "@/messages";
 import { applyDocumentTheme } from "@/theme/theme";
 import {
+  type LocalePreference,
   type ThemePreference,
   type WorkspaceSettings,
 } from "@cove/api-contract";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, Globe, Monitor, Moon, Sun } from "lucide-react";
+import { ArrowDown, Monitor, Moon, Sun } from "lucide-react";
 
 export function WorkspaceSettingsPanel({
   settings,
   onSave,
-  copy = englishConversationCopy,
+  copy = applicationMessages(settings.locale),
 }: {
   settings: WorkspaceSettings;
   onSave: (settings: WorkspaceSettings) => Promise<void>;
@@ -41,7 +42,7 @@ export function WorkspaceSettingsPanel({
 }) {
   const suggestApps = useAppSuggestionsPreference();
   const [theme, setTheme] = useState<ThemePreference>(settings.theme);
-  const locale = "en" as const;
+  const { locale } = settings;
   const [systemPrompt, setSystemPrompt] = useState(settings.system_prompt);
   const [temperature, setTemperature] = useState(
     modelParameterFormValue(settings.temperature),
@@ -51,8 +52,9 @@ export function WorkspaceSettingsPanel({
     modelParameterFormValue(settings.max_tokens),
   );
   const [feedback, setFeedback] = useState<ProviderFeedback>();
+  const [languageError, setLanguageError] = useState(false);
 
-  const [saving, setSaving] = useState<"theme" | "defaults">();
+  const [saving, setSaving] = useState<"appearance" | "defaults">();
   const { length: promptLength, tooLong: promptTooLong } = useMemo(
     () => systemPromptSize(systemPrompt), [systemPrompt],
   );
@@ -78,21 +80,24 @@ export function WorkspaceSettingsPanel({
 
   useEffect(() => setTheme(settings.theme), [settings.theme]);
 
-  async function persistAppearance(next: { theme?: ThemePreference }) {
+  async function persistAppearance(next: { theme?: ThemePreference; locale?: LocalePreference }) {
     if (saving) return;
-    setSaving("theme");
+    setSaving("appearance");
     setFeedback(undefined);
-    const nextTheme = next.theme ?? theme;
+    setLanguageError(false);
     if (next.theme !== undefined) {
-      setTheme(nextTheme);
-      applyDocumentTheme(nextTheme);
+      setTheme(next.theme);
+      applyDocumentTheme(next.theme);
     }
     try {
-      await onSave({ ...settings, theme: nextTheme, locale });
+      await onSave({ ...settings, ...next });
     } catch {
-      setTheme(settings.theme);
-      applyDocumentTheme(settings.theme);
-      setFeedback({ text: copy.settingsFailed, tone: "error" });
+      if (next.theme !== undefined) {
+        setTheme(settings.theme);
+        applyDocumentTheme(settings.theme);
+      }
+      if (next.locale) setLanguageError(true);
+      else setFeedback({ text: copy.settingsFailed, tone: "error" });
     } finally {
       setSaving(undefined);
     }
@@ -100,6 +105,7 @@ export function WorkspaceSettingsPanel({
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    setLanguageError(false);
     if (saving || promptTooLong) return;
     if (!parameters) {
       setFeedback({ text: copy.modelParametersInvalid, tone: "error" });
@@ -116,7 +122,7 @@ export function WorkspaceSettingsPanel({
         active_model_set: settings.active_model_set,
       });
       setFeedback({
-        text: applicationMessages(locale).settingsSaved,
+        text: copy.settingsSaved,
         tone: "success",
       });
     } catch {
@@ -139,7 +145,7 @@ export function WorkspaceSettingsPanel({
           extension?.focus({ preventScroll: true });
           extension?.scrollIntoView?.({ block: "start" });
         }}>
-          Chrome extension <ArrowDown aria-hidden="true" />
+          {copy.chromeExtension} <ArrowDown aria-hidden="true" />
         </Button>
       </div>
       <form className="workspace-settings__form" onSubmit={save} onChange={() => setFeedback(undefined)}>
@@ -161,20 +167,22 @@ export function WorkspaceSettingsPanel({
               ))}
             </div>
           </div>
-          <div className="pt-4" data-setting="skin" tabIndex={-1} role="group" aria-label="Workspace skin">
-            <SkinPicker />
+          <div className="pt-4" data-setting="skin" tabIndex={-1} role="group" aria-label={copy.workspaceSkin}>
+            <SkinPicker copy={copy} />
           </div>
-          <ChatAppearanceSettings />
-          <div className="flex items-center justify-between gap-3 py-3.5" data-setting="language" tabIndex={-1} role="group" aria-label="Interface language">
+          <ChatAppearanceSettings copy={copy} />
+          <div className="flex items-center justify-between gap-3 py-3.5 flex-wrap" role="group" aria-label={copy.interfaceLanguage}>
             <span className="text-[13px] font-semibold">{copy.language}</span>
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-label={copy.language} title={copy.settingsLanguageDetail}>
-              <Globe aria-hidden="true" size={14} />{copy.english}
-            </span>
+            <div className="grid justify-items-end gap-1">
+              <LanguageSelect value={locale} copy={copy} disabled={!!saving}
+                onChange={locale => void persistAppearance({ locale })} />
+              {languageError && <span className="text-xs text-destructive" role="alert">{copy.settingsFailed}</span>}
+            </div>
           </div>
         </section>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
-          <h3 className={workspaceStyles.sectionTitle}>Chat defaults</h3>
-          {changed && <span className="text-xs font-medium text-primary">Unsaved changes</span>}
+          <h3 className={workspaceStyles.sectionTitle}>{copy.chatDefaults}</h3>
+          {changed && <span className="text-xs font-medium text-primary">{copy.unsavedChanges}</span>}
         </div>
         <div className="flex items-center justify-between gap-4 border-b py-3">
           <div>
@@ -217,7 +225,7 @@ export function WorkspaceSettingsPanel({
               {copy.temperature}
               <Input
                 aria-describedby="model-parameters-hint"
-                placeholder="Default"
+                placeholder={copy.defaultValue}
                 inputMode="decimal"
                 max="2"
                 min="0"
@@ -231,7 +239,7 @@ export function WorkspaceSettingsPanel({
               {copy.topP}
               <Input
                 aria-describedby="model-parameters-hint"
-                placeholder="Default"
+                placeholder={copy.defaultValue}
                 inputMode="decimal"
                 max="1"
                 min="0"
@@ -245,7 +253,7 @@ export function WorkspaceSettingsPanel({
               {copy.maxTokens}
               <Input
                 aria-describedby="model-parameters-hint"
-                placeholder="Default"
+                placeholder={copy.defaultValue}
                 inputMode="numeric"
                 min="1"
                 onChange={(event) => setMaxTokens(event.target.value)}
@@ -257,7 +265,7 @@ export function WorkspaceSettingsPanel({
           </div>
         </fieldset>
         <div className={settingsStyles.workspaceSettings_actions}>
-          <p className="text-xs leading-relaxed text-muted-foreground">Save your prompt and model parameters for future messages.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{copy.saveDefaultsHint}</p>
           <Button variant="default" type="submit" disabled={!!saving || promptTooLong} aria-busy={saving === "defaults"}>
             {saving === "defaults" ? copy.saving : copy.saveSettings}
           </Button>

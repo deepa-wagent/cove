@@ -3,7 +3,7 @@ import {
   privacyStatusFromConversation,
   privacyStatusPresentation,
 } from "@/lib/verification/privacy-status";
-import { applicationMessages } from "@/messages";
+import { loadApplicationMessages } from "@/messages";
 import { privacyBatch, privacySnapshot } from "@/test/generation-fixture";
 import type { ConversationView } from "@cove/api-contract";
 import { expect, test } from "vitest";
@@ -197,9 +197,9 @@ test("privacy status panel exposes metrics, expandable verified messages, and de
   expect(PrivacyStatusPanel).toBeTypeOf("function");
 });
 
-test("privacy panel reserves attestation claims for confidential conversations", () => {
+test("privacy panel reserves attestation claims for confidential conversations", async () => {
   for (const locale of ["en", "zh", "ja"] as const) {
-    const copy = applicationMessages(locale);
+    const copy = await loadApplicationMessages(locale);
     for (const status of [
       "empty",
       "gateway",

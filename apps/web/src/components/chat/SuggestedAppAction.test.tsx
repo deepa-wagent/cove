@@ -28,6 +28,10 @@ const receiver = { ...panel, id: "second", name: "Recipe notes",
   manifest: { ...panel.manifest, views: { ...panel.manifest.views, accepts: ["text/plain"] } } };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); setAppSuggestionsPreference(true); });
 
+function expectOnlyCopyAction() {
+  expect(screen.getAllByRole("button")).toEqual([screen.getByRole("button", { name: "Copy answer" })]);
+}
+
 function renderIdeas(
   apps: BrowserApp[],
   suggestion: AppSuggestionInput = input,
@@ -59,7 +63,7 @@ test("the conversation stays quiet without a compatible installed panel", () => 
   const { match, bind } = renderIdeas([{ ...panel, enabled: false }]);
   expect(match).not.toHaveBeenCalled();
   expect(bind).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button")).toBeNull();
+  expectOnlyCopyAction();
 });
 
 test("a single receiver offers to send the selected source and keeps draft focus until clicked", async () => {
@@ -88,7 +92,7 @@ test("the lightbulb reveals all matches, dismisses with Escape, and only sends t
   const user = userEvent.setup();
   const { bind } = renderIdeas([panel, receiver, ...["Shopping list", "Weekly menu"].map(name => ({ ...panel, id: name, name }))]);
   const bulb = await screen.findByRole("button", { name: "Choose an app" });
-  expect(screen.getAllByRole("button")).toEqual([bulb]);
+  expect(screen.getAllByRole("button")).toEqual([screen.getByRole("button", { name: "Copy answer" }), bulb]);
   bulb.focus();
   await user.keyboard("{Enter}");
   const chooser = within(await screen.findByRole("dialog", { name: "Choose an app" }));
@@ -123,7 +127,7 @@ test("turning suggestions off skips matching", () => {
   setAppSuggestionsPreference(false);
   const { match } = renderIdeas([panel]);
   expect(match).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button")).toBeNull();
+  expectOnlyCopyAction();
 });
 
 test("naming an installed copy offers only to open it, even when it accepts text", async () => {
@@ -138,7 +142,7 @@ test("naming an installed copy offers only to open it, even when it accepts text
 test("a named but uninstalled copy never offers an unrelated replacement", () => {
   const { match } = renderIdeas([panel], { ...input, instruction: "Please launch Missing app." });
   expect(match).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button")).toBeNull();
+  expectOnlyCopyAction();
 });
 
 
@@ -200,7 +204,7 @@ test("ordinary chat feedback suppresses panel matching on a saved answer too", a
   await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
   expect(inline).toHaveBeenCalledOnce();
   expect(match).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button")).toBeNull();
+  expectOnlyCopyAction();
 });
 
 test("an unfamiliar panel can match a local example without the sentence model", async () => {
@@ -225,7 +229,7 @@ test("an incompatible task cannot reappear as Send to app for the same request",
     submitted, instruction: "Log this expense at Blue Cafe yesterday for USD 12", source,
   });
   await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
-  expect(screen.queryByRole("button")).toBeNull();
+  expectOnlyCopyAction();
 });
 
 test("a casual purchase remains quiet after Send even when a panel would match", async () => {
@@ -233,7 +237,7 @@ test("a casual purchase remains quiet after Send even when a panel would match",
     submitted, instruction: "\u6628\u5929\u5728\u661f\u5df4\u514b\u82b1\u4e8638\u5143", source,
   });
   await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
-  expect(screen.queryByRole("button")).toBeNull();
+  expectOnlyCopyAction();
 });
 
 const reader: BrowserApp = { ...receiver, name: "Reader", manifest: {
@@ -244,7 +248,7 @@ test("no apps or an unrelated live panel leave an ordinary answer alone", async 
   const { match, onOpenLive } = renderIdeas([reader], { instruction: "How far is the moon?" }, undefined, []);
   await act(async () => { await Promise.resolve(); });
   expect(match).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("button")).toBeNull();
+  expectOnlyCopyAction();
   expect(onOpenLive).not.toHaveBeenCalled();
 });
 
@@ -253,7 +257,7 @@ test("disabled suggestions skip matching and live controls", () => {
   const { match, list } = renderIdeas([reader]);
   expect(match).not.toHaveBeenCalled();
   expect(list).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button")).toBeNull();
+  expectOnlyCopyAction();
 });
 
 test("named launch offers a manual reviewed route without changing side panel delivery", async () => {

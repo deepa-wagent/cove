@@ -1,3 +1,4 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { TextLink } from "@/components/ui/text-link";
 import { Disclosure, DisclosureTrigger, DisclosureContent } from "@/components/ui/disclosure";
 import { ProjectContextUsage } from "@/components/chat/ProjectContextUsage";
@@ -10,7 +11,6 @@ import { useGenerationCache } from "@/api/hooks/useGenerations";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
-import { englishConversationCopy as copy } from "@/messages";
 
 const FrontSelect = lazyPanel(
   "document options",
@@ -26,6 +26,7 @@ export function DocumentPreview({
   onClose,
 }: SavedSource & { imageData?: string; section?: string; onClose: () => void }) {
   const highlighted = useRef<HTMLDivElement>(null);
+  const copy = useApplicationCopy();
   const [downloadState, setDownloadState] = useState<"idle" | "pending" | "failed">("idle");
   const isImage = document.media_type === "image/png";
   const originalPath = batchId && `/api/generation-batches/${encodeURIComponent(batchId)}/attachments/${encodeURIComponent(document.id)}`;
@@ -198,6 +199,7 @@ export function ContextSnapshotDialog({
   userBody: string;
   onClose: () => void;
 }) {
+  const copy = useApplicationCopy();
   const [context, setContext] = useState<GenerationContextMessage[]>();
   const [error, setError] = useState(false);
   const [targetIndex, setTargetIndex] = useState(0);

@@ -1,3 +1,4 @@
+import { englishConversationCopy } from "@/messages";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
@@ -11,48 +12,48 @@ import {
 import { cn } from "@/lib/utils";
 
 const fields = [
-  ["font", "Answer font"],
-  ["size", "Answer size"],
-  ["width", "Reading width"],
-  ["bubble", "My messages"],
-  ["background", "Background"],
+  ["font", "answerFont"],
+  ["size", "answerSize"],
+  ["width", "readingWidth"],
+  ["bubble", "myMessages"],
+  ["background", "background"],
 ] as const;
 
 const enhancements = [
-  ["motion", "Chat motion", "Animate the harbor, attachments and composer when motion is allowed."],
-  ["visualReplies", "Visual replies", "Request interactive layouts from supported models and enhance compatible Markdown replies."],
+  ["motion", "chatMotion", "chatMotionDetail"],
+  ["visualReplies", "visualReplies", "visualRepliesDetail"],
 ] as const;
 
-export function ChatAppearanceSettings() {
+export function ChatAppearanceSettings({ copy = englishConversationCopy }) {
   const appearance = useChatAppearance();
-  const summary = fields.map(([field]) => appearance[field]).join(" · ");
+  const summary = fields.map(([field]) => copy[appearance[field]]).join(" · ");
 
   return (
     <Disclosure className="@container border-b">
-      <DisclosureTrigger type="button" data-setting="chat-appearance" aria-label="Chat appearance"
+      <DisclosureTrigger type="button" data-setting="chat-appearance" aria-label={copy.chatAppearance}
         className="min-h-12 gap-2 py-3 text-[13px] font-semibold">
-        Chat appearance
+        {copy.chatAppearance}
         <span className="ml-auto hidden truncate text-xs font-normal text-muted-foreground capitalize @min-[470px]:inline">
           {summary}
         </span>
       </DisclosureTrigger>
       <DisclosureContent className="pb-4">
-        <div aria-label="Chat preview" role="group"
+        <div aria-label={copy.chatPreview} role="group"
           className="rounded-xl border bg-card p-3 [background-image:var(--chat-pattern,none)] [background-size:var(--chat-pattern-size,auto)]">
           <div className={cn("mx-auto grid gap-1.5 text-[13px] leading-5",
             appearance.width === "narrow" && "@min-[450px]:max-w-[66%]",
             appearance.width === "standard" && "@min-[450px]:max-w-[83%]")}>
             <p className="justify-self-end rounded-xl rounded-br-sm bg-(--chat-bubble) px-3 py-1.5">
-              Give me an opening line.
+              {copy.chatExamplePrompt}
             </p>
-            <p className="[font-family:var(--chat-font)] [font-size:var(--chat-answer-size)] leading-[1.65]">At dawn, the bay was still as glass.</p>
+            <p className="[font-family:var(--chat-font)] [font-size:var(--chat-answer-size)] leading-[1.65]">{copy.chatExampleAnswer}</p>
           </div>
         </div>
         <div className="my-4 grid gap-3 @min-[530px]:grid-cols-2 @min-[530px]:gap-x-5">
           {fields.map(([field, label]) => (
             <div key={field}>
-              <p className="mb-1.5 text-xs font-medium">{label}</p>
-              <RadioGroup aria-label={label} value={appearance[field]}
+              <p className="mb-1.5 text-xs font-medium">{copy[label]}</p>
+              <RadioGroup aria-label={copy[label]} value={appearance[field]}
                 className="grid-cols-3 gap-1 rounded-xl border bg-muted/60 p-1"
                 onValueChange={value => setChatAppearance({ [field]: value })}>
                 {chatChoices[field].map(choice => (
@@ -66,7 +67,7 @@ export function ChatAppearanceSettings() {
                       choice === "mono" && "font-mono",
                     )}
                   >
-                    {choice[0].toUpperCase() + choice.slice(1)}
+                    {copy[choice]}
                   </RadioCard>
                 ))}
               </RadioGroup>
@@ -74,28 +75,28 @@ export function ChatAppearanceSettings() {
           ))}
         </div>
         {enhancements.map(([field, label, detail]) => (
-          <AppearanceOption key={field} id={field} label={label} detail={detail}
+          <AppearanceOption key={field} id={field} label={copy[label]} detail={copy[detail]}
             checked={appearance[field]} onChange={value => setChatAppearance({ [field]: value })} />
         ))}
         <div role="group" aria-labelledby="followUpSuggestions-label">
-          <AppearanceOption id="followUpSuggestions" label="Follow-up suggestions"
-            detail="Press Tab to insert a suggestion after a reply, or Esc to dismiss it."
+          <AppearanceOption id="followUpSuggestions" label={copy.followUps}
+            detail={copy.followUpsDetail}
             controls="modelPredictions" checked={appearance.followUpSuggestions}
             onChange={enabled => setChatAppearance(enabled
               ? { followUpSuggestions: true }
               : { followUpSuggestions: false, modelPredictions: false })} />
           <div className="relative pl-7">
             <span aria-hidden="true" className="absolute left-2 top-0 h-[18px] w-3 rounded-bl-md border-b border-l border-input" />
-            <AppearanceOption id="modelPredictions" label="Predict with the chat model"
-              detail="Use up to four recent exchanges in one extra request to the same model. Extra tokens may cost money. Leave off for local templates only."
+            <AppearanceOption id="modelPredictions" label={copy.predict}
+              detail={copy.predictDetail}
               disabled={!appearance.followUpSuggestions} checked={appearance.modelPredictions}
               onChange={modelPredictions => setChatAppearance({ modelPredictions })} />
           </div>
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-          <p className="text-xs text-muted-foreground">Changes apply immediately in this browser.</p>
+          <p className="text-xs text-muted-foreground">{copy.appliesImmediately}</p>
           <Button variant="ghost" size="xs" type="button" className="text-xs text-primary"
-            onClick={() => setChatAppearance(defaultChatAppearance)}>Reset chat appearance</Button>
+            onClick={() => setChatAppearance(defaultChatAppearance)}>{copy.resetAppearance}</Button>
         </div>
       </DisclosureContent>
     </Disclosure>
