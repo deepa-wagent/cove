@@ -1,38 +1,26 @@
-import { applicationMessages } from "@/messages";
-import { expect, test } from "vitest";
+import { applicationMessages, loadApplicationMessages, resolveLanguage } from "@/messages";
+import { afterEach, expect, test, vi } from "vitest";
 
-test("pre-submit privacy copy discloses selected context for legacy locale preferences", () => {
-  for (const [locale, context] of [
-    ["en", "selected context"],
-    ["zh", "selected context"],
-    ["ja", "selected context"],
-  ] as const) {
-    const copy = applicationMessages(locale);
-    expect(copy.composerFoot).toContain(context);
-    expect(copy.composerFoot).toContain("Provider");
-  }
+afterEach(() => vi.unstubAllGlobals());
+
+test.each([
+  ["en", "Settings", "selected context", "Provider"],
+  ["zh", "\u8bbe\u7f6e", "\u6240\u9009\u4e0a\u4e0b\u6587", "\u670d\u52a1\u5546"],
+  ["ja", "\u8a2d\u5b9a", "\u9078\u629e\u3057\u305f\u30b3\u30f3\u30c6\u30ad\u30b9\u30c8", "\u30d7\u30ed\u30d0\u30a4\u30c0\u30fc"],
+] as const)("keeps the pre-submit disclosure in %s", async (locale, settings, context, provider) => {
+  const copy = await loadApplicationMessages(locale);
+  expect(applicationMessages(locale)).toBe(copy);
+  expect(copy.settings).toBe(settings);
+  expect(copy.composerFoot).toContain(context);
+  expect(copy.composerFoot).toContain(provider);
 });
 
-test("system and legacy language preferences consistently render English", () => {
-  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  try {
-    for (const [language, locale] of [
-      ["zh-CN", "zh"],
-      ["ja-JP", "ja"],
-      ["en-US", "en"],
-    ] as const) {
-      Object.defineProperty(globalThis, "navigator", {
-        configurable: true,
-        value: { language },
-      });
-      expect(applicationMessages("system").settings).toBe(
-        applicationMessages(locale).settings,
-      );
-    }
-    expect(applicationMessages("en").settings).toBe("Settings");
-    expect(applicationMessages("zh")).toEqual(applicationMessages("en"));
-  } finally {
-    if (original) Object.defineProperty(globalThis, "navigator", original);
-    else Reflect.deleteProperty(globalThis, "navigator");
-  }
+test.each([
+  ["zh-Hans-CN", "zh"], ["ja-JP", "ja"], ["en-US", "en"], ["fr-FR", "en"],
+] as const)("resolves the system language for %s without overriding explicit choices", async (language, locale) => {
+  vi.stubGlobal("navigator", { language });
+  expect(resolveLanguage("system")).toBe(locale);
+  const selected = await loadApplicationMessages(locale);
+  expect(applicationMessages("system")).toBe(selected);
+  expect(applicationMessages("en").settings).toBe("Settings");
 });

@@ -30,7 +30,7 @@ import { useWorkspaceState } from "@/hooks/workspace/use-workspace-state";
 import { useWorkspaceUi } from "@/hooks/workspace/use-workspace-ui";
 import { useLauncherNavigation } from "@/hooks/workspace/use-launcher-navigation";
 import { liveTurnFromBatch } from "@/lib/chat/live-turn";
-import { applicationMessages } from "@/messages";
+import { useWorkspaceCopy } from "@/messages/use-application-copy";
 import { useDocumentTheme } from "@/theme/use-document-theme";
 import { useWebSearch } from "@/hooks/chat/use-web-search";
 
@@ -102,7 +102,7 @@ export function useChatWorkspace({
   const creatingQuickChat = useRef(false);
   const narrowLayout = useNarrowLayout();
 
-  const copy = applicationMessages(settings.locale);
+  const copy = useWorkspaceCopy(settings.locale);
 
   const appearance = useDocumentTheme(settings.theme);
 

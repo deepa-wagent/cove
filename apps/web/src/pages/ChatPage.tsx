@@ -1,3 +1,4 @@
+import { ApplicationCopyContext } from "@/messages/use-application-copy";
 import { LoadingStatus } from "@/components/ui/loading-status";
 import { useDraftPresence } from "@/hooks/chat/use-composer-draft";
 import { useCommittedEvent } from "@/hooks/use-committed-event";
@@ -244,6 +245,7 @@ function ChatWorkspacePage({
   const switcher = !firstSetup && !focusMode && <WorkspaceViews views={views} />;
 
   return (
+    <ApplicationCopyContext.Provider value={copy}>
     <LocalSpeechProvider
       settings={readerSettings}
       conversationId={workspace.projectPage ? "projects" : conversationView?.id}
@@ -665,6 +667,7 @@ function ChatWorkspacePage({
       </main>
       </Studio>
     </LocalSpeechProvider>
+    </ApplicationCopyContext.Provider>
   );
 }
 

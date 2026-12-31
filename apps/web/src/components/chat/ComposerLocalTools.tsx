@@ -1,7 +1,7 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { LocalDocumentsDialog, LocalFileToolsDialog, LocalToolDialog } from "@/components/settings/LocalTools";
 import { writingActions } from "./DraftActions";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { englishConversationCopy as copy } from "@/messages";
 import { Link, Workflow, ListFilter, Paperclip, AudioLines, Languages, PenLine, MessageSquareText, Volume2, ImagePlus, FileSearch, FolderSearch, HardDrive, LayoutGrid, ScanText, Scissors, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -53,6 +53,7 @@ function ToolRow({ icon: Icon, children, onClick, disabled }: { icon: LucideIcon
 export function ComposerLocalTools({
   attachments, projectId, disabled, onManage, onApps, onTasks, onUseText, onWrite, onDiscover, compact = false, context, attach, webpage,
 }: Props) {
+  const copy = useApplicationCopy();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState<{ project?: string }>();
   const [toolOpen, setToolOpen] = useState(false);
@@ -73,10 +74,10 @@ export function ComposerLocalTools({
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} disabled={disabled} aria-label="Tools"
-            title="Tools" className={compact ? undefined : "gap-1.5 rounded-lg px-2 text-[13px] font-medium text-muted-foreground @max-[510px]:size-8 @max-[510px]:p-0"}>
+          <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} disabled={disabled} aria-label={copy.tools}
+            title={copy.tools} className={compact ? undefined : "gap-1.5 rounded-lg px-2 text-[13px] font-medium text-muted-foreground @max-[510px]:size-8 @max-[510px]:p-0"}>
             <SlidersHorizontal className="size-4" aria-hidden="true" />
-            {!compact && <span className="@max-[510px]:sr-only">Tools</span>}
+            {!compact && <span className="@max-[510px]:sr-only">{copy.tools}</span>}
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -131,7 +132,7 @@ export function ComposerLocalTools({
           </div>
           {(onApps || onManage) && (
             <div className="mt-1 border-t border-border pt-1">
-              {onApps && <ToolRow icon={LayoutGrid} onClick={() => launch(onApps)}>Mini Apps</ToolRow>}
+              {onApps && <ToolRow icon={LayoutGrid} onClick={() => launch(onApps)}>{copy.miniApps}</ToolRow>}
               {onManage && <ToolRow icon={HardDrive} onClick={() => launch(onManage)}>Manage local capabilities</ToolRow>}
             </div>
           )}

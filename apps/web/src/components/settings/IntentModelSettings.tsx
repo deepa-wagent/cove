@@ -1,3 +1,4 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { manageIntentModel, useIntentModel } from "@/api/hooks/useIntentModel";
 import { Button } from "@/components/ui/button";
 import { Disclosure, DisclosureContent, DisclosureTrigger } from "@/components/ui/disclosure";
@@ -39,6 +40,7 @@ export function IntentModelControls({ compact = false }: { compact?: boolean }) 
 }
 
 export function IntentModelSettings() {
+  const copy = useApplicationCopy();
   const { model } = useIntentModel();
   return (
     <Disclosure className="border-b">
@@ -46,7 +48,7 @@ export function IntentModelSettings() {
         className="min-h-12 gap-2 py-3 text-[13px] font-semibold">
         Cove Intent
         <span className="ml-auto text-xs font-normal text-muted-foreground">
-          {model?.installed ? "Installed · Revision " + model.revision : model ? "Not installed" : "Optional"}
+          {model?.installed ? copy.installedRevision + " " + model.revision : model ? copy.notInstalled : copy.optional}
         </span>
       </DisclosureTrigger>
       <DisclosureContent className="pb-4">

@@ -1,3 +1,4 @@
+import { englishConversationCopy } from "@/messages";
 import {
   allowsNoAuthentication,
   connectionLabel,
@@ -8,6 +9,7 @@ import type { ActiveModelSet } from "@/components/providers/model-selection";
 export function deliverySummary(
   targets: ActiveModelSet,
   profiles: Connection[],
+  copy = englishConversationCopy,
 ) {
   const recipients = targets.map((target) => {
     const profile = profiles.find((item) => item.id === target.providerId);
@@ -15,10 +17,10 @@ export function deliverySummary(
     const server =
       profile?.kind === "openai_compatible" &&
       allowsNoAuthentication(profile.endpoint);
-    const name = profile
+    const name = local ? copy.onThisMac : profile
       ? connectionLabel(profile, profiles)
       : "Unavailable provider";
-    const location = server ? name + " (local server)" : name;
+    const location = server ? name + " (" + copy.localServer.toLowerCase() + ")" : name;
     return {
       name,
       modelId: target.modelId,
@@ -42,9 +44,9 @@ export function deliverySummary(
       : recipients.map((item) => item.label).join(" + ");
   // Lead with the boundary when truncating a mixed selection in a narrow window.
   const locations = [
-    recipients.some((item) => !item.local && !item.server) && "External",
-    recipients.some((item) => item.server) && "Local server",
-    recipients.some((item) => item.local) && "On this Mac",
+    recipients.some((item) => !item.local && !item.server) && copy.external,
+    recipients.some((item) => item.server) && copy.localServer,
+    recipients.some((item) => item.local) && copy.onThisMac,
   ].filter(Boolean);
   const mixed = locations.length > 1 ? locations.join(" + ") : undefined;
   return {

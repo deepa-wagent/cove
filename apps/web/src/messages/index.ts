@@ -185,6 +185,19 @@ const messages = {
   light: "Light",
   dark: "Dark",
   english: "English",
+  interfaceLanguage: "Interface language",
+  workspaceSkin: "Workspace skin",
+  askExcerpt: "Ask about excerpt",
+  askAnswer: "Ask about this",
+  editAnswer: "Edit in workbench",
+  selectedTextActions: "Selected text actions",
+  askSelection: "Ask about selection",
+  explain: "Explain",
+  example: "Give an example",
+  copyMessage: "Copy message",
+  copyAnswer: "Copy answer",
+  copySelection: "Copy selection",
+  editResend: "Edit and resend",
   systemPrompt: "System Prompt",
   systemPromptHint:
     "These instructions are sent to your provider with each request. Up to 8,192 Unicode characters.",
@@ -377,13 +390,105 @@ const messages = {
     "Choose a reply to include next. Skipping leaves this question and its replies out of future prompts.",
   egressThroughOwnServers: "through Cove's own servers",
   proofChainsIntact: "Generation proof chains intact",
+  tools: "Tools",
+  sendTo: "Send to",
+  chooseModel: "Choose a model",
+  explore: "Explore",
+  recentWork: "Recent work",
+  sendNotice: "Your question, selected history, project context and attachments go to the selected models.",
+  localNotice: "Experimental local model. Check facts, code and citations.",
+  localServer: "Local server",
+  external: "External",
+  runsOnMac: "Runs on this Mac",
+  localSearch: "Local search",
+  changeModels: "Change answer models",
+  notInstalled: "Not installed",
+  optional: "Optional",
+  installedRevision: "Installed \u00b7 Revision",
   appearance: "Appearance",
+  onThisMac: "On this Mac",
+  network: "Network",
+  webSearch: "Web search",
+  projects: "Projects",
+  miniApps: "Mini Apps",
+  projectChatHint: "Project chats are in Projects",
+  historyTitle: "History",
+  historyArchived: "Archived",
+  search: "Search",
+  onlyOnMac: "Only on this Mac",
+  skinContinuum: "Coastal illustration, cool blue accents",
+  skinBlueprint: "Technical grid, compact controls",
+  skinStudio: "Soft violet, open surfaces",
+  skinGrove: "Original forest palette",
+  skinLagoon: "Clear teal and sea glass",
+  skinDune: "Warm paper and terracotta",
+  chatDefaults: "Chat defaults",
+  unsavedChanges: "Unsaved changes",
+  defaultValue: "Default",
+  saveDefaultsHint: "Save your prompt and model parameters for future messages.",
+  chromeExtension: "Chrome extension",
+  appearanceAndChat: "Appearance and chat",
+  connectionsAndKeys: "Connections and keys",
+  modelsAndDownloads: "Models and downloads",
+  downloadProxy: "Download proxy",
+  providerAndLimits: "Provider and limits",
+  speech: "Speech",
+  voicesAndReading: "Voices and read aloud",
+  exportOrClear: "Export or clear history",
+  searchSettings: "Search settings",
+  noSettings: "No matching settings",
+  chatAppearance: "Chat appearance",
+  chatPreview: "Chat preview",
+  chatExamplePrompt: "Give me an opening line.",
+  chatExampleAnswer: "At dawn, the bay was still as glass.",
+  answerFont: "Answer font",
+  answerSize: "Answer size",
+  readingWidth: "Reading width",
+  myMessages: "My messages",
+  background: "Background",
+  sans: "Sans",
+  serif: "Serif",
+  mono: "Mono",
+  small: "Small",
+  medium: "Medium",
+  large: "Large",
+  narrow: "Narrow",
+  standard: "Standard",
+  wide: "Wide",
+  tinted: "Tinted",
+  mint: "Mint",
+  neutral: "Neutral",
+  plain: "Plain",
+  mist: "Mist",
+  dots: "Dots",
+  chatMotion: "Chat motion",
+  chatMotionDetail: "Animate the harbor, attachments and composer when motion is allowed.",
+  visualReplies: "Visual replies",
+  visualRepliesDetail: "Request interactive layouts from supported models and enhance compatible Markdown replies.",
+  followUps: "Follow-up suggestions",
+  followUpsDetail: "Press Tab to insert a suggestion after a reply, or Esc to dismiss it.",
+  predict: "Predict with the chat model",
+  predictDetail: "Use up to four recent exchanges in one extra request to the same model. Extra tokens may cost money. Leave off for local templates only.",
+  appliesImmediately: "Changes apply immediately in this browser.",
+  resetAppearance: "Reset chat appearance",
+  workspaceView: "Workspace view",
+  chat: "Chat",
+  workbench: "Workbench",
+  debate: "Debate",
+  newDebate: "New debate",
+  localOnly: "Local only",
+  changeModel: "Change model",
+  settingsProviders: "Providers and API keys",
+  settingsModels: "Local models",
+  settingsSpeech: "Read aloud and voices",
+  settingsWeb: "Web search and limits",
+  settingsExport: "Export conversations",
   appSuggestions: "App suggestions",
   appSuggestionsDetail: "Suggest an installed app when it can help with a chat answer.",
   settingsGeneralLede:
     "Interface preferences are saved on this Mac. Cove has no account system.",
   settingsLanguageDetail:
-    "Cove uses English for its interface. Messages and prompts can use any language.",
+    "Choose the interface language. Messages and prompts can use any language.",
   settingsThemeDetail: "Use a light or dark palette, or follow your Mac.",
   settingsProviderLede:
     "Choose a provider to edit its connection, test access, or manage its key.",
@@ -409,12 +514,28 @@ const messages = {
 
 export type ApplicationCopy = { [Key in keyof typeof messages]: string };
 
-/** Legacy locale preferences remain readable; all interface copy is English. */
-export function applicationMessages(
-  _preference: LocalePreference = "en",
-): ApplicationCopy {
-  return messages;
+export const englishConversationCopy: ApplicationCopy = messages;
+type Language = Exclude<LocalePreference, "system">;
+const catalogs: Partial<Record<Language, ApplicationCopy>> = { en: messages };
+
+export function resolveLanguage(preference: LocalePreference): Language {
+  const language = preference === "system"
+    ? globalThis.navigator?.language?.split("-")[0].toLowerCase()
+    : preference;
+  return language === "zh" || language === "ja" ? language : "en";
 }
 
-export const englishConversationCopy: ApplicationCopy =
-  applicationMessages("en");
+export function applicationMessages(preference: LocalePreference = "en"): ApplicationCopy {
+  return catalogs[resolveLanguage(preference)] ?? messages;
+}
+
+// Only load the selected translation from the bundled web assets.
+export async function loadApplicationMessages(language: Language): Promise<ApplicationCopy> {
+  if (language === "en") return messages;
+  const cached = catalogs[language];
+  if (cached) return cached;
+  const translation = language === "zh"
+    ? (await import("./zh.json")).default
+    : (await import("./ja.json")).default;
+  return catalogs[language] ??= { ...messages, ...translation };
+}

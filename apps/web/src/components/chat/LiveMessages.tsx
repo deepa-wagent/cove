@@ -8,6 +8,7 @@ import { LiveModelComparisonGrid } from "./ModelComparison";
 import { FailureActions } from "./ChatExperience";
 import { MessageMeta } from "./MessageMeta";
 import { MiniAppSourceLinks } from "./MiniAppSourceLinks";
+import { MessageCopyButton } from "./MessageCopyButton";
 import { LiveBody } from "./LiveBody";
 import { WebSearchTrace } from "./WebSearchTrace";
 import { generationFailureMessage } from "./generation-status";
@@ -61,6 +62,9 @@ export function LiveMessages({
             {liveTurn.userBody}
           </p>
           <MiniAppSourceLinks userBody={liveTurn.userBody} />
+          <div className={messagesStyles.message_promptTools}>
+            <MessageCopyButton text={liveTurn.userBody} kind="message" className={messagesStyles.message_promptAction} />
+          </div>
         </article>
       ) : null}
       {liveTargets.length > 0 &&

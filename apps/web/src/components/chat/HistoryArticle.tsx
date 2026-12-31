@@ -1,3 +1,4 @@
+import { MessageCopyButton } from "./MessageCopyButton";
 import { LoadingStatus } from "@/components/ui/loading-status";
 import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
 import { type ComposerDraft } from "@/hooks/chat/use-composer-draft";
@@ -219,6 +220,7 @@ export const HistoryArticle = memo(function HistoryArticle({
               {formatTime(message.created_at)}
             </time>
           )}
+          <MessageCopyButton text={message.body} kind="message" className={messagesStyles.message_promptAction} />
           {userBatch && <ContextSnapshotButton batch={userBatch} userBody={message.body} />}
           {editable && userBatch && (
             <Button
@@ -238,7 +240,7 @@ export const HistoryArticle = memo(function HistoryArticle({
               }}
             >
               <PencilLine aria-hidden="true" className="size-3.5" />
-              <span className="sr-only">Edit and resend</span>
+              <span className="sr-only">{copy.editResend}</span>
             </Button>
           )}
         </div>
