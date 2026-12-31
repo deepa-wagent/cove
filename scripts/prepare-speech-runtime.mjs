@@ -29,6 +29,10 @@ async function verifiedFile(filename, url, digest, seed) {
   }
   return downloadVerifiedRuntime(target, url, digest);
 }
+const miliBuild = path.join(root, ".artifacts/mili-build");
+run("env", ["MACOSX_DEPLOYMENT_TARGET=13.3", "cargo", "build", "--locked", "--release",
+  "--manifest-path", path.join(root, "scripts/native/mili-worker/Cargo.toml"), "--target-dir", miliBuild]);
+await copyFile(path.join(miliBuild, "release/cove-mili-worker"), path.join(destination, "cove-mili-worker"));
 const sherpa = await verifiedFile("sherpa-onnx-v1.12.40-osx-arm64-shared-lib.tar.bz2", "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-osx-arm64-shared-lib.tar.bz2", "9e2cc320490fc30b4dd9e07045d578bb537989a070bbc5f2c47b4a3b8b03d277");
 run("tar", ["-xjf", sherpa, "-C", destination]);
 const lib = path.join(destination, "sherpa-onnx-v1.12.40-osx-arm64-shared-lib/lib");
@@ -132,10 +136,10 @@ for (const [source, name] of [["LICENSE", "ONNX_LICENSE.txt"], ["ThirdPartyNotic
  await writeFile(path.join(destination, name), result.stdout);
 }
 await copyFile(path.join(root, "scripts/native/SPEECH_NOTICES.md"), path.join(destination, "SPEECH_NOTICES.md"));
-await writeFile(path.join(destination, "runtime-version.json"), JSON.stringify({ whisperCpp: "1.9.6", sherpa: "1.12.40", onnxRuntime: "1.28.2", kittenSherpa: "2.0.3", espeak: "1.52.0", pocket: "4.0.1" }) + "\n");
+await writeFile(path.join(destination, "runtime-version.json"), JSON.stringify({ whisperCpp: "1.9.6", sherpa: "1.12.40", onnxRuntime: "1.28.2", kittenSherpa: "2.0.3", espeak: "1.52.0", pocket: "4.0.1", mili: "0.3.0+5ac3f27" }) + "\n");
 for (const directory of [destination, kittenDirectory]) {
  for (const name of await readdir(directory)) {
-  if (!name.endsWith(".dylib") && !["cove-speech-worker", "cove-processing-worker", "pocket-tts"].includes(name)) continue;
+  if (!name.endsWith(".dylib") && !["cove-speech-worker", "cove-processing-worker", "cove-mili-worker", "pocket-tts"].includes(name)) continue;
   const binary = path.join(directory, name);
   const info = spawnSync("otool", ["-l", binary], {encoding:"utf8"});
   const minimum = info.stdout?.match(/\bminos\s+(\d+)\.(\d+)/) ?? info.stdout?.match(/LC_VERSION_MIN_MACOSX[\s\S]*?version\s+(\d+)\.(\d+)/);

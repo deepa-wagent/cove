@@ -48,6 +48,7 @@ Open Settings > On this Mac > Discover and choose **Speak text**. Download and i
 
 | Model | Complete download | Language | Preset voices |
 | --- | ---: | --- | ---: |
+| Mili TTS v0.3.0 | 7.4 MB | Chinese and English | 3 |
 | Supertonic 3 | 398.9 MB | Japanese | 10 |
 | Kokoro 82M v1.0 | 132.4 MB | English | 28 |
 | Kokoro 82M v1.1 | 147.1 MB | Chinese and English | 103 |
@@ -56,6 +57,10 @@ Open Settings > On this Mac > Discover and choose **Speak text**. Download and i
 | Pocket TTS 18M | 125.4 MB | English | 3 |
 
 Sizes include the selected compressed package, supporting data, and voice states. Expanded installation and the bundled runtime need additional disk space. The exact URLs, revisions, file lengths, and SHA-256 values are in `services/local-service/internal/speech/models.json`; four packages come from sherpa-onnx's public `tts-models` release, while Pocket comes from Kyutai's pinned public `pocket-tts-without-voice-cloning` repository. Pocket includes Alba, Anna, and Bill Boerst, without voice cloning. Supertonic uses the four original ONNX networks, packed voice presets, a Unicode index, and its Open RAIL-M license. Each model keeps its own license.
+
+Mili TTS reads Mandarin, English, and mixed passages with Suqing (default), Linxi, or Luchuan. Its download includes a shared Q8_0 model, three voice adapters, and the Q4_1 Chinese pronunciation model. The bundled Rust worker uses one CPU thread and applies speed to both playback and WAV export. Automatic mode prefers an installed Mili TTS for Chinese and tries it last for English. Explicit selections take precedence.
+
+![Mili TTS in Discover with the 7.4 MB download and install button](images/speech-mili-discover.png)
 
 Automatic mode detects Japanese when a passage contains hiragana or katakana, including text beginning with kanji. Japanese readings use Supertonic 3. Select it manually for kanji-only text, which otherwise uses the Chinese setting. English and Chinese retain independent model overrides. Each model retains its own voice and speed. Melo exposes voice variation; Pocket exposes sampling temperature. Volume, CPU threads, and code inclusion are shared preferences. Use Preview voice to try unsaved voice options; save preferences before reading an answer. Selecting a speech model does not change the chat model.
 
@@ -96,7 +101,7 @@ Pause in the audio player holds playback; Debate Pause controls model generation
 
 ## Development and verification
 
-`make build-service` builds web assets and prepares both inference and speech workers. `node scripts/prepare-speech-runtime.mjs` pins all downloads and builds the adapter/Kitten ARM64 phonemizer under ignored `.artifacts/speech`. This needs Apple's command line tools and initial network access. Both sherpa adapters use ONNX Runtime 1.28.2; preparation rejects worker/library deployment targets above macOS 13.3. `COVE_SPEECH_RUNTIME` can override this directory in development. Distributed services resolve `speech` next to their executable.
+`make build-service` builds web assets and prepares both inference and speech workers. `node scripts/prepare-speech-runtime.mjs` pins all downloads and builds the adapter/Kitten ARM64 phonemizer under ignored `.artifacts/speech`. It also builds the locked Mili TTS worker with Cargo. This needs Apple's command line tools, Rust 1.96 or later, and initial network access. Both sherpa adapters use ONNX Runtime 1.28.2; preparation rejects worker/library deployment targets above macOS 13.3. `COVE_SPEECH_RUNTIME` can override this directory in development. Distributed services resolve `speech` next to their executable.
 
 Run the speech, persistence, Chat, API, and web tests plus `make check`. Native acceptance is opt-in with `COVE_TEST_LOCAL_SPEECH=1`, `COVE_TEST_SPEECH_ASSETS` pointing to the verified upstream package cache, and `COVE_SPEECH_RUNTIME` pointing to prepared workers. Optional `COVE_TEST_SPEECH_MODEL` selects one model; `COVE_TEST_SPEECH_OUTPUT` writes synthetic example WAVs. Use a temporary `COVE_DATA_DIR`. The native check verifies actual non-silent WAV output, session isolation, export, and prompt worker cancellation; it does not establish pronunciation quality across languages.
 

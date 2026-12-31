@@ -106,14 +106,15 @@ func (manager *Manager) Statuses() []localmodels.Status {
 	result := make([]localmodels.Status, 0, len(Registry))
 	for _, model := range Registry {
 		version := RuntimeVersion
-		if model.Engine == "kitten" {
+		switch model.Engine {
+		case "kitten":
 			version = "sherpa-onnx-2.0.3/espeak-1.52.0"
-		}
-		if model.Engine == "supertonic" {
+		case "supertonic":
 			version = "sherpa-onnx-2.0.3/onnx-1.28.2"
-		}
-		if model.Engine == "pocket" {
+		case "pocket":
 			version = PocketRuntimeVersion
+		case "mili":
+			version = MiliRuntimeVersion
 		}
 		status := localmodels.Status{Model: model.Model, State: "not_installed", RuntimeReady: manager.RuntimeReady(model), RuntimeVersion: version}
 		if manager.files.Installed(model.Bundle()) {
