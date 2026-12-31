@@ -91,9 +91,9 @@ test("an unsuccessful revoke keeps the connection available for retry", async ()
   expect(screen.getByRole("button", { name: "Revoke Test" })).toHaveProperty("disabled", false);
 });
 
-async function showPendingCode() {
+async function showPendingCode(lifetime = 300000) {
   vi.useFakeTimers();
-  const item = { id: "app", label: "Draft", expires_at: new Date(Date.now() + 300000).toISOString(), pending: true };
+  const item = { id: "app", label: "Draft", expires_at: new Date(Date.now() + lifetime).toISOString(), pending: true };
   vi.mocked(desktopConnections).mockResolvedValue([]);
   vi.mocked(pairDesktopApp).mockImplementation(async () => {
     vi.mocked(desktopConnections).mockResolvedValue([item]);
@@ -105,6 +105,47 @@ async function showPendingCode() {
   expect(screen.getByLabelText("Desktop pairing code")).toBeTruthy();
   return item;
 }
+
+test("pending polling backs off after errors and detects confirmation without a manual refresh", async () => {
+  const item = await showPendingCode();
+  vi.mocked(desktopConnections).mockClear()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue([{ ...item, pending: false }]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+  expect(screen.getByText("Could not load desktop connections.")).toBeTruthy();
+  expect(desktopConnections).toHaveBeenCalledTimes(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(7999); });
+  expect(desktopConnections).toHaveBeenCalledTimes(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.queryByText("Could not load desktop connections.")).toBeNull();
+  expect(screen.queryByLabelText("Desktop pairing code")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("Desktop app connected.");
+});
+
+test("clipboard instructions disappear when the code expires", async () => {
+  await showPendingCode(1000);
+  vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy desktop code" })); });
+  expect(screen.getByRole("status").textContent).toBe("Select and copy the code.");
+  vi.mocked(desktopConnections).mockResolvedValue([]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(screen.queryByLabelText("Desktop pairing code")).toBeNull();
+  expect(screen.queryByText("Select and copy the code.")).toBeNull();
+});
+
+test("a late clipboard result cannot replace confirmation feedback", async () => {
+  const item = await showPendingCode();
+  let finish!: () => void;
+  const copied = new Promise<void>(resolve => { finish = resolve; });
+  vi.stubGlobal("navigator", { clipboard: { writeText: () => copied } });
+  fireEvent.click(screen.getByRole("button", { name: "Copy desktop code" }));
+  vi.mocked(desktopConnections).mockResolvedValue([{ ...item, pending: false }]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(screen.getByRole("status").textContent).toBe("Desktop app connected.");
+  await act(async () => { finish(); });
+  expect(screen.getByRole("status").textContent).toBe("Desktop app connected.");
+});
 
 test("redemption hides the single-use code while the app confirms its connection", async () => {
   const item = await showPendingCode();
@@ -156,6 +197,26 @@ test("reopened settings refresh at the next expiry to free a slot after polling 
   expect(desktopConnections).toHaveBeenCalledOnce();
   expect(screen.queryByText("Reader")).toBeNull();
   expect(create).toHaveProperty("disabled", false);
+});
+
+test("an entry that expires in transit on the last follow-up gets one delayed recheck", async () => {
+  vi.useFakeTimers();
+  const items = [{ id: "a", label: "Reader", pending: true, expires_at: new Date(Date.now() + 31000).toISOString() }];
+  vi.mocked(desktopConnections).mockResolvedValue(items);
+  await act(async () => { render(<DesktopAppSettings />); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+  let finish!: (items: DesktopConnection[]) => void;
+  const delayed = new Promise<DesktopConnection[]>(resolve => { finish = resolve; });
+  vi.mocked(desktopConnections).mockReturnValueOnce(delayed).mockResolvedValue([]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(22000); });
+  await act(async () => { finish(items); });
+  vi.mocked(desktopConnections).mockClear();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+  expect(desktopConnections).not.toHaveBeenCalled();
+  expect(screen.getByText("Reader")).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(desktopConnections).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Reader")).toBeNull();
 });
 
 test("active connections stop polling and refresh on focus to release the last slot", async () => {

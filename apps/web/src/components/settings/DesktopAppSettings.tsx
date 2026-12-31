@@ -21,7 +21,8 @@ export function DesktopAppSettings() {
   const [connections, setConnections] = useState<DesktopConnection[]>([]);
   const [label, setLabel] = useState("");
   const [capabilities, setCapabilities] = useState<DesktopCapability[]>([]);
-  const [pairing, setPairing] = useState<{ connection: DesktopConnection; code?: string }>();
+  const [pairing, setPairing] = useState<{ connection: DesktopConnection; code?: string; copyFeedback?: string }>();
+  const pending = pairing?.connection;
   const [message, setMessage] = useState<string | { pairedId: string }>("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -45,19 +46,22 @@ export function DesktopAppSettings() {
     const controller = new AbortController();
     let timer: number;
     let followUp = 0;
+    let failures = 0;
+    let lastRead = 0;
     async function load() {
       try {
         const items = await desktopConnections(controller.signal);
         if (controller.signal.aborted) return;
+        failures = 0;
         setFailed(false);
         setConnections(items);
-        if (pairing) {
-          const current = items.find(item => item.id === pairing.connection.id);
+        if (pending) {
+          const current = items.find(item => item.id === pending.id);
           if (!current?.pending) {
             setPairing(undefined);
             // A single-use client can pair and disconnect between two reads.
             setMessage(current ? { pairedId: current.id } : "This pairing code is no longer active.");
-          } else if (current.awaiting_confirmation && pairing.code) {
+          } else if (current.awaiting_confirmation && !pending.awaiting_confirmation) {
             // The app consumed the code. Track its shorter confirmation deadline.
             setPairing({ connection: current });
             setMessage("");
@@ -65,27 +69,34 @@ export function DesktopAppSettings() {
             timer = window.setTimeout(load, 2000);
           }
         } else if (items.length) {
-          // Once follow-ups finish, refresh only when a known slot expires.
+          // Recheck a slot that expired in transit once, even on the last follow-up.
           const now = Date.now();
           // Date.parse truncates the service's sub-millisecond timestamps.
-          const expiries = items.map(item => Date.parse(item.expires_at) + 1 - now).filter(delay => delay > 0);
-          const delay = Math.min(followUpDelays[followUp++] ?? Infinity, ...expiries);
+          const expiries = items.map(item => Date.parse(item.expires_at) + 1).filter(time => time > lastRead);
+          lastRead = now;
+          const delay = Math.min(followUpDelays[followUp++] ?? Infinity, Math.max(2000, Math.min(...expiries) - now));
           if (Number.isFinite(delay)) timer = window.setTimeout(load, delay);
         }
       } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (controller.signal.aborted) return;
+        setFailed(true);
+        // Keep polling a pending code until its deadline. Retry other reads only once.
+        if (pending || failures === 0) {
+          const delay = followUpDelays[Math.min(failures++, followUpDelays.length - 1)];
+          timer = window.setTimeout(load, delay);
+        }
       }
     }
     void load();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [busy, pairing, refresh]);
+  }, [busy, pending, refresh]);
 
   useEffect(() => {
-    if (!pairing) return;
-    const delay = Date.parse(pairing.connection.expires_at) - Date.now();
+    if (!pending) return;
+    const delay = Date.parse(pending.expires_at) - Date.now();
     const timer = window.setTimeout(() => setPairing(undefined), delay);
     return () => window.clearTimeout(timer);
-  }, [pairing]);
+  }, [pending]);
 
   async function change(id?: string) {
     setBusy(true);
@@ -112,15 +123,18 @@ export function DesktopAppSettings() {
 
   async function copy() {
     if (!pairing?.code) return;
+    setMessage("");
+    let copyFeedback: string;
     try {
       await navigator.clipboard.writeText(pairing.code);
-      setMessage("Desktop code copied.");
+      copyFeedback = "Desktop code copied.";
     } catch {
-      setMessage("Select and copy the code.");
+      copyFeedback = "Select and copy the code.";
     }
+    setPairing(current => current === pairing ? { ...current, copyFeedback } : current);
   }
 
-  const status = typeof message === "string" ? message :
+  const status = typeof message === "string" ? message || pairing?.copyFeedback :
     connections.some(item => item.id === message.pairedId) ? "Desktop app connected." : "Desktop app disconnected.";
 
   return (
