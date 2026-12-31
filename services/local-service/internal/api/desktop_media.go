@@ -96,7 +96,11 @@ func (s *Server) desktopProcessFile(w http.ResponseWriter, r *http.Request, gran
 		limit = localmodels.MaxProcessingAudioBytes
 	}
 	var file desktopMediaFile
-	if !desktopJSON(w, r, desktopFileJSONLimit(limit), &file) {
+	valid := desktopUploadJSON(w, r, grant, desktopFileJSONLimit(limit), &file)
+	if !desktopRequestActive(w, r, grant) {
+		return
+	}
+	if !valid {
 		writeError(w, 400, "invalid_file", "Send one file and its name within the size limit.")
 		return
 	}
@@ -114,7 +118,7 @@ func (s *Server) desktopProcessFile(w http.ResponseWriter, r *http.Request, gran
 		return
 	}
 	result, err := service.ProcessLocalFile(r.Context(), file.Model, input, file.Language)
-	desktopToolReply(w, r, grant, map[string]string{"text": result.Text}, err)
+	s.desktopToolReply(w, r, grant, file.Model, capability, map[string]string{"text": result.Text}, err)
 }
 
 func (s *Server) desktopImage(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant) {
@@ -122,7 +126,11 @@ func (s *Server) desktopImage(w http.ResponseWriter, r *http.Request, grant loca
 		Model  string `json:"model_id"`
 		Prompt string `json:"prompt"`
 	}
-	if !desktopJSON(w, r, 16<<10, &input) || strings.TrimSpace(input.Prompt) == "" || strings.ContainsRune(input.Prompt, 0) || utf8.RuneCountInString(input.Prompt) > 1000 {
+	valid := desktopUploadJSON(w, r, grant, 16<<10, &input)
+	if !desktopRequestActive(w, r, grant) {
+		return
+	}
+	if !valid || strings.TrimSpace(input.Prompt) == "" || strings.ContainsRune(input.Prompt, 0) || utf8.RuneCountInString(input.Prompt) > 1000 {
 		writeError(w, 400, "invalid_prompt", "Enter an image description of up to 1,000 characters.")
 		return
 	}
@@ -137,16 +145,5 @@ func (s *Server) desktopImage(w http.ResponseWriter, r *http.Request, grant loca
 		return
 	}
 	png, err := service.GenerateLocalImage(r.Context(), input.Model, input.Prompt)
-	desktopToolReply(w, r, grant, map[string][]byte{"png_base64": png}, err)
-}
-
-func desktopToolReply(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant, result any, err error) {
-	if !desktopRequestActive(w, r, grant) {
-		return
-	}
-	if err != nil {
-		writeError(w, 502, "processing_failed", "The local model could not process this input.")
-		return
-	}
-	writeJSON(w, 200, result)
+	s.desktopToolReply(w, r, grant, input.Model, "image", map[string][]byte{"png_base64": png}, err)
 }

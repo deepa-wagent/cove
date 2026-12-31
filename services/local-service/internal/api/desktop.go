@@ -43,6 +43,23 @@ func desktopJSON(w http.ResponseWriter, r *http.Request, limit int64, dst any) b
 	return d.Decode(dst) == nil && d.Decode(new(any)) == io.EOF
 }
 
+// Canceling a request context alone does not interrupt net/http's body read.
+// Limit the deadline callback to the upload and join it before using w again.
+func desktopUploadJSON(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant, limit int64, dst any) bool {
+	controller := http.NewResponseController(w)
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(grant.Context, func() {
+		_ = controller.SetReadDeadline(time.Now())
+		close(interrupted)
+	})
+	valid := desktopJSON(w, r, limit, dst)
+	if !stop() {
+		<-interrupted
+		w.Header().Set("Connection", "close")
+	}
+	return valid
+}
+
 func (s *Server) desktopIssue(w http.ResponseWriter, r *http.Request) {
 	listener, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
 	if !ok || !listener.IP.IsLoopback() || r.Host != listener.String() {
@@ -104,7 +121,9 @@ func (s *Server) desktopHandler() http.Handler {
 		writeJSON(w, 201, reply)
 	})
 	mux.HandleFunc("POST "+desktopPrefix+"confirm", func(w http.ResponseWriter, r *http.Request) {
-		if r.ContentLength != 0 {
+		// A chunked request has unknown length even when its body is empty.
+		var first [1]byte
+		if _, err := io.ReadFull(r.Body, first[:]); err != io.EOF {
 			writeError(w, 400, "invalid_request", "Send a confirmation with an empty body.")
 			return
 		}
@@ -173,7 +192,7 @@ func desktopDisconnected(w http.ResponseWriter) {
 // cancellation so a revoked grant always gets a 401 before the stream starts.
 func desktopRequestActive(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant) bool {
 	active := r.Context().Err() == nil
-	if grant.Context.Err() != nil {
+	if grant.Err() != nil {
 		desktopDisconnected(w)
 		return false
 	}
@@ -202,7 +221,11 @@ func (s *Server) desktopGenerate(w http.ResponseWriter, r *http.Request, grant l
 	}
 	// Allow two six-byte JSON escapes per code point plus the model and envelope.
 	const promptLimit = 12000
-	if !desktopJSON(w, r, 12*promptLimit+1024, &in) || strings.TrimSpace(in.Prompt) == "" || utf8.RuneCountInString(in.Prompt) > promptLimit {
+	valid := desktopUploadJSON(w, r, grant, 12*promptLimit+1024, &in)
+	if !desktopRequestActive(w, r, grant) {
+		return
+	}
+	if !valid || strings.TrimSpace(in.Prompt) == "" || utf8.RuneCountInString(in.Prompt) > promptLimit {
 		writeError(w, 400, "invalid_prompt", "Enter a prompt of up to 12,000 characters.")
 		return
 	}
@@ -238,7 +261,7 @@ func (s *Server) desktopGenerate(w http.ResponseWriter, r *http.Request, grant l
 		return controller.Flush()
 	}
 	send := func(event any) error {
-		if err := grant.Context.Err(); err != nil {
+		if err := grant.Err(); err != nil {
 			return err
 		}
 		if err := r.Context().Err(); err != nil {
@@ -256,7 +279,7 @@ func (s *Server) desktopGenerate(w http.ResponseWriter, r *http.Request, grant l
 	}
 	// The status line is already committed. Revocation also cancels the
 	// request context, but the peer can still receive a terminal error.
-	if err != nil && grant.Context.Err() != nil {
+	if err != nil && grant.Err() != nil {
 		_ = writeEvent(map[string]string{"type": "error", "code": "disconnected"})
 	}
 }

@@ -17,6 +17,14 @@ type desktopSearchFixture struct {
 	desktopTestChat
 	calls        int
 	beforeReturn func()
+	removed      bool
+}
+
+func (f *desktopSearchFixture) LocalModels() ([]localmodels.Status, error) {
+	if f.removed {
+		return nil, nil
+	}
+	return f.desktopTestChat.LocalModels()
 }
 
 func (f *desktopSearchFixture) SearchDesktopDocument(ctx context.Context, model string, file documents.Input, query string) (retrieval.Results, error) {
@@ -92,6 +100,11 @@ func TestDesktopSearchPermissionInputAndResponse(t *testing.T) {
 	}
 	post(authorized, strings.Replace(payload, "notes.PDF", "unreadable.txt", 1), 502)
 	post(authorized, strings.Replace(payload, "notes.PDF", "bad.md", 1), 400)
+	f.beforeReturn = func() { f.removed = true }
+	if body := post(authorized, strings.Replace(payload, "notes.PDF", "unreadable.txt", 1), 422); !strings.Contains(body, `"code":"model_unavailable"`) {
+		t.Fatal("expected a missing model error when the embedding model disappeared during search")
+	}
+	f.removed = false
 	for _, name := range []string{"bad.md", "notes.PDF"} {
 		token := pair("search")
 		grant, ok := s.desktopAccess.Authorize(token)

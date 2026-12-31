@@ -12,7 +12,10 @@ helps the user find a connection. It does not authenticate the app binary.
 Give the code only to a trusted app. The first holder can redeem it once
 within five minutes. Each grant lasts up to twelve hours, expires on Local
 Service restart and supports one active request at a time. At most eight
-connections can be active or awaiting pairing at once.
+connections can be active or awaiting pairing at once. Time asleep counts
+toward every deadline. On wake, Cove checks the displayed expiry before
+accepting work or sending more output, and cancels expired work even when
+the client is still uploading or the model has not produced a response.
 
 The code carries a version, the current IPv4 loopback listener port and a
 random secret. The native client uses only that port on 127.0.0.1 and
@@ -66,17 +69,21 @@ operation slot across text and tools.
 lists its `id`, `name` and `capability`. A granted tool can have no installed
 model. All tool requests use the same headers as generation. Unapproved
 operations return 403 before media decoding. A model from the wrong family
-or one that is no longer ready returns 422. Worker failures return a generic
-error without a path or the worker's diagnostics.
+or one that is no longer ready returns 422, including when removal interrupts
+a queued request. If Cove cannot read the model inventory, it returns 503.
+Other worker failures return 502 without paths or worker diagnostics.
 
 File operations receive `model_id`, a basename in `name` and caller-supplied
 bytes in `data_base64`. The Swift client sends just a format hint such as
 `input.pdf`. The desktop API cannot request a path, a library ID or a URL.
 
-- `POST ocr` reads a PNG, JPEG or PDF of up to 4 MiB and returns `text`.
-- `POST transcribe` accepts up to 16 MiB and five minutes of audio. Optional
-  `language` is empty for automatic detection or one of `en`, `zh` and `ja`.
-  The response contains `text`.
+- `POST ocr` reads one PNG, JPEG or PDF of up to 4 MiB and returns up to
+  60,000 recognized characters in `text`. Images must have at most 8,192 pixels
+  on each side and 16,777,216 pixels in total. PDFs may have up to 50 pages.
+- `POST transcribe` accepts one `.wav`, `.m4a`, `.mp3`, `.aac`, `.aiff`, `.caf`
+  or `.flac` file of up to 16 MiB and five minutes. Set `language` to `en`,
+  `zh` or `ja`, or leave it empty for automatic detection. The response
+  contains up to 60,000 characters in `text`.
 - `POST image` takes `model_id` and a `prompt` of up to 1,000 characters
   and returns `png_base64`.
 - `POST search` also takes a `query` of up to 400 characters. It searches one

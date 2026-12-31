@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 	"time"
@@ -308,13 +309,62 @@ func TestDesktopRevokedDuringModelLookup(t *testing.T) {
 	}
 }
 
+func TestDesktopRevokeDuringUpload(t *testing.T) {
+	server := NewServer(Config{Chat: &desktopTestChat{}})
+	host := httptest.NewServer(server.Handler())
+	defer host.Close()
+	info, code, err := server.desktopAccess.Issue("Writer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.desktopAccess.Revoke(info.ID)
+	token, ok := server.desktopAccess.Redeem(code)
+	if !ok {
+		t.Fatal("pairing failed")
+	}
+	// The server sends Continue when it starts reading the admitted request.
+	// Leave the upload open until the service acknowledges revocation.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		Got100Continue: func() { server.desktopAccess.Revoke(info.ID) },
+	})
+	body, writer := io.Pipe()
+	defer writer.Close()
+	stop := context.AfterFunc(ctx, func() { writer.Close() })
+	defer stop()
+	r, err := http.NewRequestWithContext(ctx, "POST", host.URL+desktopPrefix+"generate", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("X-Cove-Desktop", "1")
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Expect", "100-continue")
+	res, err := host.Client().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var result ErrorEnvelope
+	if res.StatusCode != 401 || json.NewDecoder(res.Body).Decode(&result) != nil || result.Error.Code != "disconnected" {
+		t.Fatalf("expected disconnection during upload, got %d", res.StatusCode)
+	}
+}
+
 func TestDesktopPairConfirmation(t *testing.T) {
 	server := NewServer(Config{Chat: &desktopTestChat{}})
 	host := httptest.NewServer(server.Handler())
 	defer host.Close()
+	chunked := false
 	call := func(method, route, token, body, confirmation string, want int) []byte {
 		t.Helper()
-		r, err := http.NewRequestWithContext(t.Context(), method, host.URL+desktopPrefix+route, strings.NewReader(body))
+		var payload io.Reader = strings.NewReader(body)
+		if chunked && route == "confirm" {
+			// A streaming client may send an empty chunked request.
+			payload = io.NopCloser(payload)
+		}
+		r, err := http.NewRequestWithContext(t.Context(), method, host.URL+desktopPrefix+route, payload)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,6 +424,8 @@ func TestDesktopPairConfirmation(t *testing.T) {
 		call("POST", route, token, "{}", "", 401)
 	}
 	call("POST", "confirm", token, "", "", 204)
+	chunked = true
+	call("POST", "confirm", token, "{}", "", 400)
 	call("POST", "confirm", token, "", "", 204)
 	call("GET", "models", token, "", "", 200)
 	call("GET", "tools", token, "", "", 200)

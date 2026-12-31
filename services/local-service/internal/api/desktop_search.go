@@ -32,7 +32,11 @@ func (s *Server) desktopSearch(w http.ResponseWriter, r *http.Request, grant loc
 		Data  string `json:"data_base64"`
 		Query string `json:"query"`
 	}
-	if !desktopJSON(w, r, desktopFileJSONLimit(documents.MaxFileBytes), &in) || !desktopFilename(in.Name) || strings.TrimSpace(in.Query) == "" || utf8.RuneCountInString(in.Query) > 400 || strings.ContainsRune(in.Query, 0) {
+	valid := desktopUploadJSON(w, r, grant, desktopFileJSONLimit(documents.MaxFileBytes), &in)
+	if !desktopRequestActive(w, r, grant) {
+		return
+	}
+	if !valid || !desktopFilename(in.Name) || strings.TrimSpace(in.Query) == "" || utf8.RuneCountInString(in.Query) > 400 || strings.ContainsRune(in.Query, 0) {
 		writeError(w, 400, "invalid_request", "Send one document and a query of up to 400 characters.")
 		return
 	}
@@ -77,5 +81,5 @@ func (s *Server) desktopSearch(w http.ResponseWriter, r *http.Request, grant loc
 		}
 		matches = append(matches, item)
 	}
-	desktopToolReply(w, r, grant, map[string][]desktopMatch{"matches": matches}, err)
+	s.desktopToolReply(w, r, grant, in.Model, "search", map[string][]desktopMatch{"matches": matches}, err)
 }

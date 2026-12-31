@@ -66,6 +66,58 @@ func TestDesktopPairingLifecycle(t *testing.T) {
 	}
 }
 
+func TestDesktopExpiryFollowsWallTimeDuringWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		access := NewDesktopAccess(func() time.Time {
+			now := time.Now()
+			if now.Sub(start) >= time.Second {
+				return now.Add(desktopGrantTTL)
+			}
+			return now
+		})
+		checkExpiry := func(ttl time.Duration) {
+			t.Helper()
+			items := access.Connections()
+			want := start.Round(0).Add(ttl)
+			if len(items) != 1 || items[0].ExpiresAt != want {
+				t.Fatal("expiry must be a wall-clock timestamp")
+			}
+		}
+		info, code, err := access.Issue("Writer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer access.Revoke(info.ID)
+		checkExpiry(DesktopPairingTTL)
+		token, ok := access.RedeemForConfirmation(code)
+		if !ok {
+			t.Fatal("could not start pairing")
+		}
+		checkExpiry(desktopConfirmationTTL)
+		if !access.Confirm(token) {
+			t.Fatal("could not confirm pairing")
+		}
+		checkExpiry(desktopGrantTTL)
+		grant, ok := access.Authorize(token)
+		if !ok {
+			t.Fatal("could not authorize grant")
+		}
+		finish, ok := grant.Begin(t.Context())
+		if !ok {
+			t.Fatal("could not begin operation")
+		}
+		defer finish()
+		synctest.Wait()
+		// Simulate waking after the displayed expiry without a new API request.
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if grant.Context.Err() == nil {
+			t.Fatal("in-flight work continued past the wall-clock deadline")
+		}
+	})
+}
+
 func TestDesktopGrantScopesAreImmutable(t *testing.T) {
 	a := NewDesktopAccess(nil)
 	requested := []string{"ocr"}

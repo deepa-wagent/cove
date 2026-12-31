@@ -19,10 +19,15 @@ type desktopMediaChat struct {
 	model, language, prompt string
 	file                    documents.Input
 	fail                    error
-	revoke                  context.CancelFunc
+	beforeReturn            func()
+	removed                 string
+	inventoryErr            error
 }
 
-func (*desktopMediaChat) LocalModels() ([]localmodels.Status, error) {
+func (c *desktopMediaChat) LocalModels() ([]localmodels.Status, error) {
+	if c.inventoryErr != nil {
+		return nil, c.inventoryErr
+	}
 	var inventory []localmodels.Status
 	for _, id := range []string{
 		localmodels.OCRModelID, localmodels.WhisperSmallID, localmodels.SDTurboID,
@@ -33,7 +38,7 @@ func (*desktopMediaChat) LocalModels() ([]localmodels.Status, error) {
 			return nil, err
 		}
 		status := localmodels.Status{Model: model, State: "installed", RuntimeReady: id != localmodels.PixelPartyXLID}
-		if id == "whisper-tiny" {
+		if id == "whisper-tiny" || id == c.removed {
 			status.State = "not_installed"
 		}
 		inventory = append(inventory, status)
@@ -44,8 +49,8 @@ func (*desktopMediaChat) LocalModels() ([]localmodels.Status, error) {
 func (c *desktopMediaChat) ProcessLocalFile(_ context.Context, model string, input documents.Input, language string) (localmodels.Processed, error) {
 	c.calls++
 	c.file, c.model, c.language = input, model, language
-	if c.revoke != nil {
-		c.revoke()
+	if c.beforeReturn != nil {
+		c.beforeReturn()
 	}
 	return localmodels.Processed{Text: "Recognized", Pages: []string{"excluded"}}, c.fail
 }
@@ -53,8 +58,8 @@ func (c *desktopMediaChat) ProcessLocalFile(_ context.Context, model string, inp
 func (c *desktopMediaChat) GenerateLocalImage(_ context.Context, model, prompt string) ([]byte, error) {
 	c.calls++
 	c.model, c.prompt = model, prompt
-	if c.revoke != nil {
-		c.revoke()
+	if c.beforeReturn != nil {
+		c.beforeReturn()
 	}
 	return []byte("PNG"), c.fail
 }
@@ -66,9 +71,7 @@ func TestDesktopMedia(t *testing.T) {
 
 	worker := &desktopMediaChat{}
 	server := NewServer(Config{Chat: worker})
-	grantCtx, revoke := context.WithCancel(t.Context())
-	defer revoke()
-	request := func(handler desktopHandlerFunc, body string, want int) string {
+	requestWithGrant := func(grantCtx context.Context, handler desktopHandlerFunc, body string, want int) string {
 		t.Helper()
 		r := httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -78,6 +81,10 @@ func TestDesktopMedia(t *testing.T) {
 			t.Fatalf("status %d, expected %d", w.Code, want)
 		}
 		return strings.TrimSpace(w.Body.String())
+	}
+	request := func(handler desktopHandlerFunc, body string, want int) string {
+		t.Helper()
+		return requestWithGrant(t.Context(), handler, body, want)
 	}
 	request(server.desktopOCR, strings.Replace(ocr, "Receipt.PNG", "../photo.png", 1), 400)
 	request(server.desktopOCR, strings.Replace(ocr, "YWJj", "?", 1), 400)
@@ -123,6 +130,11 @@ func TestDesktopMedia(t *testing.T) {
 	if result := request(server.desktopOCR, ocr, 502); strings.Contains(result, "private") || strings.Contains(result, "Recognized") {
 		t.Fatal("worker error exposed private information")
 	}
+	worker.beforeReturn = func() { worker.inventoryErr = errors.New("private inventory error") }
+	if result := request(server.desktopOCR, ocr, 503); strings.Contains(result, "private") || !strings.Contains(result, `"code":"unavailable"`) {
+		t.Fatal("expected a generic inventory error")
+	}
+	worker.inventoryErr = nil
 	for _, tc := range []struct {
 		handler desktopHandlerFunc
 		body    string
@@ -132,9 +144,16 @@ func TestDesktopMedia(t *testing.T) {
 		{server.desktopTranscribe, speech, context.Canceled},
 		{server.desktopImage, image, nil},
 	} {
+		worker.fail = errors.New("private worker error")
+		worker.beforeReturn = func() { worker.removed = worker.model }
+		if result := request(tc.handler, tc.body, 422); !strings.Contains(result, `"code":"model_unavailable"`) || strings.Contains(result, "private") {
+			t.Fatal("expected model removal to be reported after a failed media operation")
+		}
+		worker.removed = ""
 		worker.fail = tc.err
-		grantCtx, worker.revoke = context.WithCancel(t.Context())
-		result := request(tc.handler, tc.body, 401)
+		grantCtx, cancel := context.WithCancel(t.Context())
+		worker.beforeReturn = cancel
+		result := requestWithGrant(grantCtx, tc.handler, tc.body, 401)
 		if !strings.Contains(result, `"code":"disconnected"`) || strings.Contains(result, "Recognized") || strings.Contains(result, "UE5H") {
 			t.Fatal("expected a disconnection error without media output")
 		}
@@ -142,17 +161,18 @@ func TestDesktopMedia(t *testing.T) {
 }
 
 func TestDesktopToolCancellation(t *testing.T) {
+	server := NewServer(Config{Chat: &desktopMediaChat{}})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
 	w := httptest.NewRecorder()
-	desktopToolReply(w, r, localsecurity.DesktopGrant{Context: t.Context()}, "ignored", ctx.Err())
+	server.desktopToolReply(w, r, localsecurity.DesktopGrant{Context: t.Context()}, localmodels.OCRModelID, "ocr", "ignored", ctx.Err())
 	if w.Body.Len() != 0 {
 		t.Fatal("unexpected response after client cancellation")
 	}
 
 	w = httptest.NewRecorder()
-	desktopToolReply(w, r, localsecurity.DesktopGrant{Context: ctx}, "ignored", ctx.Err())
+	server.desktopToolReply(w, r, localsecurity.DesktopGrant{Context: ctx}, localmodels.OCRModelID, "ocr", "ignored", ctx.Err())
 	if w.Code != 401 || !strings.Contains(w.Body.String(), `"code":"disconnected"`) {
 		t.Fatal("request cancellation masked grant revocation")
 	}

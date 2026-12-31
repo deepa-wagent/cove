@@ -79,11 +79,29 @@ func (s *Server) requireDesktopModel(w http.ResponseWriter, r *http.Request, gra
 	if !desktopRequestActive(w, r, grant) {
 		return false
 	}
-	if err != nil || !slices.ContainsFunc(options, func(m desktopToolModel) bool { return m.ID == id }) {
+	if err != nil {
+		writeError(w, 503, "unavailable", "Could not read installed tools.")
+		return false
+	}
+	if !slices.ContainsFunc(options, func(m desktopToolModel) bool { return m.ID == id }) {
 		writeError(w, 422, "model_unavailable", "Select an installed local model for this tool.")
 		return false
 	}
 	return true
+}
+
+func (s *Server) desktopToolReply(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant, id, capability string, result any, err error) {
+	if !desktopRequestActive(w, r, grant) {
+		return
+	}
+	if err != nil {
+		// A model can be removed while parsing a document or waiting for the runtime.
+		if s.requireDesktopModel(w, r, grant, id, capability) {
+			writeError(w, 502, "processing_failed", "The local model could not process this input.")
+		}
+		return
+	}
+	writeJSON(w, 200, result)
 }
 
 func (s *Server) desktopTools(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant) {

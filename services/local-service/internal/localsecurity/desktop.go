@@ -46,6 +46,37 @@ type DesktopGrant struct {
 	ID           string
 	Context      context.Context
 	slot         *desktopSlot
+	clock        Clock
+	expiresAt    time.Time
+	cancel       context.CancelFunc
+}
+
+// Err checks the displayed deadline before admitting work or sending output.
+// On macOS a monotonic timer can pause while the machine sleeps.
+func (g DesktopGrant) Err() error {
+	if g.clock != nil && !g.clock().Before(g.expiresAt) {
+		g.cancel()
+	}
+	return g.Context.Err()
+}
+
+// Check for sleep during a stalled upload, queued request or quiet model.
+// Idle grants have no polling work and are checked on the next access.
+func (g DesktopGrant) watchExpiry(finished <-chan struct{}) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-finished:
+			return
+		case <-g.Context.Done():
+			return
+		case <-ticker.C:
+			if g.Err() != nil {
+				return
+			}
+		}
+	}
 }
 
 // A grant admits one model operation at a time. The client can close a
@@ -100,11 +131,12 @@ func (g DesktopGrant) Begin(ctx context.Context) (finish func(), ok bool) {
 	if s.last != nil && !s.last.available(ctx) {
 		return nil, false
 	}
-	if ctx.Err() != nil || g.Context.Err() != nil {
+	if ctx.Err() != nil || g.Err() != nil {
 		return nil, false
 	}
 	run := &desktopRun{canceled: ctx.Done(), finished: make(chan struct{})}
 	s.last = run
+	go g.watchExpiry(run.finished)
 	return func() {
 		run.interrupted = ctx.Err() != nil
 		close(run.finished)
@@ -121,7 +153,8 @@ func NewDesktopAccess(clock Clock) *DesktopAccess {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &DesktopAccess{clock: clock}
+	// Use the same wall time for every comparison and for Settings timestamps.
+	return &DesktopAccess{clock: func() time.Time { return clock().Round(0) }}
 }
 
 func (a *DesktopAccess) removeLocked(id string) {
@@ -268,5 +301,8 @@ func (a *DesktopAccess) Authorize(token string) (DesktopGrant, bool) {
 	if e == nil || e.Pending {
 		return DesktopGrant{}, false
 	}
-	return DesktopGrant{Capabilities: slices.Clone(e.Capabilities), ID: e.ID, Context: e.ctx, slot: e.slot}, true
+	return DesktopGrant{
+		Capabilities: slices.Clone(e.Capabilities), ID: e.ID, Context: e.ctx, slot: e.slot,
+		clock: a.clock, expiresAt: e.ExpiresAt, cancel: e.cancel,
+	}, true
 }
