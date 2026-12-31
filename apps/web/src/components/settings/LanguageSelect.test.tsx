@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { chooseOption, setupControlTests } from "@/test/control-helpers";
@@ -35,8 +35,8 @@ test("language saves immediately without submitting drafts and survives theme an
   const field = screen.getByRole("combobox", { name: "Language" });
   await chooseOption(user, field, "\u7b80\u4f53\u4e2d\u6587");
   expect(save).toHaveBeenCalledExactlyOnceWith({ ...initial, locale: "zh" });
+  await waitFor(() => expect(document.documentElement.lang).toBe("zh"));
   const copy = applicationMessages("zh");
-  expect(document.documentElement.lang).toBe("zh");
   expect(screen.getByRole("combobox", { name: copy.language })).toBe(field);
   expect(prompt).toHaveProperty("value", "Unsent");
   await user.click(screen.getByRole("button", { name: copy.dark }));
@@ -44,16 +44,16 @@ test("language saves immediately without submitting drafts and survives theme an
   await user.click(screen.getByRole("button", { name: copy.saveSettings }));
   expect(save).toHaveBeenLastCalledWith({ ...initial, locale: "zh", theme: "dark", system_prompt: "Unsent" });
   await chooseOption(user, field, "\u65e5\u672c\u8a9e");
-  expect(document.documentElement.lang).toBe("ja");
+  await waitFor(() => expect(document.documentElement.lang).toBe("ja"));
   await chooseOption(user, field, "English");
-  expect(document.documentElement.lang).toBe("en");
+  await waitFor(() => expect(document.documentElement.lang).toBe("en"));
   const language = vi.spyOn(navigator, "language", "get").mockReturnValue("ja-JP");
   await chooseOption(user, field, "Follow system");
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ locale: "system" }));
-  expect(document.documentElement.lang).toBe("ja");
+  await waitFor(() => expect(document.documentElement.lang).toBe("ja"));
   language.mockReturnValue("zh-CN");
   act(() => { window.dispatchEvent(new Event("languagechange")); });
-  expect(document.documentElement.lang).toBe("zh");
+  await waitFor(() => expect(document.documentElement.lang).toBe("zh"));
 });
 
 test("failed language saves retain the previous selection and report the failure", async () => {

@@ -4,7 +4,6 @@ import {
   hasComposerCard,
   prepareComposerCard,
 } from "@/lib/chat/interactive-context";
-import { ProjectContextUsage } from "./ProjectContextUsage";
 import { useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { usePreviewGenerationContext } from "@/api/hooks/useGenerations";
@@ -16,6 +15,10 @@ import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import { Layers, ListFilter } from "lucide-react";
 
+const ProjectContextUsage = lazyPanel(
+  "context usage",
+  async () => (await import("./ProjectContextUsage")).ProjectContextUsage,
+);
 const SmartContext = lazyPanel(
   "context estimate",
   async () => (await import("../studio/SmartContext")).SmartContext,

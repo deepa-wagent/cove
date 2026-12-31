@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type { LocalePreference } from "@cove/api-contract";
-import { applicationMessages, englishConversationCopy, resolveLanguage } from "./index";
+import { applicationMessages, englishConversationCopy, loadApplicationMessages, resolveLanguage } from "./index";
 
 export const ApplicationCopyContext = createContext(englishConversationCopy);
 export const useApplicationCopy = () => useContext(ApplicationCopyContext);
@@ -16,8 +16,16 @@ export function useWorkspaceCopy(preference: LocalePreference) {
     () => resolveLanguage(preference),
     () => resolveLanguage(preference),
   );
+  const [copy, setCopy] = useState(() => applicationMessages(language));
   useEffect(() => {
-    document.documentElement.lang = language;
+    let current = true;
+    function apply(next: typeof copy) {
+      if (!current) return;
+      document.documentElement.lang = next === englishConversationCopy ? "en" : language;
+      setCopy(next);
+    }
+    void loadApplicationMessages(language).then(apply, () => apply(englishConversationCopy));
+    return () => { current = false; };
   }, [language]);
-  return applicationMessages(language);
+  return copy;
 }

@@ -1,6 +1,4 @@
 import type { LocalePreference } from "@cove/api-contract";
-import zh from "./zh.json";
-import ja from "./ja.json";
 
 const messages = {
   close: "Close",
@@ -518,11 +516,7 @@ export type ApplicationCopy = { [Key in keyof typeof messages]: string };
 
 export const englishConversationCopy: ApplicationCopy = messages;
 type Language = Exclude<LocalePreference, "system">;
-const catalogs: Record<Language, ApplicationCopy> = {
-  en: messages,
-  zh: { ...messages, ...zh },
-  ja: { ...messages, ...ja },
-};
+const catalogs: Partial<Record<Language, ApplicationCopy>> = { en: messages };
 
 export function resolveLanguage(preference: LocalePreference): Language {
   const language = preference === "system"
@@ -532,5 +526,16 @@ export function resolveLanguage(preference: LocalePreference): Language {
 }
 
 export function applicationMessages(preference: LocalePreference = "en"): ApplicationCopy {
-  return catalogs[resolveLanguage(preference)];
+  return catalogs[resolveLanguage(preference)] ?? messages;
+}
+
+// Only load the selected translation from the bundled web assets.
+export async function loadApplicationMessages(language: Language): Promise<ApplicationCopy> {
+  if (language === "en") return messages;
+  const cached = catalogs[language];
+  if (cached) return cached;
+  const translation = language === "zh"
+    ? (await import("./zh.json")).default
+    : (await import("./ja.json")).default;
+  return catalogs[language] ??= { ...messages, ...translation };
 }
