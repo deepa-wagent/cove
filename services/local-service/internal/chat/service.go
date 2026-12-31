@@ -214,7 +214,8 @@ type Service struct {
 	timeout        time.Duration
 	settings       persistence.SettingsStore
 
-	debateAdmissionClosed bool // guarded by startMu
+	debateAdmissionClosed    bool // guarded by startMu
+	transientAdmissionClosed bool // guarded by startMu, shared by app tasks, predictions and local exchanges
 }
 
 type activeGeneration struct {

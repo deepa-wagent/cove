@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+import { setupControlTests } from "@/test/control-helpers";
+import { desktopConnections, pairDesktopApp, revokeDesktopApp, type DesktopConnection } from "@/api/desktop-connections";
+import { DesktopAppSettings } from "./DesktopAppSettings";
+
+vi.mock("@/api/desktop-connections", () => ({
+  desktopConnections: vi.fn(), pairDesktopApp: vi.fn(), revokeDesktopApp: vi.fn(),
+}));
+
+setupControlTests();
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+test("the desktop code disappears on pairing and the user can revoke a single connection", async () => {
+  const user = userEvent.setup();
+  const item = { id: "a", label: "Draft", expires_at: new Date(Date.now() + 300000).toISOString(), pending: true };
+  vi.mocked(desktopConnections).mockResolvedValue([]);
+  vi.mocked(pairDesktopApp).mockImplementation(async () => {
+    vi.mocked(desktopConnections).mockResolvedValue([item]);
+    return { connection: item, code: "example-code" };
+  });
+  vi.mocked(revokeDesktopApp).mockImplementation(async () => {
+    vi.mocked(desktopConnections).mockResolvedValue([]);
+  });
+  render(<DesktopAppSettings />);
+  const create = screen.getByRole("button", { name: "Create desktop code" });
+  expect(create).toHaveProperty("disabled", true);
+  await user.type(screen.getByLabelText("Connection name"), " Draft ");
+  await user.click(create);
+  expect(pairDesktopApp).toHaveBeenCalledWith("Draft", []);
+  expect(await screen.findByText("Local chat")).toBeTruthy();
+  expect(await screen.findByLabelText("Desktop pairing code")).toHaveProperty("value", "example-code");
+  await user.click(screen.getByRole("button", { name: "Copy desktop code" }));
+  expect(await navigator.clipboard.readText()).toBe("example-code");
+  vi.mocked(desktopConnections).mockResolvedValue([{ ...item, pending: false }]);
+  await user.click(screen.getByRole("button", { name: "Refresh connections" }));
+  await screen.findByText("Desktop app connected.");
+  expect(screen.queryByLabelText("Desktop pairing code")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Revoke Draft" }));
+  expect(revokeDesktopApp).toHaveBeenCalledWith("a");
+  await waitFor(() => expect(screen.queryByText("Draft")).toBeNull());
+});
+
+test("tools are independent, shown per grant and cleared for the next app", async () => {
+  const user = userEvent.setup();
+  const expires_at = new Date(Date.now() + 300000).toISOString();
+  const other: DesktopConnection = { id: "a", label: "Reader", expires_at, pending: false, capabilities: ["search", "image"] };
+  const draft: DesktopConnection = { id: "b", label: "Draft", expires_at, pending: true, capabilities: ["ocr", "transcribe"] };
+  vi.mocked(desktopConnections).mockResolvedValue([other]);
+  vi.mocked(pairDesktopApp).mockImplementation(async () => {
+    vi.mocked(desktopConnections).mockResolvedValue([other, draft]);
+    return { connection: draft, code: "new-code" };
+  });
+  render(<DesktopAppSettings />);
+  await screen.findByText("Local chat · Document search · Image generation");
+  const unchecked = () => {
+    expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(4);
+  };
+  unchecked();
+  await user.click(screen.getByRole("checkbox", { name: "Text recognition (OCR)" }));
+  await user.click(screen.getByRole("checkbox", { name: "Audio transcription" }));
+  const search = screen.getByRole("checkbox", { name: "Document search" });
+  await user.click(search);
+  await user.click(search);
+  await user.type(screen.getByLabelText("Connection name"), "Draft");
+  await user.click(screen.getByRole("button", { name: "Create desktop code" }));
+  expect(pairDesktopApp).toHaveBeenCalledWith("Draft", ["ocr", "transcribe"]);
+  await screen.findByText("Local chat · Text recognition (OCR) · Audio transcription");
+  vi.mocked(desktopConnections).mockResolvedValue([other, { ...draft, pending: false }]);
+  await user.click(screen.getByRole("button", { name: "Refresh connections" }));
+  await screen.findByText("Desktop app connected.");
+  unchecked();
+  expect(screen.getByLabelText("Connection name")).toHaveProperty("value", "");
+  expect(screen.getByText("Local chat · Document search · Image generation")).toBeTruthy();
+});
+
+test("an unsuccessful revoke keeps the connection available for retry", async () => {
+  vi.mocked(desktopConnections).mockResolvedValue([
+    { id: "b", label: "Test", pending: false, expires_at: new Date().toISOString() },
+  ]);
+  vi.mocked(revokeDesktopApp).mockRejectedValue(new Error("unavailable"));
+  render(<DesktopAppSettings />);
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke Test" }));
+  await screen.findByText("Could not revoke access. Try again.");
+  expect(screen.getByRole("button", { name: "Revoke Test" })).toHaveProperty("disabled", false);
+});
+
+async function showPendingCode() {
+  vi.useFakeTimers();
+  const item = { id: "app", label: "Draft", expires_at: new Date(Date.now() + 300000).toISOString(), pending: true };
+  vi.mocked(desktopConnections).mockResolvedValue([]);
+  vi.mocked(pairDesktopApp).mockImplementation(async () => {
+    vi.mocked(desktopConnections).mockResolvedValue([item]);
+    return { connection: item, code: "example-code" };
+  });
+  await act(async () => { render(<DesktopAppSettings />); });
+  fireEvent.change(screen.getByLabelText("Connection name"), { target: { value: "Draft" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create desktop code" })); });
+  expect(screen.getByLabelText("Desktop pairing code")).toBeTruthy();
+  return item;
+}
+
+test("a client that pairs and disconnects between polls does not report a pairing failure", async () => {
+  await showPendingCode();
+  vi.mocked(desktopConnections).mockResolvedValue([]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(screen.queryByLabelText("Desktop pairing code")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("This pairing code is no longer active.");
+});
+
+test("a short-lived connected client disappears on the next follow-up", async () => {
+  const item = await showPendingCode();
+  vi.mocked(desktopConnections).mockResolvedValue([{ ...item, pending: false }]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(screen.getByRole("status").textContent).toBe("Desktop app connected.");
+  vi.mocked(desktopConnections).mockResolvedValue([]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(screen.queryByText("Draft")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("Desktop app disconnected.");
+});
+
+test("active connections stop polling and refresh on focus to release the last slot", async () => {
+  vi.useFakeTimers();
+  const expires_at = new Date(Date.now() + 3600000).toISOString();
+  const clients = Array.from({ length: 8 }, (_, i) => ({ id: String(i), label: "Test " + i, pending: false, expires_at }));
+  vi.mocked(desktopConnections).mockResolvedValue(clients);
+  await act(async () => { render(<DesktopAppSettings />); });
+  fireEvent.change(screen.getByLabelText("Connection name"), { target: { value: "Draft" } });
+  const create = screen.getByRole("button", { name: "Create desktop code" });
+  expect(create).toHaveProperty("disabled", true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+  vi.mocked(desktopConnections).mockClear().mockResolvedValue(clients.slice(1));
+  await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+  expect(desktopConnections).not.toHaveBeenCalled();
+  await act(async () => { fireEvent(window, new Event("focus")); });
+  expect(screen.queryByText("Test 0")).toBeNull();
+  expect(create).toHaveProperty("disabled", false);
+});

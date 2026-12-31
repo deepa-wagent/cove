@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"strings"
 	"sync"
 
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
@@ -45,7 +43,7 @@ func (s *Service) StartAppTask(ctx context.Context, in AppTaskInput, authorize f
 		return persistence.AppTask{}, errors.New("model tasks unavailable")
 	}
 	check := func(w *appTaskWorker) (persistence.AppTask, error) {
-		if s.appTask.closed {
+		if s.transientAdmissionClosed {
 			return persistence.AppTask{}, context.Canceled
 		}
 		if in.ViewLifetime != nil {
@@ -171,61 +169,17 @@ func (s *Service) lockAppAdmission(in AppTaskInput) (*appTaskWorker, func()) {
 }
 
 func (s *Service) readAppCompletion(ctx context.Context, input provider.CompletionInput) (string, error) {
-	stream, err := s.provider.Stream(ctx, input)
-	if err != nil {
-		return "", err
-	}
-	defer stream.Close()
-	return readAppStream(ctx, stream, len(input.Tools) > 0)
+	return s.transientCompletion(ctx, input, transientOutput{tools: appProposal})
 }
 
-func readAppStream(ctx context.Context, stream provider.CompletionStream, allowTools bool) (string, error) {
-	var out strings.Builder
-	var calls provider.ToolCallAccumulator
-	for {
-		e, err := stream.Recv(ctx)
-		if err != nil {
-			return "", err
-		}
-		switch e.Type {
-		case provider.EventDelta:
-			if len(e.ToolCalls) > 0 {
-				if !allowTools {
-					return "", errors.New("unexpected model tool call")
-				}
-				if err := calls.Add(e.ToolCalls); err != nil {
-					return "", err
-				}
-			}
-			if e.Reset {
-				out.Reset()
-			}
-			if out.Len()+len(e.Delta) > 128<<10 {
-				return "", fmt.Errorf("app output exceeds limit")
-			}
-			out.WriteString(e.Delta)
-		case provider.EventCompleted:
-			pending, err := calls.Calls()
-			if err != nil {
-				return "", err
-			}
-			if len(pending) > 0 {
-				if len(pending) != 1 {
-					return "", errors.New("choose one action per proposal")
-				}
-				call := pending[0].Function
-				body, err := json.Marshal(struct {
-					Action string          `json:"action"`
-					Inputs json.RawMessage `json:"inputs"`
-				}{call.Name, json.RawMessage(call.Arguments)})
-				return string(body), err
-			}
-			if strings.TrimSpace(out.String()) == "" {
-				return "", errors.New("empty model output")
-			}
-			return out.String(), nil
-		case provider.EventFailed, provider.EventStopped:
-			return "", errors.New("model stopped")
-		}
+func appProposal(pending []provider.ToolCall) (string, error) {
+	if len(pending) != 1 {
+		return "", errors.New("choose one action per proposal")
 	}
+	call := pending[0].Function
+	body, err := json.Marshal(struct {
+		Action string          `json:"action"`
+		Inputs json.RawMessage `json:"inputs"`
+	}{call.Name, json.RawMessage(call.Arguments)})
+	return string(body), err
 }

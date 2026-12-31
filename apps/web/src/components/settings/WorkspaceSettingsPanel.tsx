@@ -1,3 +1,4 @@
+import { DesktopAppSettings } from "./DesktopAppSettings";
 import { ChromeExtensionSettings } from "./ChromeExtensionSettings";
 import { setAppSuggestionsPreference, useAppSuggestionsPreference } from "@/hooks/chat/use-app-suggestions-preference";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -275,6 +276,7 @@ export function WorkspaceSettingsPanel({
         </p>
       ) : null}
       <ChromeExtensionSettings />
+      <DesktopAppSettings />
     </section>
   );
 }

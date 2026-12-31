@@ -84,7 +84,7 @@ func (s *Service) PredictFollowUp(ctx context.Context, session, batchID string, 
 	s.startMu.Lock()
 	grant := s.predictions[input.ConversationID]
 	if grant == nil || grant.cancel != nil || grant.batch != batchID || grant.generation != input.GenerationID ||
-		grant.session != session || time.Now().After(grant.until) || s.appTask.closed {
+		grant.session != session || time.Now().After(grant.until) || s.transientAdmissionClosed {
 		s.startMu.Unlock()
 		return Prediction{}
 	}
@@ -156,7 +156,7 @@ func (s *Service) PredictFollowUp(ctx context.Context, session, batchID string, 
 	}
 	profile.Model = grant.profile.Model
 	s.startMu.Lock()
-	if s.predictions[input.ConversationID] != grant || s.appTask.closed || ctx.Err() != nil ||
+	if s.predictions[input.ConversationID] != grant || s.transientAdmissionClosed || ctx.Err() != nil ||
 		!s.predictionAllowed(ctx, session, batch, profile, messages) {
 		s.startMu.Unlock()
 		return Prediction{}
@@ -176,10 +176,10 @@ func (s *Service) PredictFollowUp(ctx context.Context, session, batchID string, 
 	s.exchanges.add(job)
 	s.startMu.Unlock()
 	defer s.exchanges.finish(job)
-	text, err := s.readAppCompletion(ctx, provider.CompletionInput{
+	text, err := s.transientCompletion(ctx, provider.CompletionInput{
 		Profile: profile, Secret: secret, Messages: messages, Speculative: true,
 		GenerationParameters: provider.GenerationParameters{MaxTokens: &limit},
-	})
+	}, transientOutput{})
 	if err != nil || ctx.Err() != nil {
 		return Prediction{}
 	}

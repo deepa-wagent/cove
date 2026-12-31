@@ -185,7 +185,7 @@ func run() error {
 		return err
 	}
 	chatService := chat.NewServiceWithSettings(chatStore, providerSetup, localmodels.RoutedProvider{Local: localModels, Remote: provider.NewHTTPAdapter(nil)}, store)
-	defer chatService.StopAppTask("", "")
+	defer chatService.ShutdownTransient()
 	chatService.SetLocalModels(localModels, store)
 	chatService.SetWebSourceNetwork(network)
 	speechDirectory := os.Getenv("COVE_SPEECH_RUNTIME")

@@ -10,7 +10,6 @@ import (
 type appTaskRegistry struct {
 	mu      sync.Mutex
 	workers map[string]*appTaskWorker
-	closed  bool // guarded by Service.startMu
 
 	// Library counts need a consistent view of the journal and pending results.
 	// Settlements use the read side so different instances can save concurrently.
@@ -117,15 +116,22 @@ func (s *Service) appUsesLocalModel(id string) bool {
 	return false
 }
 
-// Empty filters close admission at shutdown. Signal every matching worker
-// before waiting so that jobs queued on the same local resource also exit.
+// StopAppTask targets a single app or task. Preserve the legacy shutdown call
+// for clients that pass two empty filters.
 func (s *Service) StopAppTask(instance, id string) {
-	shutdown := instance == "" && id == ""
-	r := &s.appTask
-	s.startMu.Lock()
-	if shutdown {
-		r.closed = true
+	if instance == "" && id == "" {
+		s.ShutdownTransient()
+		return
 	}
+	s.startMu.Lock()
+	wait := s.cancelAppTasksLocked(instance, id)
+	s.startMu.Unlock()
+	wait()
+}
+
+// Called with startMu held. Wait for settlement only after releasing startMu.
+func (s *Service) cancelAppTasksLocked(instance, id string) func() {
+	r := &s.appTask
 	r.mu.Lock()
 	var owners []string
 	var running []<-chan struct{}
@@ -140,14 +146,12 @@ func (s *Service) StopAppTask(instance, id string) {
 		}
 	}
 	r.mu.Unlock()
-	s.startMu.Unlock()
-	if shutdown {
-		s.stopLocalExchanges()
-	}
-	for _, done := range running {
-		<-done
-	}
-	for _, owner := range owners {
-		s.flushPendingAppTaskOnStop(owner, id)
+	return func() {
+		for _, done := range running {
+			<-done
+		}
+		for _, owner := range owners {
+			s.flushPendingAppTaskOnStop(owner, id)
+		}
 	}
 }
