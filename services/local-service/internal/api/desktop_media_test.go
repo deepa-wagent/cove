@@ -97,6 +97,13 @@ func TestDesktopMedia(t *testing.T) {
 		t.Fatal("invalid input reached worker")
 	}
 
+	// JSONEncoder can escape every slash in the base64 representation.
+	escaped := strings.Repeat(`\/`, 4<<20)
+	request(server.desktopOCR, strings.Replace(ocr, "YWJj", escaped, 1), 200)
+	if len(worker.file.Data) != 3<<20 {
+		t.Fatal("unexpected decoded file size")
+	}
+
 	result := request(server.desktopOCR, ocr, 200)
 	if result != `{"text":"Recognized"}` || worker.model != localmodels.OCRModelID ||
 		worker.file.Name != "input.png" || string(worker.file.Data) != "abc" || worker.language != "" {

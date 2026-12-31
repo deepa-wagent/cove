@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   desktopConnections, pairDesktopApp, revokeDesktopApp,
-  type DesktopCapability, type DesktopConnection, type DesktopPairing,
+  type DesktopCapability, type DesktopConnection,
 } from "@/api/desktop-connections";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,7 +21,7 @@ export function DesktopAppSettings() {
   const [connections, setConnections] = useState<DesktopConnection[]>([]);
   const [label, setLabel] = useState("");
   const [capabilities, setCapabilities] = useState<DesktopCapability[]>([]);
-  const [pairing, setPairing] = useState<DesktopPairing>();
+  const [pairing, setPairing] = useState<{ connection: DesktopConnection; code?: string }>();
   const [message, setMessage] = useState<string | { pairedId: string }>("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -57,11 +57,20 @@ export function DesktopAppSettings() {
             setPairing(undefined);
             // A single-use client can pair and disconnect between two reads.
             setMessage(current ? { pairedId: current.id } : "This pairing code is no longer active.");
+          } else if (current.awaiting_confirmation && pairing.code) {
+            // The app consumed the code. Track its shorter confirmation deadline.
+            setPairing({ connection: current });
+            setMessage("");
           } else {
             timer = window.setTimeout(load, 2000);
           }
-        } else if (items.length && followUp < followUpDelays.length) {
-          timer = window.setTimeout(load, followUpDelays[followUp++]);
+        } else if (items.length) {
+          // Once follow-ups finish, refresh only when a known slot expires.
+          const now = Date.now();
+          // Date.parse truncates the service's sub-millisecond timestamps.
+          const expiries = items.map(item => Date.parse(item.expires_at) + 1 - now).filter(delay => delay > 0);
+          const delay = Math.min(followUpDelays[followUp++] ?? Infinity, ...expiries);
+          if (Number.isFinite(delay)) timer = window.setTimeout(load, delay);
         }
       } catch {
         if (!controller.signal.aborted) setFailed(true);
@@ -102,7 +111,7 @@ export function DesktopAppSettings() {
   }
 
   async function copy() {
-    if (!pairing) return;
+    if (!pairing?.code) return;
     try {
       await navigator.clipboard.writeText(pairing.code);
       setMessage("Desktop code copied.");
@@ -121,13 +130,14 @@ export function DesktopAppSettings() {
         Paired apps can list and run local chat models for up to 12 hours or until Cove restarts.
         Cove keeps these requests out of chat history. Pairing gives no access to your chats, files or Cove document library.
       </p>
-      {pairing ? (
+      {pairing?.code && (
         <div className="grid gap-2">
           <p className="text-sm">Paste this code only into the app you trust. The first app to use it gets access. It expires in five minutes.</p>
           <Input aria-label="Desktop pairing code" readOnly value={pairing.code} onFocus={event => event.target.select()} />
           <Button className="justify-self-start" type="button" variant="outline" onClick={copy}>Copy desktop code</Button>
         </div>
-      ) : (
+      )}
+      {!pairing && (
         <form className="grid gap-3" onSubmit={event => { event.preventDefault(); void change(); }}>
           <fieldset aria-describedby="desktop-tools-detail">
             <legend className="text-sm font-medium">Optional tools</legend>
@@ -162,7 +172,7 @@ export function DesktopAppSettings() {
             <p className="text-xs text-muted-foreground">
               {["Local chat", ...(item.capabilities ?? []).map(tool => toolLabels[tool] ?? tool)].join(" · ")}
             </p>
-            <p className="text-xs text-muted-foreground">{item.pending ? "Pending" : "Connected"} · Expires {new Date(item.expires_at).toLocaleString()}</p>
+            <p className="text-xs text-muted-foreground">{item.awaiting_confirmation ? "Awaiting confirmation" : item.pending ? "Pending" : "Connected"} · Expires {new Date(item.expires_at).toLocaleString()}</p>
           </div>
           <Button type="button" size="sm" variant="outline" aria-label={"Revoke " + item.label} disabled={busy} onClick={() => change(item.id)}>Revoke</Button>
         </div>

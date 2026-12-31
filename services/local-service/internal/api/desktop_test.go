@@ -173,6 +173,10 @@ func TestDesktopHTTP(t *testing.T) {
 	generate(`{"prompt":"hello","model_id":"`+localmodels.Gemma3ID+`"}`, 422)
 	generate(`{"prompt":"    "}`, 400)
 	generate(`{"prompt":"`+strings.Repeat("a", 12001)+`"}`, 400)
+	// JSON encoders can escape each non-BMP character as a surrogate pair.
+	escaped := strings.Repeat(`\ud83d\ude00`, 12000)
+	generate(`{"prompt":"`+escaped+`","model_id":"`+localmodels.ChatID+`"}`, 200)
+	generate(`{"prompt":"`+escaped+`x","model_id":"`+localmodels.ChatID+`"}`, 400)
 	generate(`{"prompt":"hello","provider_id":"cloud"}`, 400)
 	output := generate(`{"prompt":"ok","model_id":"`+localmodels.ChatID+`"}`, 200)
 	if !strings.Contains(output, `"reset":true`) || !strings.Contains(output, `"text":"Line\n"`) || !strings.HasSuffix(output, "{\"type\":\"done\"}\n") {

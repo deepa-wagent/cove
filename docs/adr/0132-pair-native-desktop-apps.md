@@ -31,7 +31,9 @@ as `code` to `POST pair`. Use the returned `token` as a bearer credential.
 New clients include `X-Cove-Pair-Confirmation: 1` on `POST pair`. A reply with
 `confirm: true` consumes the code and reserves the slot for 30 seconds. The
 provisional bearer only authorizes an empty `POST confirm` or
-`DELETE connection`. Confirmation returns 204, starts the 12-hour grant and
+`DELETE connection`. During this reservation, Settings lists the connection
+as pending with `awaiting_confirmation` set to true and hides the consumed code.
+Confirmation returns 204, starts the 12-hour grant and
 is idempotent without extending it. Abandoned reservations expire. Clients
 that cancel after receiving a bearer should revoke it. Without the header,
 or when the response omits the flag on a legacy host, pairing activates the
@@ -78,10 +80,11 @@ bytes in `data_base64`. The Swift client sends just a format hint such as
 - `POST image` takes `model_id` and a `prompt` of up to 1,000 characters
   and returns `png_base64`.
 - `POST search` also takes a `query` of up to 400 characters. It searches one
-  text, Markdown or text-based PDF file of up to 4 MiB. Return up to five
-  ranked chunks, including separate matches within a single page or paragraph.
-  The embedding index
-  exists in memory for that request only. Each item in `matches` includes
+  text, Markdown or text-based PDF file of up to 4 MiB. The parser accepts
+  up to 60,000 extracted characters, with at most 4,000 lines for text and
+  Markdown or 50 pages for PDFs. Search returns up to five ranked chunks,
+  including separate matches within a single page or paragraph. The embedding
+  index exists in memory for that request only. Each item in `matches` includes
   `text`, `score` and an optional unambiguous PDF `page`.
 
 Local app storage belongs to the native caller under its Application Support

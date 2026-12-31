@@ -200,7 +200,9 @@ func (s *Server) desktopGenerate(w http.ResponseWriter, r *http.Request, grant l
 		Model  string `json:"model_id"`
 		Prompt string `json:"prompt"`
 	}
-	if !desktopJSON(w, r, 96<<10, &in) || strings.TrimSpace(in.Prompt) == "" || utf8.RuneCountInString(in.Prompt) > 12000 {
+	// Allow two six-byte JSON escapes per code point plus the model and envelope.
+	const promptLimit = 12000
+	if !desktopJSON(w, r, 12*promptLimit+1024, &in) || strings.TrimSpace(in.Prompt) == "" || utf8.RuneCountInString(in.Prompt) > promptLimit {
 		writeError(w, 400, "invalid_prompt", "Enter a prompt of up to 12,000 characters.")
 		return
 	}

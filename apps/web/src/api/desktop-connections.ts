@@ -6,6 +6,7 @@ export type DesktopConnection = {
   label: string;
   expires_at: string;
   pending: boolean;
+  awaiting_confirmation?: boolean;
   capabilities?: DesktopCapability[];
 };
 export type DesktopPairing = { connection: DesktopConnection; code: string };

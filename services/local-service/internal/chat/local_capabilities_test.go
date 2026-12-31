@@ -291,13 +291,17 @@ func TestStreamLocalTextIsIsolatedAndStopsOnWriteError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err = store.UpdateSettings(ctx, persistence.Settings{Theme: "system", Locale: "en", SystemPrompt: "Private instructions"}); err != nil {
+	selected := persistence.ActiveModelTarget{ProviderID: localmodels.ProviderID, ModelID: localmodels.Gemma3ID}
+	if err = store.UpdateSettings(ctx, persistence.Settings{
+		Theme: "system", Locale: "en", SystemPrompt: "Private instructions",
+		ActiveModelSet: []persistence.ActiveModelTarget{selected},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	profile := testProfile()
 	profile.ID, profile.Kind = localmodels.ProviderID, provider.KindLocal
 	upstream := &fakeProvider{}
-	service := NewService(store, fakeProviderSource{profile: profile}, upstream)
+	service := NewServiceWithSettings(store, fakeProviderSource{profile: profile}, upstream, store)
 	if err := service.StreamLocalText(ctx, "remote", "test", nil); !errors.Is(err, ErrLocalOnly) || upstream.calls != 0 {
 		t.Fatal("accepted remote model")
 	}
@@ -320,6 +324,10 @@ func TestStreamLocalTextIsIsolatedAndStopsOnWriteError(t *testing.T) {
 	}
 	if messages := upstream.lastMessages(); len(messages) != 1 || messages[0].Content != "Question" || messages[0].Role != "user" {
 		t.Fatal("request inherited context")
+	}
+	settings, err := store.GetSettings(ctx)
+	if err != nil || len(settings.ActiveModelSet) != 1 || settings.ActiveModelSet[0] != selected {
+		t.Fatal("desktop generation changed the active model")
 	}
 	rows, err := service.ListConversations(ctx, false)
 	if err != nil || len(rows) != 0 {

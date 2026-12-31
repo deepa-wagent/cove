@@ -73,6 +73,12 @@ func (file desktopMediaFile) input(capability string) (documents.Input, bool) {
 	return documents.Input{Name: "input" + ext, Data: data}, ok
 }
 
+// Some JSON encoders escape every slash in the base64 data. Allow for that
+// expansion and the file metadata, including a search query.
+func desktopFileJSONLimit(limit int) int64 {
+	return int64(2*base64.StdEncoding.EncodedLen(limit) + 8<<10)
+}
+
 func desktopFileBytes(encoded string, limit int) ([]byte, bool) {
 	if encoded == "" || len(encoded) > base64.StdEncoding.EncodedLen(limit) || strings.ContainsAny(encoded, "\r\n") {
 		return nil, false
@@ -85,12 +91,12 @@ func desktopFileBytes(encoded string, limit int) ([]byte, bool) {
 }
 
 func (s *Server) desktopProcessFile(w http.ResponseWriter, r *http.Request, grant localsecurity.DesktopGrant, capability string) {
-	limit := int64(6 << 20)
+	limit := documents.MaxFileBytes
 	if capability == "transcribe" {
-		limit = 22 << 20
+		limit = localmodels.MaxProcessingAudioBytes
 	}
 	var file desktopMediaFile
-	if !desktopJSON(w, r, limit, &file) {
+	if !desktopJSON(w, r, desktopFileJSONLimit(limit), &file) {
 		writeError(w, 400, "invalid_file", "Send one file and its name within the size limit.")
 		return
 	}

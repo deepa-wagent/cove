@@ -24,11 +24,12 @@ var ErrDesktopLimit = errors.New("desktop connection limit reached")
 // DesktopConnection contains only the details visible to the approving user.
 // A label identifies a grant for revocation. It does not verify a binary.
 type DesktopConnection struct {
-	Capabilities []string  `json:"capabilities,omitempty"`
-	ID           string    `json:"id"`
-	Label        string    `json:"label"`
-	Pending      bool      `json:"pending"`
-	ExpiresAt    time.Time `json:"expires_at"`
+	Capabilities         []string  `json:"capabilities,omitempty"`
+	ID                   string    `json:"id"`
+	Label                string    `json:"label"`
+	Pending              bool      `json:"pending"`
+	AwaitingConfirmation bool      `json:"awaiting_confirmation,omitempty"`
+	ExpiresAt            time.Time `json:"expires_at"`
 }
 
 type desktopEntry struct {
@@ -149,6 +150,7 @@ func (a *DesktopAccess) Connections() []DesktopConnection {
 	result := make([]DesktopConnection, 0, len(a.entries))
 	for _, e := range a.entries {
 		info := e.DesktopConnection
+		info.AwaitingConfirmation = e.Pending && e.redeemed
 		info.Capabilities = slices.Clone(info.Capabilities)
 		result = append(result, info)
 	}

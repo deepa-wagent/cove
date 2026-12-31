@@ -106,6 +106,21 @@ async function showPendingCode() {
   return item;
 }
 
+test("redemption hides the single-use code while the app confirms its connection", async () => {
+  const item = await showPendingCode();
+  vi.mocked(desktopConnections).mockResolvedValue([{
+    ...item, awaiting_confirmation: true, expires_at: new Date(Date.now() + 30000).toISOString(),
+  }]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(screen.queryByLabelText("Desktop pairing code")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy desktop code" })).toBeNull();
+  expect(screen.getByText(/Awaiting confirmation/)).toBeTruthy();
+  expect(screen.queryByText("Desktop app connected.")).toBeNull();
+  vi.mocked(desktopConnections).mockResolvedValue([{ ...item, pending: false }]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(screen.getByRole("status").textContent).toBe("Desktop app connected.");
+});
+
 test("a client that pairs and disconnects between polls does not report a pairing failure", async () => {
   await showPendingCode();
   vi.mocked(desktopConnections).mockResolvedValue([]);
@@ -123,6 +138,24 @@ test("a short-lived connected client disappears on the next follow-up", async ()
   await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
   expect(screen.queryByText("Draft")).toBeNull();
   expect(screen.getByRole("status").textContent).toBe("Desktop app disconnected.");
+});
+
+test("reopened settings refresh at the next expiry to free a slot after polling stops", async () => {
+  vi.useFakeTimers();
+  const expires_at = new Date(Date.now() + 3600000).toISOString();
+  const clients = Array.from({ length: 7 }, (_, i) => ({ id: String(i), label: "Test " + i, pending: false, expires_at }));
+  const pending = { id: "pending", label: "Reader", pending: true, expires_at: new Date(Date.now() + 60000).toISOString() };
+  vi.mocked(desktopConnections).mockResolvedValue([...clients, pending]);
+  await act(async () => { render(<DesktopAppSettings />); });
+  fireEvent.change(screen.getByLabelText("Connection name"), { target: { value: "Draft" } });
+  const create = screen.getByRole("button", { name: "Create desktop code" });
+  await act(async () => { await vi.advanceTimersByTimeAsync(59000); });
+  expect(create).toHaveProperty("disabled", true);
+  vi.mocked(desktopConnections).mockClear().mockResolvedValue(clients);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(desktopConnections).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Reader")).toBeNull();
+  expect(create).toHaveProperty("disabled", false);
 });
 
 test("active connections stop polling and refresh on focus to release the last slot", async () => {

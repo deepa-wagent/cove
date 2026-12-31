@@ -213,6 +213,9 @@ func TestDesktopProvisionalBearerLifecycle(t *testing.T) {
 		if access.Confirm(code) || access.Disconnect(code) {
 			t.Fatal("the single-use code was accepted as a bearer")
 		}
+		if items := access.Connections(); len(items) != 1 || !items[0].Pending || items[0].AwaitingConfirmation {
+			t.Fatal("a fresh code must be available for pairing")
+		}
 		token, ok := access.RedeemForConfirmation(code)
 		if !ok {
 			t.Fatal("could not redeem a fresh code")
@@ -231,7 +234,7 @@ func TestDesktopProvisionalBearerLifecycle(t *testing.T) {
 
 	_, abandoned := provision()
 	items := access.Connections()
-	if len(items) != 1 || !items[0].Pending || !items[0].ExpiresAt.Equal(now.Add(30*time.Second)) {
+	if len(items) != 1 || !items[0].Pending || !items[0].AwaitingConfirmation || !items[0].ExpiresAt.Equal(now.Add(30*time.Second)) {
 		t.Fatal("abandoned exchanges must be pending for only 30 seconds")
 	}
 	now = now.Add(30 * time.Second)
@@ -264,7 +267,7 @@ func TestDesktopProvisionalBearerLifecycle(t *testing.T) {
 	}
 	again, ok := access.Authorize(token)
 	items = access.Connections()
-	if !ok || len(items) != 1 || items[0].Pending || !items[0].ExpiresAt.Equal(expires) || again.Context != grant.Context || again.slot != grant.slot {
+	if !ok || len(items) != 1 || items[0].Pending || items[0].AwaitingConfirmation || !items[0].ExpiresAt.Equal(expires) || again.Context != grant.Context || again.slot != grant.slot {
 		t.Fatal("retrying confirmation replaced or extended the original grant")
 	}
 	if !access.Disconnect(token) || grant.Context.Err() == nil {
