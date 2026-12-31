@@ -964,6 +964,18 @@ test("Focus transitions retain locally previewed attachments without reparsing",
   expect(transport.previewAttachment).toHaveBeenCalledTimes(1);
 });
 
+test("copy actions keep the prompt and the public answer separate in saved history", async () => {
+  const view = fixture.completedView;
+  view.messages[1]!.body = "<think>Private notes</think>**Public answer**";
+  vi.mocked(transport.getConversation).mockResolvedValue(view);
+  const { user } = await openWorkspace();
+  await user.click(await screen.findByRole("button", { name: "Copy message" }));
+  expect(await navigator.clipboard.readText()).toBe(view.messages[0]!.body);
+  await user.click(screen.getByRole("button", { name: "Copy answer" }));
+  expect(await navigator.clipboard.readText()).toBe("**Public answer**");
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
+});
+
 test("a streamed answer reconciles with saved history without appearing twice", async () => {
   const { composer } = await sendPrompt();
   expect(screen.queryByRole("checkbox", { name: "Interactive replies" })).toBeNull();

@@ -623,7 +623,7 @@ export interface SpeechSettings {
   profiles: Record<string, SpeechProfile>; include_code: boolean; volume: number; threads: number;
 }
 export interface SpeechModel {
-  id: string; name: string; engine: "kokoro" | "kitten" | "melo" | "pocket" | "supertonic"; languages: string[];
+  id: string; name: string; engine: "kokoro" | "kitten" | "melo" | "mili" | "pocket" | "supertonic"; languages: string[];
   voices: {id: string; name: string; language: string; speaker: number}[]; default_voice: string;
   installed: boolean; runtime_ready: boolean;
 }

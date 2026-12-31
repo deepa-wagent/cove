@@ -11,7 +11,7 @@ sign_distribution_app() (
     find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
   fi
   if [ -d "$cove_app/Contents/Resources/speech" ]; then
-    find "$cove_app/Contents/Resources/speech" -type f \( -name '*.dylib' -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
+    find "$cove_app/Contents/Resources/speech" -type f \( -name '*.dylib' -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name cove-mili-worker -o -name pocket-tts \) -exec codesign --force --options runtime --timestamp --sign "$cove_identity" {} +
   fi
   codesign --force --options runtime --timestamp --sign "$cove_identity" "$cove_app/Contents/Resources/cove-reader"
   codesign --force --options runtime --timestamp --sign "$cove_identity" "$cove_app/Contents/Resources/cove-word-timing"

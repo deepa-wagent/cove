@@ -97,9 +97,9 @@ export function SuggestedPrompts({
           {copy.suggest03Title}
         </Button>
       )}
-      {onExplore ? <VisualStarters onExplore={onExplore} visualDSL={visualDSL} /> : studio && (
+      {onExplore ? <VisualStarters copy={copy} onExplore={onExplore} visualDSL={visualDSL} /> : studio && (
         <Button type="button" variant="outline" className={welcomeStyles.suggest} onClick={() => studio.open("recent")}>
-          <History aria-hidden="true" />Recent work
+          <History aria-hidden="true" />{copy.recentWork}
         </Button>
       )}
     </section>
@@ -292,10 +292,12 @@ const starters = [
 ];
 
 function VisualStarters({
+  copy,
   onExplore,
   visualDSL,
 }: {
   visualDSL?: boolean;
+  copy: ApplicationCopy;
   onExplore: (prompt: string, topic: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -304,7 +306,7 @@ function VisualStarters({
       <PopoverTrigger asChild>
         <Button type="button" variant="outline" className={welcomeStyles.suggest}>
           <Sparkles aria-hidden="true" />
-          Explore
+          {copy.explore}
         </Button>
       </PopoverTrigger>
       <PopoverContent

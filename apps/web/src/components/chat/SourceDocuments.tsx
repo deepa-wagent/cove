@@ -1,3 +1,4 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { isReplyReference, replyFilename } from "@/hooks/chat/use-attachment-draft";
 import { FileText, Globe, Image, Layers, LayoutGrid } from "lucide-react";
 import { messagesStyles } from "@/styles/messages";
@@ -7,7 +8,6 @@ import type { AppReference, AttachmentSnapshot, GenerationBatch, Message } from 
 import { hasSection } from "@/lib/chat/source-sections";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import { Button } from "@/components/ui/button";
-import { englishConversationCopy as copy } from "@/messages";
 
 export const DocumentPreview = lazyPanel(
   "source preview", async () => (await import("./SourceDialogs")).DocumentPreview,
@@ -97,11 +97,11 @@ export function SourceDocuments({
   );
 }
 
-function attachmentLabel(document: AttachmentSnapshot) {
+function attachmentLabel(document: AttachmentSnapshot, characters: string) {
   if (document.image) return `PNG · ${document.image.width} × ${document.image.height} px`;
   if (document.app_context) return document.app_context.name;
   const type = document.web ? "Webpage" : document.media_type === "application/pdf" ? "PDF" : "Text";
-  return `${type} · ${document.characters.toLocaleString()} ${copy.characters}`;
+  return `${type} · ${document.characters.toLocaleString()} ${characters}`;
 }
 
 type SourceButtonProps = { document: AttachmentSnapshot; open: () => void };
@@ -116,6 +116,7 @@ function DeferredSelection({ document, open, batchId, reference }: SourceButtonP
 }
 
 function SourceButton({ document, open, label }: SourceButtonProps & { label: string }) {
+  const copy = useApplicationCopy();
   const Icon = document.image ? Image : document.app_context ? LayoutGrid : document.web ? Globe : FileText;
   return (
     <Button
@@ -131,13 +132,14 @@ function SourceButton({ document, open, label }: SourceButtonProps & { label: st
       </span>
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <span className="line-clamp-2">{label}</span>
-        <small className="mt-0.5 block font-normal">{attachmentLabel(document)}</small>
+        <small className="mt-0.5 block font-normal">{attachmentLabel(document, copy.characters)}</small>
       </span>
     </Button>
   );
 }
 
 export function BatchSources({ batch }: { batch: GenerationBatch }) {
+  const copy = useApplicationCopy();
   const [selected, setSelected] = useState<AttachmentSnapshot>();
   if (!batch.attachments?.length) return null;
   return (
@@ -171,6 +173,7 @@ export function ContextSnapshotButton({
   batch: GenerationBatch;
   userBody: string;
 }) {
+  const copy = useApplicationCopy();
   const [open, setOpen] = useState(false);
   return (
     <>

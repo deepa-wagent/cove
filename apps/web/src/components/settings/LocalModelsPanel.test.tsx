@@ -279,11 +279,13 @@ test("new task families combine with language, size, and integration filters", a
   await chooseOption(user, screen.getByRole("combobox", { name: "Task" }), "Speak text");
   await chooseOption(user, screen.getByRole("combobox", { name: "Language" }), "Chinese");
   expect(screen.getByText("Kokoro 82M v1.1 \u00b7 Chinese",{exact:true})).toBeTruthy();
-  await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 100 MB");
-  expect(screen.queryAllByRole("article")).toHaveLength(0);
+  await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 10 MB");
+  const mili = screen.getByRole("article");
+  expect(within(mili).getByText("Mili TTS v0.3.0")).toBeTruthy();
+  expect(within(mili).getByText("~7.4 MB")).toBeTruthy();
   await chooseOption(user, screen.getByRole("combobox", { name: "Model file size" }), "Up to 250 MB");
   const chineseSpeech = screen.getByRole("article", {name:"Read Chinese text aloud"});
-  expect(screen.getAllByRole("article")).toHaveLength(2);
+  expect(screen.getAllByRole("article")).toHaveLength(3);
   await user.click(within(chineseSpeech).getByText("Files and requirements"));
   expect(within(chineseSpeech).getByText("voices.bin")).toBeTruthy();
   expect(within(chineseSpeech).getByText("model.int8.onnx")).toBeTruthy();

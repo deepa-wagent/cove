@@ -115,6 +115,9 @@ func (manager *Manager) Statuses() []localmodels.Status {
 		if model.Engine == "pocket" {
 			version = PocketRuntimeVersion
 		}
+		if model.Engine == "mili" {
+			version = MiliRuntimeVersion
+		}
 		status := localmodels.Status{Model: model.Model, State: "not_installed", RuntimeReady: manager.RuntimeReady(model), RuntimeVersion: version}
 		if manager.files.Installed(model.Bundle()) {
 			status.State = "installed"

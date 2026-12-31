@@ -4,17 +4,17 @@ export const skins = [
   {
     id: "continuum",
     name: "Continuum",
-    detail: "Coastal illustration, cool blue accents",
+    detail: "skinContinuum",
   },
   {
     id: "blueprint",
     name: "Blueprint",
-    detail: "Technical grid, compact controls",
+    detail: "skinBlueprint",
   },
-  { id: "studio", name: "Studio", detail: "Soft violet, open surfaces" },
-  { id: "dune", name: "Dune", detail: "Warm paper and terracotta" },
-  { id: "lagoon", name: "Lagoon", detail: "Clear teal and sea glass" },
-  { id: "grove", name: "Grove", detail: "Original forest palette" },
+  { id: "studio", name: "Studio", detail: "skinStudio" },
+  { id: "dune", name: "Dune", detail: "skinDune" },
+  { id: "lagoon", name: "Lagoon", detail: "skinLagoon" },
+  { id: "grove", name: "Grove", detail: "skinGrove" },
 ] as const;
 
 export type Skin = (typeof skins)[number]["id"];

@@ -74,7 +74,7 @@ export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
             <Button
               variant="ghost"
               type="button"
-              aria-label="Projects"
+              aria-label={copy.projects}
               title="Projects"
               aria-current={projectsActive ? "page" : undefined}
               className={workspaceStyles.projectNavigation}
@@ -85,7 +85,7 @@ export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
               }}
             >
               <FolderClosed aria-hidden="true" />
-              <span>Projects</span>
+              <span>{copy.projects}</span>
             </Button>
             {studio && (
               <Button
@@ -106,7 +106,7 @@ export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
             <Button asChild variant="ghost" className={workspaceStyles.projectNavigation}>
               <TextLink
                 href="/apps"
-                aria-label="Mini Apps"
+                aria-label={copy.miniApps}
                 title="Mini Apps"
                 onClick={(event) => {
                   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -115,7 +115,7 @@ export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
                 }}
               >
                 <LayoutGrid aria-hidden="true" />
-                <span>Mini Apps</span>
+                <span>{copy.miniApps}</span>
               </TextLink>
             </Button>
           </nav>
@@ -183,7 +183,7 @@ export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
           setMobileSidebarOpen(false);
         }}
         deleteDisabled={isSending}
-        copy={{ ...copy, noConversations: conversations.some(conversation => conversation.project_id) ? "Project chats are in Projects" : copy.noConversations }}
+        copy={{ ...copy, noConversations: conversations.some(conversation => conversation.project_id) ? copy.projectChatHint : copy.noConversations }}
       />
     </>
   );

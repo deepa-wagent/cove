@@ -1,3 +1,4 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { LocalDocumentsDialog, LocalFileToolsDialog } from "@/components/settings/LocalTools";
 import { localFileTools, type LocalFileTool } from "@/lib/local-file-tools";
 import { postQuickPanelMessage } from "@/lib/quick-panel";
@@ -6,7 +7,6 @@ import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { AttachmentDraft } from "@/hooks/chat/use-attachment-draft";
-import { englishConversationCopy as copy } from "@/messages";
 
 type ToolAction = { open: () => void; disabled: boolean };
 
@@ -25,6 +25,7 @@ type Props = {
 const itemStyle = "flex min-h-8 cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium outline-none data-highlighted:bg-muted data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
 
 export function QuickPanelTools({ attachments, disabled, webpage, context, webSearch, localOnly, onManage, onApps, onUseText }: Props) {
+  const copy = useApplicationCopy();
   const [tool, setTool] = useState<LocalFileTool>();
   const [documentSearchOpen, setDocumentSearchOpen] = useState(false);
   const afterClose = useRef<(() => void) | undefined>(undefined);
@@ -39,8 +40,8 @@ export function QuickPanelTools({ attachments, disabled, webpage, context, webSe
             size="icon-sm"
             className="rounded-lg text-muted-foreground"
             disabled={disabled}
-            aria-label="Tools"
-            title="Tools"
+            aria-label={copy.tools}
+            title={copy.tools}
           >
             <Ellipsis aria-hidden="true" />
           </Button>
@@ -68,7 +69,7 @@ export function QuickPanelTools({ attachments, disabled, webpage, context, webSe
               title={webSearch.enabled ? webSearch.budgetLabel : undefined}
               onCheckedChange={webSearch.toggle}
             >
-              <Globe aria-hidden="true" />Web search
+              <Globe aria-hidden="true" />{copy.webSearch}
               <DropdownMenu.ItemIndicator className="ml-auto"><Check aria-hidden="true" /></DropdownMenu.ItemIndicator>
             </DropdownMenu.CheckboxItem>}
             {context && <DropdownMenu.Item className={itemStyle} disabled={context.disabled} onSelect={() => { afterClose.current = context.open; }}>
@@ -84,7 +85,7 @@ export function QuickPanelTools({ attachments, disabled, webpage, context, webSe
               disabled={localOnly.disabled}
               onCheckedChange={localOnly.toggle}
             >
-              <LockKeyhole aria-hidden="true" />Only on this Mac
+              <LockKeyhole aria-hidden="true" />{copy.onlyOnMac}
               <DropdownMenu.ItemIndicator className="ml-auto"><Check aria-hidden="true" /></DropdownMenu.ItemIndicator>
             </DropdownMenu.CheckboxItem>}
             {onUseText && <>

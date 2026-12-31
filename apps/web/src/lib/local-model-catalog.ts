@@ -5,7 +5,7 @@ import type { LocalModel, LocalModelAvailability, LocalModelLanguage, LocalModel
 export type { LocalModel, LocalModelAvailability, LocalModelLanguage, LocalModelPurpose } from "./local-model-types";
 export { coveIntentModel } from "./local-model-catalog-data";
 
-export const localModelCatalogReviewed = "2026-12-28";
+export const localModelCatalogReviewed = "2026-12-31";
 export const localModelCatalogMaxWeightMB = 6000;
 export const localModelCatalog: LocalModel[] = curatedLocalModels;
 export const localModelMemoryTiers = [...new Set(localModelCatalog.map(model => model.recommendedMemoryGB))]

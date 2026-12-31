@@ -10,7 +10,7 @@ import { memo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { splitReasoning } from "@/lib/chat/reasoning";
-import { englishConversationCopy } from "@/messages";
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { messagesStyles } from "@/styles/messages";
 
 export const AssistantMessage = memo(function AssistantMessage({
@@ -64,6 +64,7 @@ function ReasoningBlock({
   content: string;
   streaming: boolean;
 }) {
+  const copy = useApplicationCopy();
   const [open, setOpen] = useState(streaming);
   return (
     <Disclosure
@@ -81,10 +82,10 @@ function ReasoningBlock({
           size={14}
           className={messagesStyles.reasoningChevron}
         />
-        <span>{englishConversationCopy.reasoning}</span>
+        <span>{copy.reasoning}</span>
         {streaming ? (
           <span className={messagesStyles.reasoningStatus}>
-            {englishConversationCopy.reasoningStreaming}
+            {copy.reasoningStreaming}
           </span>
         ) : null}
       </DisclosureTrigger>

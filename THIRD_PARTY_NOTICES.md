@@ -30,7 +30,7 @@ Cove continues the supplied Secure Chat / TBD codebase. Historical architecture 
 
 ## Local speech
 
-The separately invoked speech adapters and runtimes include sherpa-onnx (Apache-2.0), ONNX Runtime (MIT), Pocket TTS (MIT), and eSpeak NG (GPL-3.0-or-later). Cove's combined speech IPC adapter is GPL-3.0-or-later as identified in its source; the remaining Cove application retains its existing license. Native packages retain the GPL text, source/build references, and eSpeak source. Model licenses are separate: Kokoro/Kitten Apache-2.0, Melo MIT, and Pocket preset weights CC-BY-4.0, and Supertonic 3 Open RAIL-M. See [speech notices](scripts/native/SPEECH_NOTICES.md) and [local speech](docs/local-speech.md).
+The separately invoked speech adapters and runtimes include sherpa-onnx (Apache-2.0), ONNX Runtime (MIT), Pocket TTS (MIT), Mili TTS and its Chibi runtime (Apache-2.0), and eSpeak NG (GPL-3.0-or-later). Cove's combined speech IPC adapter is GPL-3.0-or-later as identified in its source; the remaining Cove application retains its existing license. Native packages retain the GPL text, source/build references, and eSpeak source. Model licenses are separate: Kokoro/Kitten/Mili TTS Apache-2.0, Melo MIT, and Pocket preset weights CC-BY-4.0, and Supertonic 3 Open RAIL-M. See [speech notices](scripts/native/SPEECH_NOTICES.md) and [local speech](docs/local-speech.md).
 
 
 ## Reviewed local tools

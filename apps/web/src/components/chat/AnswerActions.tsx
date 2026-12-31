@@ -1,9 +1,10 @@
+import { MessageCopyButton } from "./MessageCopyButton";
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { isReplyReference, replyFilename } from "@/hooks/chat/use-attachment-draft";
 import { LoadingStatus } from "@/components/ui/loading-status";
 import { useStudio } from "../studio/StudioContext";
 import type { AppSuggestionInput } from "@/lib/chat/app-suggestions";
 import { answerToolsCopy as toolCopy } from "@/messages/answer-tools";
-import { englishConversationCopy as copy } from "@/messages";
 import {
   createContext,
   lazy,
@@ -21,10 +22,9 @@ import { SelectionTaskButton } from "@/components/tasks/TaskSelection";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { answerProse } from "@/lib/chat/reasoning";
-import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { answerToolsStyles as styles } from "@/styles/answer-tools";
-import { BookOpen, Check, Copy, Highlighter, MessageSquarePlus, SquarePen } from "lucide-react";
+import { BookOpen, Highlighter, MessageSquarePlus, SquarePen } from "lucide-react";
 import { ChatHighlightsButton, SaveAnswerButton, useHighlightSource } from "./ChatHighlights";
 import { highlightKey, quoteReference, type HighlightRef } from "@/lib/chat/answer-highlights";
 import { ReadAloudButton, useLocalSpeech } from "./LocalSpeech";
@@ -78,6 +78,7 @@ export function AnswerActions({
   copyMode?: "text" | "interactive" | "app";
   children: ReactNode;
 }) {
+  const copy = useApplicationCopy();
   const sources=useSourceNavigation();
   const appReferences = (sources.forMessage?.(source.messageId) ?? []).flatMap(({ document, batchId }) => {
     if (!document.app_context) return [];
@@ -90,7 +91,7 @@ export function AnswerActions({
   const tools = useContext(AnswerToolsContext);
   const speech = useLocalSpeech();
   const studio = useStudio();
-  const askLabel = source.body.length > 8000 ? toolCopy.askExcerpt : toolCopy.askAnswer;
+  const askLabel = source.body.length > 8000 ? copy.askExcerpt : copy.askAnswer;
   const root = useRef<HTMLDivElement>(null);
   useSpeechHighlight(source, root);
   const speechSource = source.title || !tools?.conversationTitle || tools.conversationId !== source.conversationId
@@ -103,6 +104,7 @@ export function AnswerActions({
   const highlights = useHighlightSource(root, source, prose);
   const [selection, setSelection] = useState<{
     text: string;
+    raw: string;
     quote?: HighlightRef;
     x: number;
     y: number;
@@ -139,7 +141,8 @@ export function AnswerActions({
       setSelection(undefined);
       return;
     }
-    const text = current.toString().trim();
+    const raw = current.toString();
+    const text = raw.trim();
     if (!text || text.length > 8000) {
       setSelection(undefined);
       return;
@@ -148,6 +151,7 @@ export function AnswerActions({
     const rectangle = range.getBoundingClientRect();
     setSelection({
       text,
+      raw,
       quote: highlights && prose && root.current ? quoteReference(root.current, source.messageId, range) : undefined,
       x: Math.max(12, Math.min(rectangle.left, window.innerWidth - 510)),
       y: Math.max(12, Math.min(rectangle.bottom + 6, window.innerHeight - 130)),
@@ -171,9 +175,9 @@ export function AnswerActions({
         {!!appReferences.length && <Suspense fallback={<LoadingStatus>Loading App references…</LoadingStatus>}><BrowserAppReplyViews references={appReferences}/></Suspense>}
       </div>
       {!actions && highlights && <ChatHighlightsButton answerId={source.messageId} />}
-      {(tools || speech || suggestion || actions) && (
+      {(tools || speech || suggestion || actions || prose.trim()) && (
         <div className={cn(styles.actions, actions ? styles.comparisonActions : styles.inlineActions)}>
-          {tools && prose.trim() && <CopyAnswerButton text={prose} />}
+          <MessageCopyButton text={prose} kind="answer" className={styles.action} />
           {tools && studio && (prose.length >= 450 || /^#{1,3} /m.test(prose)) && (
             <Tooltip content="Reading room" suppressRestoredFocus>
               <Button size="icon-sm" variant="ghost" className={styles.action} aria-label="Reading room" onClick={() => read(true)}><BookOpen /></Button>
@@ -201,12 +205,12 @@ export function AnswerActions({
                 size={actions ? "icon-sm" : "xs"}
                 variant="ghost"
                 className={actions ? styles.action : styles.edit}
-                title={toolCopy.editAnswer}
+                title={copy.editAnswer}
                 disabled={tools.busy || source.body.length > 120000}
                 onClick={() => tools.edit(source)}
               >
                 <SquarePen className="size-4" aria-hidden="true" />
-                <span className={actions ? "sr-only" : styles.actionLabel}>{toolCopy.editAnswer}</span>
+                <span className={actions ? "sr-only" : styles.actionLabel}>{copy.editAnswer}</span>
               </Button>
             </>
           )}
@@ -221,11 +225,12 @@ export function AnswerActions({
       {tools && selection && (
         <div
           role="toolbar"
-          aria-label={toolCopy.selectedTextActions}
+          aria-label={copy.selectedTextActions}
           className={styles.toolbar}
           style={{ left: selection.x, top: selection.y }}
           onPointerDown={(event) => event.preventDefault()}
         >
+          <MessageCopyButton text={selection.raw} kind="selection" />
           {tools.append && (
             <Button
               size="sm"
@@ -265,9 +270,9 @@ export function AnswerActions({
             </Button>
           )}
           {[
-            [toolCopy.explain, toolCopy.explainQuestion],
-            [toolCopy.example, toolCopy.exampleQuestion],
-            [toolCopy.askSelection, ""],
+            [copy.explain, toolCopy.explainQuestion],
+            [copy.example, toolCopy.exampleQuestion],
+            [copy.askSelection, ""],
           ].map(([label, question]) => (
             <Button
               key={label}
@@ -286,33 +291,6 @@ export function AnswerActions({
           <ReadAloudButton source={speechSource} selection={selection.text}/>
         </div>
       )}
-    </>
-  );
-}
-
-function CopyAnswerButton({ text }: { text: string }) {
-  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
-  useEffect(() => {
-    if (status === "idle") return;
-    const timer = window.setTimeout(() => setStatus("idle"), 2000);
-    return () => window.clearTimeout(timer);
-  }, [status]);
-  return (
-    <>
-      <Tooltip content={status === "copied" ? copy.copied : toolCopy.copyAnswer}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className={styles.action}
-          aria-label={toolCopy.copyAnswer}
-          onClick={async () => setStatus((await copyText(text)) ? "copied" : "failed")}
-        >
-          {status === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        </Button>
-      </Tooltip>
-      {status === "failed" && <span role="alert" className="text-xs text-destructive">{copy.copyFailed}</span>}
-      {status === "copied" && <span role="status" className="sr-only">{copy.copied}</span>}
     </>
   );
 }

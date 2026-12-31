@@ -1232,5 +1232,80 @@
       "unicode_indexer.bin",
       "voice.bin"
     ]
+  },
+  {
+    "id": "mili-tts-zh-en",
+    "name": "Mili TTS v0.3.0",
+    "role": "tts",
+    "revision": "a3c77727dbd905243700a2e4dacfbf64df0169dd",
+    "sha256": "d3a5d65061dafbbd5d8c68332d0399a7e7c9936b9a4b1fcbed080091f50337f0",
+    "bytes": 7423712,
+    "source_url": "https://huggingface.co/kevinzhow/mili-tts/resolve/a3c77727dbd905243700a2e4dacfbf64df0169dd/mili-tts-zh-en/mili-tts-zh-en-v0.3.0-trunk-pn1p0-q8_0.gguf",
+    "filename": "mili-tts-zh-en-v0.3.0-bundle",
+    "engine": "mili",
+    "languages": [
+      "zh",
+      "en"
+    ],
+    "voices": [
+      {
+        "id": "suqing",
+        "name": "Suqing",
+        "language": "zh",
+        "speaker": 0
+      },
+      {
+        "id": "linxi",
+        "name": "Linxi",
+        "language": "zh",
+        "speaker": 1
+      },
+      {
+        "id": "luchuan",
+        "name": "Luchuan",
+        "language": "zh",
+        "speaker": 2
+      }
+    ],
+    "default_voice": "suqing",
+    "artifacts": [
+      {
+        "filename": "mili-tts-zh-en-v0.3.0-trunk-pn1p0-q8_0.gguf",
+        "sha256": "7d906c8c849f80d1bec8a5b61e368c3bcbd0ac3d2d1cdcf8dfcf5fe550d3b5a6",
+        "bytes": 5067648,
+        "url": "https://huggingface.co/kevinzhow/mili-tts/resolve/a3c77727dbd905243700a2e4dacfbf64df0169dd/mili-tts-zh-en/mili-tts-zh-en-v0.3.0-trunk-pn1p0-q8_0.gguf"
+      },
+      {
+        "filename": "mili-yomi-zh-q4_1.gguf",
+        "sha256": "fe32d8f5f578ffae197ff47a2e3851adc4b15ceafe1a2394245f40fe69d10a7d",
+        "bytes": 1969088,
+        "url": "https://huggingface.co/kevinzhow/mili-tts/resolve/a3c77727dbd905243700a2e4dacfbf64df0169dd/mili-yomi-zh/mili-yomi-zh-q4_1.gguf"
+      },
+      {
+        "filename": "mili-tts-zh-en-v0.3.0-suqing-pn1p0-q8_0.film.gguf",
+        "sha256": "0bda8bbb64a0ef5a8d24eca13f08332145273f5da3faa57625a42e9263547c08",
+        "bytes": 128992,
+        "url": "https://huggingface.co/kevinzhow/mili-tts/resolve/a3c77727dbd905243700a2e4dacfbf64df0169dd/mili-tts-zh-en/mili-tts-zh-en-v0.3.0-suqing-pn1p0-q8_0.film.gguf"
+      },
+      {
+        "filename": "mili-tts-zh-en-v0.3.0-linxi-pn1p0-q8_0.film.gguf",
+        "sha256": "7165b0314f631c36df56e6b89367e212087c939e13638d444d749d0fd1bae85b",
+        "bytes": 128992,
+        "url": "https://huggingface.co/kevinzhow/mili-tts/resolve/a3c77727dbd905243700a2e4dacfbf64df0169dd/mili-tts-zh-en/mili-tts-zh-en-v0.3.0-linxi-pn1p0-q8_0.film.gguf"
+      },
+      {
+        "filename": "mili-tts-zh-en-v0.3.0-luchuan-pn1p0-q8_0.film.gguf",
+        "sha256": "0fd553d327c2944d57fd3b1ca8b730f81bcd32d1cc9612bdea3ac2d993f74e50",
+        "bytes": 128992,
+        "url": "https://huggingface.co/kevinzhow/mili-tts/resolve/a3c77727dbd905243700a2e4dacfbf64df0169dd/mili-tts-zh-en/mili-tts-zh-en-v0.3.0-luchuan-pn1p0-q8_0.film.gguf"
+      }
+    ],
+    "required": [
+      "mili-tts-zh-en-v0.3.0-trunk-pn1p0-q8_0.gguf",
+      "mili-yomi-zh-q4_1.gguf",
+      "mili-tts-zh-en-v0.3.0-suqing-pn1p0-q8_0.film.gguf",
+      "mili-tts-zh-en-v0.3.0-linxi-pn1p0-q8_0.film.gguf",
+      "mili-tts-zh-en-v0.3.0-luchuan-pn1p0-q8_0.film.gguf"
+    ]
   }
 ]

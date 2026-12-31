@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Check, CodeXml, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/clipboard";
-import { englishConversationCopy as copy } from "@/messages";
+import { useApplicationCopy } from "@/messages/use-application-copy";
 
 export function CodeBlock({
   content,
@@ -12,6 +12,7 @@ export function CodeBlock({
   content: string;
   language: string;
 }) {
+  const copy = useApplicationCopy();
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
     setStatus("idle");
