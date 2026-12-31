@@ -44,6 +44,7 @@ dependencies = [
 name = "cove-mili-worker"
 version = "0.1.0"
 dependencies = [
+ "en_frontend",
  "mili-web",
 ]
 

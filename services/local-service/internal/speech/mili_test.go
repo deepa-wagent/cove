@@ -156,10 +156,11 @@ func checkMiliVoices(t *testing.T, ctx context.Context, manager *Manager, model 
 	if len(voices) != len(model.Voices) {
 		t.Fatal("Mili returned identical audio for different voice adapters")
 	}
-	// An empty phoneme sequence still needs one response on the worker pipe.
 	if err := manager.SaveSettings(ctx, DefaultSettings()); err != nil {
 		t.Fatal(err)
 	}
+	checkMiliNumbers(t, ctx, manager)
+	// An empty phoneme sequence still needs one response on the worker pipe.
 	pause := pcm16Wave(make([]byte, 24000*2/20), 24000)
 	for _, tc := range []struct {
 		text           string
@@ -188,5 +189,50 @@ func checkMiliVoices(t *testing.T, ctx context.Context, manager *Manager, model 
 				t.Fatalf("Incorrect speech or pause at passage %d for %q", i, tc.text)
 			}
 		}
+	}
+}
+
+func checkMiliNumbers(t *testing.T, ctx context.Context, manager *Manager) {
+	t.Helper()
+	read := func(text, language string, speed float64, chunks int) []byte {
+		t.Helper()
+		job, err := manager.Start(ctx, "native-acceptance", Request{
+			ModelID: MiliModelID, Text: text, RenderedText: true, Language: language, AbsoluteSpeed: speed,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wav, err := manager.WaitForAudio(ctx, "native-acceptance", job.ID)
+		if err != nil || len(wav) <= 44 || len(bytes.Trim(wav[44:], "\x00")) == 0 {
+			t.Fatalf("No Mili audio for %s at %.2fx: %v", language, speed, err)
+		}
+		if job.Language != language || job.TotalChunks != chunks {
+			t.Fatalf("Expected %d %s passages, got %d in %s", chunks, language, job.TotalChunks, job.Language)
+		}
+		return wav
+	}
+	// Mili uses a fixed seed. A countdown cue should match the spoken word.
+	en, zh := read("3", "en", 1, 1), read("3", "zh", 1, 1)
+	if bytes.Equal(en, zh) || !bytes.Equal(en, read("three", "en", 1, 1)) || !bytes.Equal(zh, read("\u4e09", "zh", 1, 1)) {
+		t.Fatal("Mili ignored the countdown language")
+	}
+	read("9876543210123456", "en", 1, 1)
+	// Each fixture exceeds one model invocation (3000 frames or 512 tokens).
+	for _, tc := range []struct {
+		text  string
+		speed float64
+	}{
+		{"The quarterly totals were 1234, 2345, 3456, 4567, 5678, 6789, 7890 and 8901.", 0.5},
+		{"The codes are 123456789 234567890 345678901 456789012 567890123 678901234 789012345 890123456 901234567.", 1},
+	} {
+		wav := read(tc.text, "en", tc.speed, 1)
+		if len(wav) <= 44+3000*256*2 {
+			t.Fatal("Mili truncated the passage at the model frame limit")
+		}
+	}
+	// The longer list crosses Cove's single-WAV budget at half speed.
+	wav := read(strings.TrimSpace(strings.Repeat("128.50 ", 32)), "en", 0.5, 3)
+	if len(wav) <= 44+120*24000*2 {
+		t.Fatal("The exported WAV lost the end of a long number list")
 	}
 }
