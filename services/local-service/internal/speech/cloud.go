@@ -291,7 +291,7 @@ func (m *Manager) revokeApproval(ctx context.Context, id string, changed bool) e
 		settings.ApprovalRevisions = make(map[string]string)
 	}
 	settings.ApprovalRevisions[id] = hex.EncodeToString(revision[:])
-	if err := m.store.SaveSpeechSettings(ctx, settings); err != nil {
+	if err := m.persistSettings(ctx, settings); err != nil {
 		return failed
 	}
 	return nil

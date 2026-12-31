@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -356,6 +357,16 @@ func (manager *Manager) SaveSettings(ctx context.Context, value persistence.Spee
 	}
 	if stored.Provider != "" && stored.Provider != value.Provider {
 		manager.purgeAudio(func(k cacheKey) bool { return k.provider == stored.Provider })
+	}
+	return manager.persistSettings(ctx, value)
+}
+
+// All settings writes, including approval changes, receive hydrated profiles.
+// Keep the implicit Mili default out of older installations' preferences.
+func (manager *Manager) persistSettings(ctx context.Context, value persistence.SpeechSettings) error {
+	if profile, ok := value.Profiles[MiliModelID]; ok && profile == DefaultSettings().Profiles[MiliModelID] {
+		value.Profiles = maps.Clone(value.Profiles)
+		delete(value.Profiles, MiliModelID)
 	}
 	return manager.store.SaveSpeechSettings(ctx, value)
 }

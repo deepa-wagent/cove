@@ -80,8 +80,15 @@ fn run() -> Result<()> {
     while let Some(text) = read_passage(&mut input)? {
         // Mili may split one Cove passage into several shorter sentences.
         // Return exactly one frame per passage so playback and export agree.
+        let sentences = model.read_bilingual(&text);
+        if sentences.is_empty() {
+            // Punctuation or emoji alone have no phonemes. Keep the passage
+            // index aligned with Cove's player using 50 ms of mono PCM.
+            write_wave(&mut output, &[0; RATE as usize / 20 * 2])?;
+            continue;
+        }
         let mut pcm = Vec::new();
-        for sentence in model.read_bilingual(&text) {
+        for sentence in sentences {
             let speech = model.synthesize_with_adapter(
                 &sentence.symbols,
                 &sentence.tones,

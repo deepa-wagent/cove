@@ -58,7 +58,9 @@ Open Settings > On this Mac > Discover and choose **Speak text**. Download and i
 
 Sizes include the selected compressed package, supporting data, and voice states. Expanded installation and the bundled runtime need additional disk space. The exact URLs, revisions, file lengths, and SHA-256 values are in `services/local-service/internal/speech/models.json`; four packages come from sherpa-onnx's public `tts-models` release, while Pocket comes from Kyutai's pinned public `pocket-tts-without-voice-cloning` repository. Pocket includes Alba, Anna, and Bill Boerst, without voice cloning. Supertonic uses the four original ONNX networks, packed voice presets, a Unicode index, and its Open RAIL-M license. Each model keeps its own license.
 
-Mili TTS reads Mandarin, English, and mixed passages with Suqing (default), Linxi, or Luchuan. Its download includes a shared Q8_0 model, three voice adapters, and the Q4_1 Chinese pronunciation model. The bundled Rust worker uses one CPU thread and applies speed to both playback and WAV export. Automatic mode prefers an installed Mili TTS for Chinese and tries it last for English. Explicit selections take precedence.
+Mili TTS reads Mandarin, English, and mixed passages with Suqing (default), Linxi, or Luchuan. Its download includes a shared Q8_0 model, three voice adapters, and the Q4_1 Chinese pronunciation model. The bundled Rust worker uses one CPU thread and applies speed to both playback and WAV export. Automatic mode tries Kokoro, MeloTTS, then Mili for Chinese. Mili is also the last English fallback. Choose Mili explicitly to use it ahead of other installed voices.
+
+If you return to beta 31, it ignores Mili voice settings and presets and uses automatic selection where you chose Mili. Saving speech settings in beta 31 discards those Mili choices. Opening settings alone preserves them.
 
 ![Mili TTS in Discover with the 7.4 MB download and install button](images/speech-mili-discover.png)
 

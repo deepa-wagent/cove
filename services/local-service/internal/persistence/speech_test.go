@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -96,6 +98,44 @@ func TestSchema26SpeechUpgradePreservesChatAndPreferences(t *testing.T) {
 	got, err := store.GetSpeechSettings(ctx)
 	if err != nil || got.Volume != .5 || got.Profiles["fixture"].VoiceID != "voice" {
 		t.Fatal("speech preferences did not persist", err)
+	}
+}
+
+func TestMiliPreferencesRemainReadableOnBeta31(t *testing.T) {
+	store, err := OpenSQLite(filepath.Join(t.TempDir(), "speech.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	mili := SpeechProfile{VoiceID: "linxi", Speed: 1.25, NoiseScale: .667, Temperature: .3}
+	other := SpeechProfile{VoiceID: "af_heart", Speed: 1, NoiseScale: .667, Temperature: .3}
+	settings := SpeechSettings{
+		Mode: "manual", ModelID: MiliSpeechModelID, ChineseModelID: MiliSpeechModelID, EnglishModelID: "kokoro-en",
+		Volume: .75, Threads: 2, Profiles: map[string]SpeechProfile{MiliSpeechModelID: mili, "kokoro-en": other},
+		Presets: []SpeechPreset{
+			{ID: "one", Name: "News", ModelID: MiliSpeechModelID, Profile: &mili},
+			{ID: "two", Name: "Notes", ModelID: "kokoro-en", Profile: &other},
+		},
+	}
+	if err := store.SaveSpeechSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if err := store.db.QueryRowContext(ctx, "SELECT configuration FROM speech_settings WHERE id=1").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	// Beta 31 decodes the stored JSON directly into the API type.
+	var legacy SpeechSettings
+	if err := json.Unmarshal([]byte(raw), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Mode != "auto" || legacy.ModelID != "" || legacy.ChineseModelID != "" || legacy.EnglishModelID != "kokoro-en" ||
+		len(legacy.Profiles) != 1 || legacy.Profiles["kokoro-en"] != other || len(legacy.Presets) != 1 || legacy.Presets[0].ID != "two" {
+		t.Fatal("Legacy settings must keep the previous voices and omit Mili references")
+	}
+	if got, err := store.GetSpeechSettings(ctx); err != nil || !reflect.DeepEqual(got, settings) {
+		t.Fatal("Lost a Mili selection, profile or preset order", err)
 	}
 }
 

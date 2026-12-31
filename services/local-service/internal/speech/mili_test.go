@@ -1,14 +1,18 @@
 package speech
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 )
 
 func TestMiliSpeechBundle(t *testing.T) {
@@ -66,6 +70,66 @@ func TestMiliUpgradesExistingPreferencesWithoutChangingSelections(t *testing.T) 
 	}
 }
 
+func TestMiliFollowsExistingAutomaticChineseVoices(t *testing.T) {
+	manager := New(t.TempDir(), "", nil)
+	defer manager.Close()
+	settings := DefaultSettings()
+	// Add tiny fixtures in reverse priority, checking each newly available choice.
+	for _, id := range []string{MiliModelID, "melo-zh-en", "kokoro-zh"} {
+		model, err := Lookup(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle := model.Bundle()
+		bundle.ArchiveRoot, bundle.Artifacts = "", nil
+		for _, name := range bundle.Required {
+			bundle.Artifacts = append(bundle.Artifacts, persistence.BundleArtifact{
+				Filename: name, Bytes: 1, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("x"))),
+			})
+		}
+		err = manager.files.Install(t.Context(), bundle, func(persistence.BundleArtifact) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("x")), nil
+		}, func(int64) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if picked, err := manager.choose(settings, "zh", ""); err != nil || picked.ID != id {
+			t.Fatalf("Expected %s, got %s: %v", id, picked.ID, err)
+		}
+	}
+	settings.ChineseModelID = MiliModelID
+	if picked, err := manager.choose(settings, "zh", ""); err != nil || picked.ID != MiliModelID {
+		t.Fatalf("Explicit Mili choice lost: %s, %v", picked.ID, err)
+	}
+}
+
+func TestMiliDefaultOnlyHydratesInMemory(t *testing.T) {
+	root := t.TempDir()
+	store, err := persistence.OpenSQLite(filepath.Join(root, "speech.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	m := New(root, "", store)
+	defer m.Close()
+	settings := DefaultSettings()
+	settings.Volume = .75
+	if err := m.SaveSettings(t.Context(), settings); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.GetSpeechSettings(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, present := stored.Profiles[MiliModelID]; present {
+		t.Fatal("Changing volume persisted the implicit Mili profile")
+	}
+	got, err := m.Settings(t.Context())
+	if err != nil || got.Volume != .75 || got.Profiles[MiliModelID].VoiceID != "suqing" || settings.Profiles[MiliModelID].VoiceID != "suqing" {
+		t.Fatal("Saving preferences lost the default Mili voice", err)
+	}
+}
+
 // Called only from the opt-in native test after verified installation.
 func checkMiliVoices(t *testing.T, ctx context.Context, manager *Manager, model Model) {
 	t.Helper()
@@ -91,5 +155,38 @@ func checkMiliVoices(t *testing.T, ctx context.Context, manager *Manager, model 
 	}
 	if len(voices) != len(model.Voices) {
 		t.Fatal("Mili returned identical audio for different voice adapters")
+	}
+	// An empty phoneme sequence still needs one response on the worker pipe.
+	if err := manager.SaveSettings(ctx, DefaultSettings()); err != nil {
+		t.Fatal(err)
+	}
+	pause := pcm16Wave(make([]byte, 24000*2/20), 24000)
+	for _, tc := range []struct {
+		text           string
+		chunks, silent int
+	}{
+		{"... Hello.", 2, 0},
+		{"Great! \u2705", 2, 1},
+		{"\u4f60\u597d\u3002\U0001f60a\u3002\u518d\u89c1\u3002", 3, 1},
+	} {
+		job, err := manager.Start(ctx, "native-acceptance", Request{Text: tc.text, Answer: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.WaitForAudio(ctx, "native-acceptance", job.ID); err != nil {
+			t.Fatal("An unspoken passage interrupted the reading", err)
+		}
+		if job.TotalChunks != tc.chunks {
+			t.Fatalf("Expected %d passages for %q, got %d", tc.chunks, tc.text, job.TotalChunks)
+		}
+		for i := range tc.chunks {
+			wave, err := manager.Audio("native-acceptance", job.ID, i)
+			if err != nil || len(wave) <= 44 {
+				t.Fatalf("Missing passage %d for %q: %v", i, tc.text, err)
+			}
+			if i == tc.silent && !bytes.Equal(wave, pause) || i != tc.silent && len(bytes.Trim(wave[44:], "\x00")) == 0 {
+				t.Fatalf("Incorrect speech or pause at passage %d for %q", i, tc.text)
+			}
+		}
 	}
 }

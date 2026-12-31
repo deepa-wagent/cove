@@ -135,7 +135,7 @@ func (manager *Manager) choose(settings persistence.SpeechSettings, language, ov
 	}
 	order := []string{"kokoro-en", "kitten-nano-en", "pocket-tts-en", "melo-zh-en", "kokoro-zh", MiliModelID}
 	if language == "zh" {
-		order = []string{MiliModelID, "kokoro-zh", "melo-zh-en"}
+		order = []string{"kokoro-zh", "melo-zh-en", MiliModelID}
 	}
 	for _, id := range order {
 		model, _ := Lookup(id)
@@ -214,7 +214,7 @@ func (manager *Manager) start(ctx context.Context, owner string, input Request, 
 		profile := saved.CloudProfiles[input.Provider]
 		profile.SkipAnswerConfirmation = true
 		saved.CloudProfiles[input.Provider] = profile
-		if err := manager.store.SaveSpeechSettings(ctx, saved); err != nil {
+		if err := manager.persistSettings(ctx, saved); err != nil {
 			return JobStatus{}, errors.New("Could not remember your choice. Try again or confirm just this reading.")
 		}
 	}
