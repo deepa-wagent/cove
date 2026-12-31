@@ -952,6 +952,40 @@ export const curatedLocalModels = [
     "revision": "046f55aec303cdee3e0318604406d4df20f1e8ea"
   },
   {
+    "id": "mili-tts-zh-en",
+    "name": "Mili TTS v0.3.0",
+    "publisher": "kevinzhow",
+    "purpose": "speak",
+    "role": "Tool",
+    "availability": "ready",
+    "benefit": "Read mixed Chinese and English aloud",
+    "example": "Choose Suqing, Linxi, or Luchuan to read a bilingual answer.",
+    "limitation": "Names and abbreviations may sound different from what you expect.",
+    "languages": [
+      "zh",
+      "en"
+    ],
+    "languageLabel": "Chinese and English",
+    "weightMB": 7.4,
+    "recommendedMemoryGB": 8,
+    "format": "GGUF \u00b7 Q8_0 + Q4_1",
+    "runtime": "Bundled Mili TTS \u00b7 Apple Silicon",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://github.com/kevinzhow/mili-tts/blob/5ac3f27832f16f6b5450a5aaf533d27a911eae45/LICENSE",
+    "files": [
+      "mili-tts-zh-en-v0.3.0-trunk-pn1p0-q8_0.gguf",
+      "mili-yomi-zh-q4_1.gguf",
+      "mili-tts-zh-en-v0.3.0-suqing-pn1p0-q8_0.film.gguf",
+      "mili-tts-zh-en-v0.3.0-linxi-pn1p0-q8_0.film.gguf",
+      "mili-tts-zh-en-v0.3.0-luchuan-pn1p0-q8_0.film.gguf"
+    ],
+    "setup": "Includes the bilingual model, Chinese pronunciation model, and three voices. Open Speech settings to preview a voice and adjust its speed. Requires macOS 13.3 or later on Apple Silicon.",
+    "modelUrl": "https://github.com/kevinzhow/mili-tts",
+    "filesUrl": "https://huggingface.co/kevinzhow/mili-tts/tree/a3c77727dbd905243700a2e4dacfbf64df0169dd",
+    "source": "Publisher",
+    "revision": "a3c77727dbd905243700a2e4dacfbf64df0169dd"
+  },
+  {
     "id": "supertonic-3-ja",
     "name": "Supertonic 3 \u00b7 Japanese",
     "publisher": "Supertone",

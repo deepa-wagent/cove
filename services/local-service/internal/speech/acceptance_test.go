@@ -78,6 +78,9 @@ func TestRealLocalSpeechAcceptance(t *testing.T) {
 				case <-time.After(100 * time.Millisecond):
 				}
 			}
+			if model.ID == MiliModelID {
+				checkMiliVoices(t, ctx, manager, model)
+			}
 			settings := DefaultSettings()
 			settings.Mode = "manual"
 			settings.ModelID = model.ID

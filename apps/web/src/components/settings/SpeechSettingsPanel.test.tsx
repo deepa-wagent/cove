@@ -124,3 +124,35 @@ test("local presets preview saved options without changing the draft and can bec
   expect(submitted?.presets?.[0].cloud_profile).toBeUndefined();
   expect(submitted?.cloud_profiles).toBeUndefined();
 });
+
+test("Discover opens the installed Mili voices and previews without changing saved preferences", async () => {
+  const original = configuration;
+  const id = "mili-tts-zh-en";
+  const name = "Mili TTS v0.3.0";
+  const voices = ["Suqing", "Linxi", "Luchuan"].map((name, speaker) => ({
+    name, id: name.toLowerCase(), speaker, language: "zh",
+  }));
+  const model = {id, name, engine: "mili" as const, installed: true, runtime_ready: true,
+    languages: ["zh", "en"], voices, default_voice: "suqing"};
+  const profiles = {...original.settings.profiles, [id]: {...original.settings.profiles.english, voice_id: "suqing"}};
+  configuration = {models: [...original.models, model], settings: {...original.settings, profiles}};
+  mocks.installed = [{id, name, role: "tts", state: "installed", runtime_ready: true} as LocalModelStatus];
+  try {
+    const user = userEvent.setup();
+    render(<QueryClientProvider client={new QueryClient()}>
+      <LocalModelsPanel manage entry={{tab: "discover", purpose: "speak"}}/>
+    </QueryClientProvider>);
+    await user.type(screen.getByRole("searchbox"), "mili-tts");
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    await user.click(screen.getByRole("button", {name: "Speech settings"}));
+    expect((await screen.findByRole("combobox", {name: "Voice options for"})).textContent).toContain(name);
+    await chooseOption(user, screen.getByRole("combobox", {name: "Speech voice"}), "Linxi");
+    await user.click(screen.getByRole("button", {name: "Preview voice"}));
+    expect(mocks.preview).toHaveBeenCalledWith(expect.objectContaining({
+      model_id: id, profile: expect.objectContaining({voice_id: "linxi"}),
+    }));
+    expect(saveSpeechSettings).not.toHaveBeenCalled();
+  } finally {
+    configuration = original;
+  }
+});

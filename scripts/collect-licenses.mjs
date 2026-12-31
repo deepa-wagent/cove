@@ -51,14 +51,24 @@ if (process.argv.includes("--include-go")) {
   sections.push(`Go standard library\n\n${goLicense}`);
 }
 
-if (process.argv.includes("--include-pixel")) {
-  const manifest = path.join(root, "scripts/native/pixel-worker/Cargo.toml");
+for (const worker of ["pixel", "mili"]) {
+  if (!process.argv.includes(`--include-${worker}`)) continue;
+  const manifest = path.join(root, `scripts/native/${worker}-worker/Cargo.toml`);
   const metadata = JSON.parse(command("cargo", ["metadata", "--locked", "--offline", "--format-version", "1",
     "--filter-platform", "aarch64-apple-darwin", "--manifest-path", manifest]));
   for (const pkg of metadata.packages.filter(pkg => pkg.source)) {
-    sections.push(`${pkg.name}@${pkg.version}\nLicense: ${pkg.license ?? pkg.license_file}\n${pkg.repository ?? ""}\n\n${await notices(path.dirname(pkg.manifest_path))}`);
+    // The pinned Git workspaces keep their notices at the repository root.
+    // The English frontend also ships its own pronunciation dictionary notice.
+    const directory = path.dirname(pkg.manifest_path);
+    const chibi = pkg.name === "chibi-core" || pkg.name === "chibi-tts";
+    const licenseDir = chibi ? path.resolve(directory, "../../..")
+      : pkg.name === "mili-web" ? path.resolve(directory, "../..") : directory;
+    const license = chibi ? "Apache-2.0" : pkg.license ?? pkg.license_file;
+    sections.push(`${pkg.name}@${pkg.version}\nLicense: ${license}\n${pkg.repository ?? pkg.source}\n\n${await notices(licenseDir)}`);
   }
-  sections.push(await notices(path.join(root, "scripts/native/pixel-worker/notices")));
+  if (worker === "pixel") {
+    sections.push(await notices(path.join(root, "scripts/native/pixel-worker/notices")));
+  }
 }
 
 await writeFile(output, `${sections.join(`\n\n${"=".repeat(72)}\n\n`)}\n`);

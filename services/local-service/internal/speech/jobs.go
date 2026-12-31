@@ -133,9 +133,9 @@ func (manager *Manager) choose(settings persistence.SpeechSettings, language, ov
 		}
 		return model, nil
 	}
-	order := []string{"kokoro-en", "kitten-nano-en", "pocket-tts-en", "melo-zh-en", "kokoro-zh"}
+	order := []string{"kokoro-en", "kitten-nano-en", "pocket-tts-en", "melo-zh-en", "kokoro-zh", MiliModelID}
 	if language == "zh" {
-		order = []string{"kokoro-zh", "melo-zh-en"}
+		order = []string{"kokoro-zh", "melo-zh-en", MiliModelID}
 	}
 	for _, id := range order {
 		model, _ := Lookup(id)

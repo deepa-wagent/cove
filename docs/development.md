@@ -2,7 +2,7 @@
 
 ## Requirements
 
-For the full application, use an Apple Silicon Mac with macOS 13+, Swift 5.10+ from Xcode (the XCTest suite requires a full Xcode installation), Go 1.26+, Node.js 24.22.1+, pnpm 10.11, Rust 1.96 with Cargo (for the pixel worker), and `make`. Install JavaScript dependencies with `pnpm install --frozen-lockfile`.
+For the full application, use an Apple Silicon Mac with macOS 13+, Swift 5.10+ from Xcode (the XCTest suite requires a full Xcode installation), Go 1.26+, Node.js 24.22.1+, pnpm 10.11, Rust 1.96 with Cargo (for the pixel and Mili TTS workers), and `make`. Install JavaScript dependencies with `pnpm install --frozen-lockfile`.
 
 Select Xcode 26 or later for `make dmg` to include screenshot table recognition. The packaged Launcher runs on macOS 13 or later and enables table recognition on macOS 26 or later.
 

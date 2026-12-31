@@ -108,7 +108,7 @@ test("local notarization signs workers, CLI tools and the Quick Look extension b
     await writeFile(path.join(resources, "THIRD_PARTY_LICENSES.txt"), "Fixture notices\n");
     await copyFile("/usr/bin/true", path.join(resources, "cove-reader"));
     await copyFile("/usr/bin/true", path.join(resources, "cove-word-timing"));
-    const workers = ["diffusion/cove-image-worker", "diffusion/libstable-diffusion.dylib", "inference/llama-server", "inference/libggml.dylib", "speech/cove-speech-worker", "speech/cove-processing-worker", "speech/cove-pixel-worker", "speech/pocket-tts", "speech/libonnxruntime.dylib", "speech/kitten/cove-speech-worker", "speech/kitten/libespeak-ng.dylib"];
+    const workers = ["diffusion/cove-image-worker", "diffusion/libstable-diffusion.dylib", "inference/llama-server", "inference/libggml.dylib", "speech/cove-speech-worker", "speech/cove-processing-worker", "speech/cove-pixel-worker", "speech/cove-mili-worker", "speech/pocket-tts", "speech/libonnxruntime.dylib", "speech/kitten/cove-speech-worker", "speech/kitten/libespeak-ng.dylib"];
     for (const file of [...workers, "diffusion/ggml.txt", "inference/LICENSE", "speech/SPEECH_NOTICES.md"]) {
       await writeFile(path.join(resources, file), "Fixture native file\n");
     }
