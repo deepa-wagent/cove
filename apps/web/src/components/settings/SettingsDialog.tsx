@@ -10,7 +10,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AudioLines, Cpu, Database, Globe, Network, Settings2, SlidersHorizontal, X } from "lucide-react";
-import { localModelsCopy } from "@/messages/local-models";
 import { Portal } from "@headlessui/react";
 import { Children, isValidElement, cloneElement, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SettingsSearch, type SettingDestination } from "./SettingsSearch";
@@ -143,13 +142,13 @@ export function SettingsDialogContent({
   const [destination, setDestination] = useState<SettingDestination>();
   useEffect(() => setActiveTab(initialSection, "workspace"), [initialSection, setActiveTab]);
   const sections = [
-    { id: "general" as const, icon: SlidersHorizontal, label: copy.general, hint: "Appearance and chat" },
-    { id: "provider" as const, icon: Settings2, label: copy.providerSettings, compact: copy.providers, hint: "Connections and keys" },
-    { id: "local-models" as const, icon: Cpu, label: localModelsCopy.navigation, hint: "Models and downloads" },
-    { id: "network" as const, icon: Network, label: "Network", hint: "Download proxy" },
-    { id: "web-search" as const, icon: Globe, label: "Web search", compact: "Search", hint: "Provider and limits" },
-    { id: "speech" as const, icon: AudioLines, label: "Speech", hint: "Voices and read aloud" },
-    { id: "chat-data" as const, icon: Database, label: copy.chatData, hint: "Export or clear history" },
+    { id: "general" as const, icon: SlidersHorizontal, label: copy.general, hint: copy.appearanceAndChat },
+    { id: "provider" as const, icon: Settings2, label: copy.providerSettings, compact: copy.providers, hint: copy.connectionsAndKeys },
+    { id: "local-models" as const, icon: Cpu, label: copy.onThisMac, hint: copy.modelsAndDownloads },
+    { id: "network" as const, icon: Network, label: copy.network, hint: copy.downloadProxy },
+    { id: "web-search" as const, icon: Globe, label: copy.webSearch, compact: copy.search, hint: copy.providerAndLimits },
+    { id: "speech" as const, icon: AudioLines, label: copy.speech, hint: copy.voicesAndReading },
+    { id: "chat-data" as const, icon: Database, label: copy.chatData, hint: copy.exportOrClear },
   ];
   function focusTab(tab: SettingsTab) {
     tabRefs.current[sections.findIndex(item => item.id === tab)]?.focus();
@@ -226,7 +225,7 @@ export function SettingsDialogContent({
           <CoveMark />
         </span>
         {heading}
-        <SettingsSearch sections={sections} navigate={jumpTo} />
+        <SettingsSearch copy={copy} sections={sections} navigate={jumpTo} />
         <Button
           variant="ghost"
           size="icon"

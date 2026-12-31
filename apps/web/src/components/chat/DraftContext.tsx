@@ -1,3 +1,5 @@
+import { englishConversationCopy } from "@/messages";
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import {
   hasComposerCard,
   prepareComposerCard,
@@ -11,7 +13,6 @@ import type { AttachmentDraft, DraftAttachment } from "@/hooks/chat/use-attachme
 import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
-import { englishConversationCopy as copy } from "@/messages";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import { Layers, ListFilter } from "lucide-react";
 
@@ -21,7 +22,7 @@ const SmartContext = lazyPanel(
 );
 
 // Only count real attachments. A memory pasted into the draft is ordinary text.
-export function draftInputs(items: DraftAttachment[], project: boolean, history: boolean) {
+export function draftInputs(items: DraftAttachment[], project: boolean, history: boolean, copy = englishConversationCopy) {
   const kinds = new Map<string, number>();
   for (const { snapshot } of items) {
     const kind = snapshot?.memory ? "memory" : snapshot?.app_context ? "app reference"
@@ -32,7 +33,7 @@ export function draftInputs(items: DraftAttachment[], project: boolean, history:
   const labels = [...kinds].map(([kind, n]) =>
     n + " " + (n === 1 ? kind : kind === "memory" ? "memories" : kind + "s"));
   if (project) labels.push("Project");
-  if (history) labels.push("History");
+  if (history) labels.push(copy.historyTitle);
   return labels.join(" · ");
 }
 
@@ -69,6 +70,7 @@ export function DraftContext({
   hasHistory?: boolean;
   renderTools?: (open: () => void, disabled: boolean) => ReactNode;
 }) {
+  const copy = useApplicationCopy();
   const [open, setOpen] = useState(false);
   const [cardError, setCardError] = useState<string>();
   const [preparing, setPreparing] = useState(false);
@@ -122,7 +124,7 @@ export function DraftContext({
     : (preview.data?.messages ?? []);
   const projectPreview =
     preview.data && !Array.isArray(preview.data) ? preview.data : undefined;
-  const inputs = draftInputs(attachments.attachments, project, hasHistory);
+  const inputs = draftInputs(attachments.attachments, project, hasHistory, copy);
   const characters = useMemo(() => {
     if (!open) return 0;
     let count = 0;

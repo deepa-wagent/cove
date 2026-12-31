@@ -141,7 +141,7 @@ test("system prompt limit counts Unicode characters rather than UTF-16 code unit
   expect(systemPromptSize("😀".repeat(8193)).tooLong).toBe(true);
 });
 
-test("settings show the supported English interface without unavailable language controls", () => {
+test("settings expose an interface language selector and retain the stored preference", () => {
   const settings: WorkspaceSettings = {
     theme: "system",
     locale: "system",
@@ -156,7 +156,7 @@ test("settings show the supported English interface without unavailable language
   );
   expect(markup).toContain('aria-label="Language"');
   expect(markup).toContain("Follow system");
-  expect(markup).toContain("English");
-  expect(markup).not.toContain('aria-pressed="false">Chinese');
+  expect(markup).toContain('data-setting="language"');
+  expect(markup).toContain('role="combobox"');
   expect(markup).toContain("Messages and prompts can use any language");
 });

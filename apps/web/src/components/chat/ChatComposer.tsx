@@ -190,16 +190,16 @@ export function ChatComposer({
     (item) => item.snapshot?.retrieval,
   );
   const delivery = useMemo(
-    () => deliverySummary(activeModelSet, profiles),
-    [activeModelSet, profiles],
+    () => deliverySummary(activeModelSet, profiles, copy),
+    [activeModelSet, profiles, copy],
   );
   const { recipients: targets, destinations, mixed, allLocal } = delivery;
   const searchNotice = webSearch?.enabled
     ? "Search queries may go to " + (webSearch.searchProvider ?? "your search provider") + ". Opening pages contacts their websites."
     : undefined;
   const executionNotice = allLocal
-    ? "Experimental local model. Check facts, code and citations."
-    : "Your question, selected history, project context and attachments go to the selected models.";
+    ? copy.localNotice
+    : copy.sendNotice;
   const toolsDisabled = isSending || navigationBusy || !connectionReady || !!changingRecipients;
   const { catalogs, followUps } = useActiveChat() ?? {};
   const [dismissedHint, setDismissedHint] = useState<string>();
@@ -627,7 +627,7 @@ export function ChatComposer({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Web search"
+                  aria-label={copy.webSearch}
                   aria-pressed={webSearch.enabled}
                   aria-busy={webSearch.busy}
                   disabled={webSearchDisabled}
@@ -813,10 +813,10 @@ export function ChatComposer({
                   )}
                   <span className="truncate">
                     {execution?.localOnly
-                      ? "Only on this Mac"
+                      ? copy.onlyOnMac
                       : allLocal
-                        ? "On this Mac"
-                        : mixed ?? `Send to ${destinations.join(" + ")}`}
+                        ? copy.onThisMac
+                        : mixed ?? `${copy.sendTo} ${destinations.join(" + ")}`}
                   </span>
                 </span>
               </Tooltip>
@@ -854,10 +854,10 @@ export function ChatComposer({
                 />
               </div>
               <label className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-                <span className={standardComposer ? "@max-[480px]/delivery:sr-only" : "max-sm:sr-only"}>Only on this Mac</span>
-                <span className={standardComposer ? "@min-[480px]/delivery:hidden" : "sm:hidden"} aria-hidden="true">Local only</span>
+                <span className={standardComposer ? "@max-[480px]/delivery:sr-only" : "max-sm:sr-only"}>{copy.onlyOnMac}</span>
+                <span className={standardComposer ? "@min-[480px]/delivery:hidden" : "sm:hidden"} aria-hidden="true">{copy.localOnly}</span>
                 <Checkbox
-                  aria-label="Only on this Mac"
+                  aria-label={copy.onlyOnMac}
                   className={chatStyles.localOnly}
                   checked={execution.localOnly}
                   aria-description={execution.projectLocalOnly ? "Managed by this project's chat policy." : undefined}
@@ -874,7 +874,7 @@ export function ChatComposer({
       {imageTargetWarning && (
         <p role="alert" className="mt-1 text-xs text-destructive">
           {imageTargetWarning}{" "}
-          {onChooseModel && <Button type="button" variant="link" size="xs" disabled={toolsDisabled} onClick={onChooseModel}>Change model</Button>}
+          {onChooseModel && <Button type="button" variant="link" size="xs" disabled={toolsDisabled} onClick={onChooseModel}>{copy.changeModel}</Button>}
         </p>
       )}
       {searchNotice && <p className="mt-1 text-xs text-muted-foreground" role="status">{searchNotice}</p>}

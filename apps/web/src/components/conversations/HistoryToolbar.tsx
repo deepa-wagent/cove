@@ -1,3 +1,4 @@
+import { useApplicationCopy } from "@/messages/use-application-copy";
 import { useId } from "react";
 import { Check, Globe, Layers, ListFilter, MessageCircle, MessagesSquare, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ export function HistoryToolbar({ filters, onChange, count, counts, pending, arch
   pending: boolean;
   archived: boolean;
 }) {
+  const labels = useApplicationCopy();
   const titleId = useId();
   const descriptionId = useId();
   const activity = { all: copy.allTime, today: copy.today, "7d": copy.last7Days, "30d": copy.last30Days };
@@ -31,7 +33,7 @@ export function HistoryToolbar({ filters, onChange, count, counts, pending, arch
   return <>
     <div className={styles.toolbar}>
       <div className={styles.heading}>
-        <h2 className="text-xs font-medium tracking-normal">{archived ? copy.archived : copy.title}</h2>
+        <h2 className="text-xs font-medium tracking-normal">{archived ? labels.historyArchived : labels.historyTitle}</h2>
         <span className={styles.count} role="status" aria-label={pending ? "Loading history results" : `${count} conversations`}>{pending ? "…" : count}</span>
       </div>
       <Popover>
