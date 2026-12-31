@@ -6,7 +6,7 @@ settings:
 
 overrides:
   source-map-js: 1.2.2
-  ws@8: 8.23.0
+  ws@8: 8.23.4
 
 patchedDependencies:
   picomatch@4.0.7:
@@ -36,7 +36,7 @@ importers:
         version: 2.2.10(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@nearai/inference-sdk':
         specifier: 0.5.0
-        version: 0.5.0(typescript@5.9.3)(undici@8.14.1)(ws@8.23.0)
+        version: 0.5.0(typescript@5.9.3)(undici@8.14.1)(ws@8.23.4)
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.2.18)(react@19.2.8)
@@ -2020,7 +2020,7 @@ packages:
       '@smithy/signature-v4': '>=5.4.0 <6'
       google-auth-library: '>=9.15.1 <12'
       undici: '>=5 <9'
-      ws: 8.23.0
+      ws: 8.23.4
       zod: ^3.25 || ^4.0
     peerDependenciesMeta:
       '@aws-sdk/credential-provider-node':
@@ -2384,8 +2384,8 @@ packages:
     engines: {node: '>=20.11'}
     hasBin: true
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -2703,7 +2703,7 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@nearai/inference-sdk@0.5.0(typescript@5.9.3)(undici@8.14.1)(ws@8.23.0)':
+  '@nearai/inference-sdk@0.5.0(typescript@5.9.3)(undici@8.14.1)(ws@8.23.4)':
     dependencies:
       '@anthropic-ai/sdk': 1.19.0
       '@freedomofpress/sigstore-browser': 0.3.1
@@ -2717,7 +2717,7 @@ snapshots:
       hpke: 1.1.10
       jose: 6.3.1
       ohttp-ts: 0.7.3(hpke@1.1.10)
-      openai: 7.72.0(undici@8.14.1)(ws@8.23.0)
+      openai: 7.72.0(undici@8.14.1)(ws@8.23.4)
       tweetnacl: 1.0.3
       valibot: 1.6.0(typescript@5.9.3)
       yaml: 2.9.1
@@ -3998,7 +3998,7 @@ snapshots:
       '@types/node': 22.7.5
       aes-js: 4.0.0-beta.5
       tslib: 2.7.0
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -4340,10 +4340,10 @@ snapshots:
       hpke: 1.1.10
       quicvarint: 0.2.2
 
-  openai@7.72.0(undici@8.14.1)(ws@8.23.0):
+  openai@7.72.0(undici@8.14.1)(ws@8.23.4):
     optionalDependencies:
       undici: 8.14.1
-      ws: 8.23.0
+      ws: 8.23.4
 
   parse5-parser-stream@8.1.1:
     dependencies:
@@ -4689,7 +4689,7 @@ snapshots:
 
   why-is-node-running@3.2.1: {}
 
-  ws@8.23.0: {}
+  ws@8.23.4: {}
 
   xml-name-validator@5.0.0: {}
 
