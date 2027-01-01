@@ -291,11 +291,12 @@ fn read(input: impl Read, max: usize) -> Option<Vec<u8>> {
 
 pub(super) fn build(input: impl Read, mut output: impl Write) -> Option<()> {
     let data = read(input, MAX_ROWS * ROW_BYTES)?;
-    if data.is_empty() || !data.len().is_multiple_of(ROW_BYTES) {
+    let (rows, remainder) = data.as_chunks::<ROW_BYTES>();
+    if rows.is_empty() || !remainder.is_empty() {
         return None;
     }
     let mut graph = Graph::default();
-    for row in data.chunks_exact(ROW_BYTES) {
+    for row in rows {
         graph.insert(Vector::from_bytes(row)?);
     }
     let bytes = graph.encode();
