@@ -104,6 +104,12 @@ func (library *ProjectLibrary) ListLocalDocuments(ctx context.Context) ([]LocalD
 	return result, nil
 }
 
+func (library *ProjectLibrary) ReadLocalSnapshot(ctx context.Context, id string) (documents.Snapshot, error) {
+	return readSnapshot(library.store.db.QueryRowContext(ctx, `SELECT COALESCE(i.source_snapshot,s.snapshot)
+FROM project_sources s LEFT JOIN project_source_indexes i ON i.source_id=s.id
+WHERE s.project_id=? AND json_extract(s.snapshot,'$.id')=? AND s.usage='search'`, library.id, id))
+}
+
 func (library *ProjectLibrary) ReadLocalDocument(ctx context.Context, id string) (documents.Prepared, error) {
 	var result documents.Prepared
 	var raw string

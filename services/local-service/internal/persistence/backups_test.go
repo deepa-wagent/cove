@@ -72,6 +72,8 @@ func TestUpgradeBackupBeforeMigration(t *testing.T) {
 	if pragmaInt(t, s.db, "user_version") != schemaVersion {
 		t.Fatal("restored schema did not migrate")
 	}
+	checkStudioIndex(t, s, "library_search", "saved", 2)
+	checkStudioIndexIntegrity(t, s)
 	for _, kind := range []string{"memory", "canvas"} {
 		items, err := s.Library(ctx, "", kind)
 		if err != nil || len(items) != 1 || items[0].Title != "Test" {

@@ -664,9 +664,34 @@ export interface LocalDocument {
   id: string; name: string; characters: number; chunks: number; model_sha256: string; index_version: string; indexed_at: string;
   needs_reindex?: boolean;
 }
+export type LocalSearchMode = "semantic" | "hybrid" | "approximate";
+export interface LocalSearchRequest {
+  document_ids: string[];
+  query: string;
+  minimum_similarity: number;
+  mode?: LocalSearchMode;
+  rerank?: boolean;
+}
 export interface LocalSearchSelection { document_id: string; ordinal: number; extraction_version?: string }
-export interface LocalSearchHit extends LocalSearchSelection { score: number; text: string; source: AttachmentSnapshot }
-export interface LocalSearchResults { reranked?: boolean; rerank_unavailable?: boolean; hits: LocalSearchHit[]; elapsed_ms: number; model_sha256: string; index_version: string }
+export interface LocalSearchHit extends LocalSearchSelection {
+  /** Original embedding similarity, independent of hybrid ranking or reranking. */
+  score: number;
+  text: string;
+  source: AttachmentSnapshot;
+  matched_by?: ("semantic" | "keyword" | "exact")[];
+}
+export interface LocalSearchResults {
+  applied_mode?: LocalSearchMode;
+  hybrid_unavailable?: boolean;
+  /** At least one document needed an exact scan because the graph was unavailable. */
+  approximate_unavailable?: boolean;
+  reranked?: boolean;
+  rerank_unavailable?: boolean;
+  hits: LocalSearchHit[];
+  elapsed_ms: number;
+  model_sha256: string;
+  index_version: string;
+}
 
 export type GenerationEventType = "started" | "delta" | "activity" | "web_activity" | "completed" | "stopped" | "failed";
 
@@ -887,6 +912,52 @@ export interface LibraryItem {
 }
 
 export type CanvasVersion = Pick<LibraryItem, "body" | "revision" | "updated_at">;
+
+export interface StudioAudioSummary {
+  id: string;
+  title: string;
+  segment_count: number;
+  /** Creation time in Unix milliseconds. */
+  created_at?: number;
+}
+export interface StudioAudioSegment {
+  /** Offsets from the start of the recording in seconds. */
+  start: number;
+  end: number;
+  text: string;
+}
+export interface StudioAudioInput {
+  file: AttachmentInput;
+  segments: StudioAudioSegment[];
+}
+export type StudioAudioRecording = StudioAudioSummary & StudioAudioInput;
+
+export type StudioSearchKind = "chat" | "audio" | LibraryItem["kind"];
+export interface StudioSearchRequest {
+  query: string;
+  /** Chats span projects. Library items are personal or belong to this project. Audio is personal. */
+  project_id: string;
+  archived: boolean;
+  source?: "all" | StudioSearchKind;
+}
+export interface StudioSearchHit {
+  kind: StudioSearchKind;
+  id: string;
+  title: string;
+  project_id?: string;
+  excerpt?: string;
+  message_id?: string;
+  revision?: number;
+  /** Audio hits address a zero-based segment of recording id, with offsets in seconds. */
+  segment_index?: number;
+  start?: number;
+  end?: number;
+  matched_by: "exact" | "keyword" | "literal";
+}
+export interface StudioSearchResults {
+  hits: StudioSearchHit[];
+  ranking_unavailable?: boolean;
+}
 
 export type BranchLink = { id: string; parent: string; batch: string };
 export type RelatedMemories = { model: string; ids: string[] };

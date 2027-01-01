@@ -29,6 +29,28 @@ func TestDesktopSearchUsesExplicitEmbeddingModelAndRanksTemporaryChunks(t *testi
 	}
 }
 
+func TestDesktopSearchDoesNotReuseLibraryOrPreviousRequestEmbeddings(t *testing.T) {
+	ctx := t.Context()
+	source, err := documents.Parse(ctx, documents.Input{Name: "same.txt", Data: []byte("orchard fruit")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := &countingEmbedder{}
+	service := New(&temporaryIndex{}, engine)
+	if err = service.Import(ctx, source); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		engine.embedded = 0
+		if _, err = service.SearchTemporary(ctx, source, "orchard"); err != nil {
+			t.Fatal(err)
+		}
+		if engine.embedded != 2 {
+			t.Fatal("each temporary search must embed both the supplied document and the query")
+		}
+	}
+}
+
 func TestDesktopSearchKeepsMultiplePassagesFromOneSection(t *testing.T) {
 	ctx := t.Context()
 	for _, sectionID := range []string{"L1", "P7"} {

@@ -264,16 +264,16 @@ func TestOptionalRerankKeepsOriginalCitationsAndScores(t *testing.T) {
 		}
 		ids = append(ids, source.ID)
 	}
-	first, err := service.SearchRanked(ctx, ids, "orchard", 0, true)
+	first, err := service.SearchRanked(ctx, ids, "orchard", SearchOptions{Rerank: true})
 	if err != nil || len(first.Hits) != 2 || !first.Reranked || first.RerankUnavailable || first.Hits[0].DocumentID != ids[1] || first.Hits[0].Score != 0 || first.Hits[1].Score != 1 {
 		t.Fatal("reranking lost provenance or replaced the embedding score", err)
 	}
-	filtered, err := service.SearchRanked(ctx, ids, "orchard", 0.5, true)
+	filtered, err := service.SearchRanked(ctx, ids, "orchard", SearchOptions{Minimum: 0.5, Rerank: true})
 	if err != nil || len(filtered.Hits) != 1 || filtered.Hits[0].DocumentID != ids[0] || filtered.Reranked || filtered.RerankUnavailable || engine.calls != 1 {
 		t.Fatal("reranker bypassed the cutoff", err)
 	}
 	engine.fail = true
-	fallback, err := service.SearchRanked(ctx, ids, "orchard", 0, true)
+	fallback, err := service.SearchRanked(ctx, ids, "orchard", SearchOptions{Rerank: true})
 	if err != nil || len(fallback.Hits) != 2 || fallback.Reranked || !fallback.RerankUnavailable || fallback.Hits[0].DocumentID != ids[0] {
 		t.Fatal("unavailable ranker should retain search results", err)
 	}

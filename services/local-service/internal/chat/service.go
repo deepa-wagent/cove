@@ -184,6 +184,7 @@ type Service struct {
 	localModels    *localmodels.Manager
 	localDocuments retrieval.Store
 	retrieval      *retrieval.Service
+	studioRanker   StudioRanker
 	searchService  *websearch.Service
 	webToolCancels sync.Map
 	debateMu       sync.Mutex

@@ -7,7 +7,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 )
 
-const schemaVersion = 38
+const schemaVersion = 41
 
 func (store *SQLiteStore) migrate() error {
 	version, err := readPragmaInt(store.db, "user_version")
@@ -430,18 +430,39 @@ PRAGMA user_version=22;`); err != nil {
 		if err := migrateAttachmentHeaders(tx); err != nil {
 			return fmt.Errorf("apply SQLite migration 37: %w", err)
 		}
+		version = 37
 	}
-	if _, err = tx.Exec(memoryMigration + personalSkillMigration); err != nil {
-		return fmt.Errorf("apply SQLite migration 38: %w", err)
-	}
-	if preview {
-		if _, err = tx.Exec(`INSERT INTO chat_library(id,project_id,kind,title,body,paused,revision,updated_at)
+	if version == 37 {
+		if _, err = tx.Exec(memoryMigration + personalSkillMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 38: %w", err)
+		}
+		if preview {
+			if _, err = tx.Exec(`INSERT INTO chat_library(id,project_id,kind,title,body,paused,revision,updated_at)
    SELECT id,project_id,'memory',substr(replace(replace(trim(body),char(10),' '),char(13),' '),1,48),body,0,revision,updated_at/1000000
    FROM preview_memories WHERE scope IN ('project','global');
    INSERT INTO conversation_memories(id,conversation_id,body,revision,updated_at)
    SELECT id,conversation_id,body,revision,updated_at/1000000 FROM preview_memories WHERE scope='conversation';
    DROP TABLE preview_memories;`); err != nil {
-			return fmt.Errorf("import preview memories: %w", err)
+				return fmt.Errorf("import preview memories: %w", err)
+			}
+		}
+		version = 38
+	}
+	if version == 38 {
+		if _, err = tx.Exec(studioSearchMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 39: %w", err)
+		}
+		version = 39
+	}
+	if version == 39 {
+		if _, err = tx.Exec(studioAudioMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 40: %w", err)
+		}
+		version = 40
+	}
+	if version == 40 {
+		if _, err = tx.Exec(searchGraphMigration); err != nil {
+			return fmt.Errorf("apply SQLite migration 41: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

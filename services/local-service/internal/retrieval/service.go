@@ -1,4 +1,4 @@
-// Package retrieval performs local semantic retrieval over explicitly selected documents.
+// Package retrieval searches explicitly selected documents on this Mac.
 package retrieval
 
 import (
@@ -13,6 +13,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
+	"github.com/tokenfunplus/cove/services/local-service/internal/searchworker"
 )
 
 const IndexVersion = "cove-rune320-v1"
@@ -25,6 +26,7 @@ type Store interface {
 	ListLocalDocuments(context.Context) ([]persistence.LocalDocument, error)
 	SaveLocalDocument(context.Context, documents.Prepared, string, string, []persistence.LocalChunk) error
 	ReadLocalDocument(context.Context, string) (documents.Prepared, error)
+	ReadLocalSnapshot(context.Context, string) (documents.Snapshot, error)
 	ReadLocalChunks(context.Context, string, string, string) ([]persistence.LocalChunk, error)
 	DeleteLocalDocument(context.Context, string) error
 	ClearLocalIndexes(context.Context) error
@@ -34,37 +36,72 @@ type Service struct {
 	engine Embedder
 	gate   chan struct{}
 	model  localmodels.Model
+	hybrid searchworker.Ranker
+	vector VectorEngine
 }
 type Selection struct {
 	DocumentID        string `json:"document_id"`
 	Ordinal           int    `json:"ordinal"`
 	ExtractionVersion string `json:"extraction_version,omitempty"`
 }
+type SearchMode string
+
+const (
+	Semantic    SearchMode = "semantic"
+	Hybrid      SearchMode = "hybrid"
+	Approximate SearchMode = "approximate"
+)
+
+type SearchOptions struct {
+	Minimum float64    `json:"minimum_similarity"`
+	Rerank  bool       `json:"rerank,omitempty"`
+	Mode    SearchMode `json:"mode,omitempty"`
+}
+
+func (opts SearchOptions) Validate() error {
+	if opts.Mode != "" && opts.Mode != Semantic && opts.Mode != Hybrid && opts.Mode != Approximate {
+		return errors.New("Choose semantic, hybrid or approximate search.")
+	}
+	if math.IsNaN(opts.Minimum) || math.IsInf(opts.Minimum, 0) || opts.Minimum < 0 || opts.Minimum > 1 {
+		return errors.New("Choose a minimum similarity between zero and one.")
+	}
+	return nil
+}
+
 type Hit struct {
 	Selection
-	Score  float64            `json:"score"`
-	Text   string             `json:"text"`
-	Source documents.Snapshot `json:"source"`
+	MatchedBy []string           `json:"matched_by,omitempty"`
+	Score     float64            `json:"score"`
+	Text      string             `json:"text"`
+	Source    documents.Snapshot `json:"source"`
 }
 type Results struct {
-	Reranked          bool   `json:"reranked,omitempty"`
-	RerankUnavailable bool   `json:"rerank_unavailable,omitempty"`
-	Hits              []Hit  `json:"hits"`
-	ElapsedMS         int64  `json:"elapsed_ms"`
-	ModelSHA256       string `json:"model_sha256"`
-	IndexVersion      string `json:"index_version"`
+	AppliedMode            SearchMode `json:"applied_mode,omitempty"`
+	ApproximateUnavailable bool       `json:"approximate_unavailable,omitempty"`
+	HybridUnavailable      bool       `json:"hybrid_unavailable,omitempty"`
+	Reranked               bool       `json:"reranked,omitempty"`
+	RerankUnavailable      bool       `json:"rerank_unavailable,omitempty"`
+	Hits                   []Hit      `json:"hits"`
+	ElapsedMS              int64      `json:"elapsed_ms"`
+	ModelSHA256            string     `json:"model_sha256"`
+	IndexVersion           string     `json:"index_version"`
 }
 
 func New(store Store, engine Embedder) *Service {
+	return NewWithRanker(store, engine, nil)
+}
+
+func NewWithRanker(store Store, engine Embedder, ranker searchworker.Ranker) *Service {
 	model, _ := localmodels.Lookup(localmodels.EmbeddingID)
-	return &Service{store: store, engine: engine, gate: make(chan struct{}, 1), model: model}
+	return &Service{store: store, engine: engine, gate: make(chan struct{}, 1), model: model, hybrid: ranker}
 }
 
 // WithStore reuses the embedding engine for an explicitly scoped document store.
 // Callers serialize the scoped operation with the parent library lease.
 func (service *Service) WithStore(store Store) *Service {
-	scoped := New(store, service.engine)
+	scoped := NewWithRanker(store, service.engine, service.hybrid)
 	scoped.model = service.model
+	scoped.vector = service.vector
 	return scoped
 }
 
@@ -199,22 +236,8 @@ func (service *Service) importSource(ctx context.Context, source documents.Prepa
 	if len(chunks) == 0 || len(chunks) > 1024 {
 		return errors.New("The document cannot be indexed within the local chunk limit.")
 	}
-	for start := 0; start < len(chunks); start += 16 {
-		end := min(start+16, len(chunks))
-		texts := make([]string, end-start)
-		for i := start; i < end; i++ {
-			texts[i-start] = chunks[i].Text
-		}
-		vectors, err := service.embed(ctx, texts)
-		if err != nil {
-			return err
-		}
-		if len(vectors) != len(texts) {
-			return errors.New("The embedding runtime returned the wrong batch length.")
-		}
-		for i := start; i < end; i++ {
-			chunks[i].Vector = vectors[i-start]
-		}
+	if err := service.embedChanges(ctx, source.ID, chunks); err != nil {
+		return err
 	}
 	return service.store.SaveLocalDocument(ctx, source, service.ModelHash(), IndexVersion, chunks)
 }
@@ -225,28 +248,32 @@ func (service *Service) Search(ctx context.Context, ids []string, query string) 
 
 // SearchAbove applies a user-selected ranking cutoff, never a confidence estimate.
 func (service *Service) SearchAbove(ctx context.Context, ids []string, query string, minimum float64) (Results, error) {
-	return service.SearchRanked(ctx, ids, query, minimum, false)
+	return service.SearchRanked(ctx, ids, query, SearchOptions{Minimum: minimum})
 }
 
-// SearchRanked keeps the embedding cutoff and original scores. A failed
-// optional reranker leaves the original order intact, except on cancellation.
-func (service *Service) SearchRanked(ctx context.Context, ids []string, query string, minimum float64, rerank bool) (Results, error) {
-	return service.searchRanked(ctx, ids, query, searchOptions{minimum: minimum, rerank: rerank, distinctSections: true})
-}
-
-type searchOptions struct {
-	minimum          float64
-	rerank           bool
+type rankingOptions struct {
+	SearchOptions
 	distinctSections bool
 }
 
-func (service *Service) searchRanked(ctx context.Context, ids []string, query string, options searchOptions) (Results, error) {
-	minimum := options.minimum
+type rankedChunk struct {
+	chunk     persistence.LocalChunk
+	score     float64
+	matchedBy []string
+}
+
+// SearchRanked refines candidates using original embeddings. Apply the cutoff
+// before keyword fusion or model reranking, preserving the score and citation.
+func (service *Service) SearchRanked(ctx context.Context, ids []string, query string, opts SearchOptions) (Results, error) {
+	return service.searchRanked(ctx, ids, query, rankingOptions{SearchOptions: opts, distinctSections: true})
+}
+
+func (service *Service) searchRanked(ctx context.Context, ids []string, query string, opts rankingOptions) (Results, error) {
 	started := time.Now()
-	result := Results{Hits: []Hit{}, ModelSHA256: service.ModelHash(), IndexVersion: IndexVersion}
+	result := Results{Hits: []Hit{}, ModelSHA256: service.ModelHash(), IndexVersion: IndexVersion, AppliedMode: opts.Mode}
 	err := service.Exclusive(ctx, func() error {
-		if math.IsNaN(minimum) || math.IsInf(minimum, 0) || minimum < 0 || minimum > 1 {
-			return errors.New("Choose a minimum similarity between zero and one.")
+		if err := opts.Validate(); err != nil {
+			return err
 		}
 		query = strings.TrimSpace(query)
 		if len(ids) == 0 || len(ids) > 4 || utf8.RuneCountInString(query) == 0 || utf8.RuneCountInString(query) > 400 {
@@ -255,43 +282,28 @@ func (service *Service) searchRanked(ctx context.Context, ids []string, query st
 		if !service.engine.Installed(service.model.ID) {
 			return errors.New("Install the local document search model first.")
 		}
-		seen := map[string]bool{}
-		var candidates []persistence.LocalChunk
-		sources := map[string]documents.Prepared{}
-		for _, id := range ids {
-			if seen[id] {
-				return errors.New("Select each document only once.")
-			}
-			seen[id] = true
-			source, err := service.store.ReadLocalDocument(ctx, id)
-			if err != nil {
-				return err
-			}
-			sources[id] = source
-			chunks, err := service.store.ReadLocalChunks(ctx, id, service.ModelHash(), IndexVersion)
-			if err != nil {
-				return err
-			}
-			if len(chunks) == 0 {
-				return errors.New("Index the selected documents with this search model first.")
-			}
-			candidates = append(candidates, chunks...)
+		plan, err := service.prepareSearch(ctx, ids, opts.Mode, &result)
+		if err != nil {
+			return err
 		}
 		vectors, err := service.embed(ctx, []string{QueryText(service.model.ID, query)})
 		if err != nil {
 			return err
 		}
-		if len(vectors) != 1 || len(vectors[0]) != 512 {
-			return errors.New("The query embedding has an invalid dimension.")
+		if len(vectors) != 1 || !validVector(vectors[0]) {
+			return errors.New("The query embedding is invalid.")
 		}
-		type ranked struct {
-			chunk persistence.LocalChunk
-			score float64
+		candidates, err := service.candidates(ctx, plan, vectors[0], &result)
+		if err != nil {
+			return err
 		}
-		rankedChunks := make([]ranked, 0, len(candidates))
+		rankedChunks := make([]rankedChunk, 0, len(candidates))
 		for _, chunk := range candidates {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if len(chunk.Vector) != len(vectors[0]) {
+				return errors.New("The saved local index contains an invalid vector.")
 			}
 			var score float64
 			for i, v := range chunk.Vector {
@@ -300,45 +312,50 @@ func (service *Service) searchRanked(ctx context.Context, ids []string, query st
 			if math.IsNaN(score) || math.IsInf(score, 0) {
 				return errors.New("The saved local index contains an invalid vector.")
 			}
-			rankedChunks = append(rankedChunks, ranked{chunk, score})
+			if score >= opts.Minimum {
+				rankedChunks = append(rankedChunks, rankedChunk{chunk: chunk, score: score})
+			}
 		}
 		sort.SliceStable(rankedChunks, func(i, j int) bool { return rankedChunks[i].score > rankedChunks[j].score })
-		if options.rerank {
-			var texts []string
-			for _, item := range rankedChunks {
-				if len(texts) == 20 || item.score < minimum {
-					break
-				}
-				texts = append(texts, item.chunk.Text)
+		if opts.Mode == Hybrid && len(rankedChunks) > 0 {
+			ordered, err := service.hybridOrder(ctx, query, rankedChunks)
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			if len(texts) > 1 {
-				result.RerankUnavailable = true
-				if ranker, ok := service.engine.(interface {
-					Rerank(context.Context, string, []string) ([]localmodels.Rank, error)
-				}); ok && service.engine.Installed(localmodels.RerankID) {
-					ranks, e := ranker.Rerank(ctx, query, texts)
-					if ctx.Err() != nil {
-						return ctx.Err()
+			if err != nil {
+				result.AppliedMode, result.HybridUnavailable = Semantic, true
+			} else {
+				rankedChunks = ordered
+			}
+		}
+		if opts.Rerank && len(rankedChunks) > 1 {
+			texts := passageTexts(rankedChunks[:min(20, len(rankedChunks))])
+			result.RerankUnavailable = true
+			if ranker, ok := service.engine.(interface {
+				Rerank(context.Context, string, []string) ([]localmodels.Rank, error)
+			}); ok && service.engine.Installed(localmodels.RerankID) {
+				ranks, e := ranker.Rerank(ctx, query, texts)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if e == nil && len(ranks) == len(texts) {
+					ordered := make([]rankedChunk, len(ranks))
+					for i, r := range ranks {
+						ordered[i] = rankedChunks[r.Index]
 					}
-					if e == nil && len(ranks) == len(texts) {
-						ordered := make([]ranked, len(ranks))
-						for i, r := range ranks {
-							ordered[i] = rankedChunks[r.Index]
-						}
-						copy(rankedChunks, ordered)
-						result.Reranked, result.RerankUnavailable = true, false
-					}
+					copy(rankedChunks, ordered)
+					result.Reranked, result.RerankUnavailable = true, false
 				}
 			}
 		}
 		covered := map[string]bool{}
 		for _, item := range rankedChunks {
-			if item.score < minimum || len(result.Hits) == 5 {
+			if len(result.Hits) == 5 {
 				break
 			}
 			// Library attachments expand to full sections. A desktop search
 			// returns only each chunk's text, so several hits can share a page.
-			if options.distinctSections {
+			if opts.distinctSections {
 				novel := false
 				for _, section := range item.chunk.Sections {
 					key := item.chunk.DocumentID + ":" + section
@@ -352,13 +369,48 @@ func (service *Service) searchRanked(ctx context.Context, ids []string, query st
 				}
 			}
 
-			source := service.selectSections(sources[item.chunk.DocumentID], []persistence.LocalChunk{item.chunk})
-			result.Hits = append(result.Hits, Hit{Selection: Selection{DocumentID: item.chunk.DocumentID, Ordinal: item.chunk.Ordinal}, Score: item.score, Text: item.chunk.Text, Source: source.Snapshot})
+			source := service.selectSections(plan.sources[item.chunk.DocumentID], []persistence.LocalChunk{item.chunk})
+			result.Hits = append(result.Hits, Hit{
+				Selection: Selection{DocumentID: item.chunk.DocumentID, Ordinal: item.chunk.Ordinal},
+				Score:     item.score, MatchedBy: item.matchedBy, Text: item.chunk.Text, Source: source.Snapshot,
+			})
 		}
-		return nil
+		return ctx.Err()
 	})
 	result.ElapsedMS = time.Since(started).Milliseconds()
 	return result, err
+}
+
+func passageTexts(items []rankedChunk) []string {
+	texts := make([]string, len(items))
+	for i := range items {
+		texts[i] = items[i].chunk.Text
+	}
+	return texts
+}
+
+func (service *Service) hybridOrder(ctx context.Context, query string, items []rankedChunk) ([]rankedChunk, error) {
+	if service.hybrid == nil {
+		return nil, errors.New("Hybrid search is unavailable.")
+	}
+	matches, err := service.hybrid(ctx, query, passageTexts(items))
+	if err != nil {
+		return nil, err
+	}
+	// The worker adapter validates a full permutation before returning it.
+	ordered := make([]rankedChunk, len(matches))
+	for i, match := range matches {
+		item := items[match.Index]
+		item.matchedBy = []string{"semantic"}
+		if match.Keyword {
+			item.matchedBy = append(item.matchedBy, "keyword")
+		}
+		if match.Exact {
+			item.matchedBy = append(item.matchedBy, "exact")
+		}
+		ordered[i] = item
+	}
+	return ordered, nil
 }
 
 // Selected reads immutable originals again; clients cannot supply citation text.

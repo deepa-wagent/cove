@@ -194,6 +194,10 @@ func searchExcerpt(body, query string) string {
 	if position < 0 {
 		return ""
 	}
+	return searchExcerptAt(body, lowered, query, position)
+}
+
+func searchExcerptAt(body, lowered, query string, position int) string {
 	// Lowercasing preserves rune positions even when UTF-8 byte lengths change.
 	start := max(0, utf8.RuneCountInString(lowered[:position])-60)
 	characters := []rune(body)

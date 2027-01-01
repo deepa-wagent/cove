@@ -11,13 +11,14 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/localmodels"
 	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/retrieval"
+	"github.com/tokenfunplus/cove/services/local-service/internal/searchworker"
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
 )
 
-func (service *Service) SetLocalModels(models *localmodels.Manager, store retrieval.Store) {
+func (service *Service) SetLocalModels(models *localmodels.Manager, store retrieval.Store, ranker searchworker.Ranker, vector retrieval.VectorEngine) {
 	service.localModels = models
 	service.localDocuments = store
-	service.retrieval = retrieval.New(store, models)
+	service.retrieval = retrieval.NewWithRanker(store, models, ranker).WithVectorEngine(vector)
 }
 func (service *Service) LocalModels() ([]localmodels.Status, error) {
 	if service.localModels == nil && service.speech == nil {
@@ -164,9 +165,9 @@ func (service *Service) SearchLocalDocuments(ctx context.Context, ids []string, 
 	if len(minimum) > 0 {
 		cutoff = minimum[0]
 	}
-	return service.SearchLocalDocumentsWithModel(ctx, ids, query, cutoff, "", false)
+	return service.SearchLocalDocumentsWithModel(ctx, ids, query, "", retrieval.SearchOptions{Minimum: cutoff})
 }
-func (service *Service) SearchLocalDocumentsWithModel(ctx context.Context, ids []string, query string, minimum float64, model string, rerank bool) (retrieval.Results, error) {
+func (service *Service) SearchLocalDocumentsWithModel(ctx context.Context, ids []string, query, model string, opts retrieval.SearchOptions) (retrieval.Results, error) {
 	if service.retrieval == nil {
 		return retrieval.Results{}, errors.New("Local documents are unavailable.")
 	}
@@ -174,7 +175,7 @@ func (service *Service) SearchLocalDocumentsWithModel(ctx context.Context, ids [
 	if err != nil {
 		return retrieval.Results{}, err
 	}
-	return engine.SearchRanked(ctx, ids, query, minimum, rerank)
+	return engine.SearchRanked(ctx, ids, query, opts)
 }
 func (service *Service) PrepareLocalSources(ctx context.Context, owner string, selections []retrieval.Selection) ([]PreparedWebSource, error) {
 	return service.PrepareLocalSourcesWithModel(ctx, owner, selections, "")

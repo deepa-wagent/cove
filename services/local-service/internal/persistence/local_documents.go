@@ -81,21 +81,44 @@ func (store *SQLiteStore) SaveLocalDocument(ctx context.Context, source document
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM local_document_chunks WHERE document_id=?`, source.ID); err != nil {
+	// Keep unchanged rows and their derived graph. Truncate a shortened
+	// document and update only changed chunks inside the snapshot transaction.
+	if _, err = tx.ExecContext(ctx, `DELETE FROM local_document_chunks WHERE document_id=? AND ordinal>=?`, source.ID, len(chunks)); err != nil {
 		return err
 	}
-	for _, chunk := range chunks {
+	for ordinal, chunk := range chunks {
+		if chunk.DocumentID != source.ID || chunk.Ordinal != ordinal || len(chunk.Vector) != 512 {
+			return errors.New("Invalid document chunk.")
+		}
 		sections, _ := json.Marshal(chunk.Sections)
 		vector := make([]byte, len(chunk.Vector)*4)
 		for i, v := range chunk.Vector {
 			binary.LittleEndian.PutUint32(vector[i*4:], math.Float32bits(v))
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO local_document_chunks(document_id,ordinal,sections,text,vector) VALUES(?,?,?,?,?)`, source.ID, chunk.Ordinal, string(sections), chunk.Text, vector); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO local_document_chunks(document_id,ordinal,sections,text,vector) VALUES(?,?,?,?,?)
+ON CONFLICT(document_id,ordinal) DO UPDATE SET sections=excluded.sections,text=excluded.text,vector=excluded.vector
+WHERE sections<>excluded.sections OR text<>excluded.text OR vector<>excluded.vector`, source.ID, chunk.Ordinal, string(sections), chunk.Text, vector); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
+
+// Search only needs citation text. Keep the original file off the query path.
+func (store *SQLiteStore) ReadLocalSnapshot(ctx context.Context, id string) (documents.Snapshot, error) {
+	return readSnapshot(store.db.QueryRowContext(ctx, "SELECT snapshot FROM local_documents WHERE id=?", id))
+}
+
+func readSnapshot(row *sql.Row) (documents.Snapshot, error) {
+	var snapshot documents.Snapshot
+	var raw string
+	if err := row.Scan(&raw); err != nil {
+		return snapshot, err
+	}
+	err := json.Unmarshal([]byte(raw), &snapshot)
+	return snapshot, err
+}
+
 func (store *SQLiteStore) ReadLocalDocument(ctx context.Context, id string) (documents.Prepared, error) {
 	var source documents.Prepared
 	var encoded string
@@ -110,16 +133,20 @@ func (store *SQLiteStore) ReadLocalChunks(ctx context.Context, id, hash, version
 	if err != nil {
 		return nil, err
 	}
+	return readLocalChunkRows(rows, id)
+}
+
+func readLocalChunkRows(rows *sql.Rows, id string) ([]LocalChunk, error) {
 	defer rows.Close()
 	result := []LocalChunk{}
 	for rows.Next() {
 		item := LocalChunk{DocumentID: id}
 		var sections string
 		var vector []byte
-		if err = rows.Scan(&item.Ordinal, &sections, &item.Text, &vector); err != nil {
+		if err := rows.Scan(&item.Ordinal, &sections, &item.Text, &vector); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal([]byte(sections), &item.Sections); err != nil {
+		if err := json.Unmarshal([]byte(sections), &item.Sections); err != nil {
 			return nil, err
 		}
 		if len(vector) != 512*4 {
