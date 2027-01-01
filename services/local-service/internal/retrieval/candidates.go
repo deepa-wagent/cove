@@ -36,9 +36,6 @@ func (s *Service) prepareSearch(ctx context.Context, ids []string, mode SearchMo
 		plan.graphs, _ = s.store.(persistence.VectorStore)
 	}
 	for i, id := range ids {
-		if _, seen := plan.sources[id]; seen {
-			return plan, errors.New("Select each document only once.")
-		}
 		snapshot, err := s.store.ReadLocalSnapshot(ctx, id)
 		if err != nil {
 			return plan, err

@@ -24,12 +24,17 @@ func validVector(vector []float32) bool {
 	if len(vector) != 512 {
 		return false
 	}
+	var squaredNorm float64
 	for _, v := range vector {
-		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-			return false
-		}
+		squaredNorm += float64(v) * float64(v)
 	}
-	return true
+	return unitLength(squaredNorm)
+}
+
+// Both models normalize after projection. Allow FP32 rounding while rejecting
+// non-finite or mis-scaled vectors during reuse and cosine scoring.
+func unitLength(squaredNorm float64) bool {
+	return math.Abs(squaredNorm-1) <= 1e-4
 }
 
 // Reuse only identical text in the same document, model and chunking

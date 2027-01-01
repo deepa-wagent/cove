@@ -8,6 +8,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as api from "@/api/local-models";
+import { LocalServiceError } from "@/api/client";
 import { DocumentSearchPane, LocalDocumentsDialog } from "./LocalDocumentsDialog";
 import { StudioContext } from "@/components/studio/StudioContext";
 import type { AttachmentSnapshot, LocalDocument, LocalSearchResults } from "@cove/api-contract";
@@ -24,6 +25,7 @@ vi.mock("@/api/local-models", () => ({
   importLocalDocument: vi.fn(),
   removeLocalDocument: vi.fn(),
   reindexLocalDocument: vi.fn(),
+  reindexProjectDocument: vi.fn(),
   searchLocalDocuments: vi.fn(),
   searchProjectDocuments: vi.fn(),
   prepareLocalSources: vi.fn(),
@@ -374,6 +376,37 @@ async function openSearch(projectId?: string) {
   expect(hybrid.getAttribute("aria-checked")).toBe("false");
   return { user, hybrid, search: screen.getByRole("button", { name: "Search selected documents" }) };
 }
+
+test.each(["library", "project"])("a damaged %s index offers a repair and keeps the query for retry", async scope => {
+  const project = scope === "project";
+  const failure = new LocalServiceError({ error: {
+    code: "invalid_local_index", message: "Index again.", request_id: "test", details: null,
+  } });
+  const searchApi = project ? api.searchProjectDocuments : api.searchLocalDocuments;
+  vi.mocked(searchApi).mockRejectedValueOnce(failure).mockResolvedValueOnce(searchResults);
+  const { user, search } = await openSearch(project ? "project-1" : undefined);
+  expect(screen.queryByRole("button", { name: "Index again" })).toBeNull();
+  await user.click(search);
+  await user.click(await screen.findByRole("button", { name: "Index again" }));
+  expect(project ? api.reindexProjectDocument : api.reindexLocalDocument).toHaveBeenCalledOnce();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Index again" })).toBeNull());
+  expect(screen.getByDisplayValue("recovery")).toBeTruthy();
+  await user.click(search);
+  await screen.findByRole("article");
+});
+
+test("reimporting a document clears passages from its previous extraction", async () => {
+  vi.mocked(api.searchLocalDocuments).mockResolvedValue(searchResults);
+  const { user, search } = await openSearch();
+  await user.click(search);
+  await user.click(within(await screen.findByRole("article")).getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Documents" }));
+  await user.upload(screen.getByLabelText("Choose local documents"), [new File(["Updated"], source.name)]);
+  await waitFor(() => expect(api.importLocalDocument).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use selected results in chat" })).toBeNull();
+  expect(screen.getByDisplayValue("recovery")).toBeTruthy();
+});
 
 test("hybrid search keeps similarity scores and drops selected passages when the mode changes", async () => {
   vi.mocked(api.searchLocalDocuments).mockResolvedValue({

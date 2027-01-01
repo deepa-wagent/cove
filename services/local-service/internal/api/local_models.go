@@ -170,6 +170,10 @@ func (server *Server) localDocumentCommand(writer http.ResponseWriter, request *
 		} else {
 			result, err = service.SearchLocalDocumentsWithModel(request.Context(), input.Documents, input.Query, model, input.SearchOptions)
 		}
+		if errors.Is(err, persistence.ErrInvalidLocalIndex) {
+			writeError(writer, 400, "invalid_local_index", err.Error())
+			return
+		}
 		if err == nil {
 			writeJSON(writer, 200, result)
 			return

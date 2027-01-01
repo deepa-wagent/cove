@@ -181,7 +181,7 @@ func (library *ProjectLibrary) ReadLocalChunks(ctx context.Context, id, hash, ve
 	}
 	for _, chunk := range chunks {
 		if chunk.DocumentID != id || len(chunk.Vector) != 512 {
-			return nil, errors.New("The project search index is invalid. Index the document again.")
+			return nil, ErrInvalidLocalIndex
 		}
 	}
 	return chunks, nil

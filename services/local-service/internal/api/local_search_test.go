@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tokenfunplus/cove/services/local-service/internal/persistence"
 	"github.com/tokenfunplus/cove/services/local-service/internal/retrieval"
 )
 
@@ -18,6 +19,7 @@ type searchChat struct {
 	projectLocalChat
 	project string
 	options retrieval.SearchOptions
+	err     error
 }
 
 func (c *searchChat) SearchProjectDocumentsWithModel(ctx context.Context, project string, ids []string, q, model string, opts retrieval.SearchOptions) (retrieval.Results, error) {
@@ -25,9 +27,12 @@ func (c *searchChat) SearchProjectDocumentsWithModel(ctx context.Context, projec
 	return c.SearchLocalDocumentsWithModel(ctx, ids, q, model, opts)
 }
 
-func (c *searchChat) SearchLocalDocumentsWithModel(_ context.Context, _ []string, _, _ string, opts retrieval.SearchOptions) (retrieval.Results, error) {
+func (c *searchChat) SearchLocalDocumentsWithModel(_ context.Context, ids []string, q, _ string, opts retrieval.SearchOptions) (retrieval.Results, error) {
 	c.options = opts
-	return retrieval.Results{AppliedMode: opts.Mode, Hits: []retrieval.Hit{{MatchedBy: []string{"semantic", "keyword"}}}}, opts.Validate()
+	if c.err != nil {
+		return retrieval.Results{}, c.err
+	}
+	return retrieval.Results{AppliedMode: opts.Mode, Hits: []retrieval.Hit{{MatchedBy: []string{"semantic", "keyword"}}}}, opts.Validate(ids, q)
 }
 
 func TestSearchOptionsOnLibraryAndProjectRoutes(t *testing.T) {
@@ -60,5 +65,10 @@ func TestSearchOptionsOnLibraryAndProjectRoutes(t *testing.T) {
 		if w := post(scope, `{"document_ids":["doc"],"query":"backup","mode":"approximate"}`); w.Code != 200 || host.options.Mode != retrieval.Approximate {
 			t.Fatal("approximate mode did not reach retrieval")
 		}
+		host.err = persistence.ErrInvalidLocalIndex
+		if w := post(scope, `{"document_ids":["doc"],"query":"backup"}`); w.Code != 400 || !strings.Contains(w.Body.String(), `"code":"invalid_local_index"`) {
+			t.Fatal("invalid index did not offer repair")
+		}
+		host.err = nil
 	}
 }

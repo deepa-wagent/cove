@@ -46,28 +46,29 @@ func (service *Service) SearchProjectDocumentsWithModel(ctx context.Context, pro
 	if err != nil {
 		return retrieval.Results{}, err
 	}
-	// Reject invalid options before refreshing any project indexes.
-	if err := opts.Validate(); err != nil {
+	if err := opts.Validate(ids, query); err != nil {
 		return retrieval.Results{}, err
 	}
 	var result retrieval.Results
 	err = service.retrieval.Exclusive(ctx, func() error {
-		if len(ids) == 0 || len(ids) > 4 {
-			return errors.New("Select one to four project materials.")
-		}
 		engine, err := service.retrieval.WithStore(library).WithModel(model)
 		if err != nil {
 			return err
 		}
+		// Check the entire selection before spending inference time on any file.
+		var refresh []string
 		for _, id := range ids {
 			needsReindex, e := library.NeedsLocalReindex(ctx, id, engine.ModelHash(), retrieval.IndexVersion)
 			if e != nil {
 				return e
 			}
 			if needsReindex {
-				if e = engine.Reindex(ctx, id, service.parseAttachment); e != nil {
-					return e
-				}
+				refresh = append(refresh, id)
+			}
+		}
+		for _, id := range refresh {
+			if err := engine.Reindex(ctx, id, service.parseAttachment); err != nil {
+				return err
 			}
 		}
 		var e error

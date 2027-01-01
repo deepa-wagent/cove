@@ -67,6 +67,46 @@ func TestIncrementalReindexUsesOnlySameModelAndDocument(t *testing.T) {
 	check(qwen, 2)
 }
 
+func TestReindexRepairsInvalidCachedEmbeddings(t *testing.T) {
+	ctx := t.Context()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	doc, err := documents.Parse(ctx, documents.Input{Name: "broken.txt", Data: []byte(
+		strings.Repeat("x", 320) + "\n" + strings.Repeat("y", 320) + "\norchard")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedder := &countingEmbedder{}
+	s := New(store, embedder)
+	chunks := Chunks(doc.Snapshot)
+	for i := range chunks {
+		chunks[i].Vector = make([]float32, 512)
+	}
+	// A valid first row, an empty second row and an oversized last row.
+	chunks[0].Vector[1] = 1
+	chunks[2].Vector[0] = 2
+	if err := store.SaveLocalDocument(ctx, doc, s.ModelHash(), IndexVersion, chunks); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Search(ctx, []string{doc.ID}, "orchard"); !errors.Is(err, persistence.ErrInvalidLocalIndex) {
+		t.Fatal("invalid cached vectors must not produce misleading similarities")
+	}
+	embedder.embedded = 0
+	if err := s.Reindex(ctx, doc.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if embedder.embedded != 2 {
+		t.Fatalf("re-embedded %d passages, want only the two invalid rows", embedder.embedded)
+	}
+	result, err := s.SearchAbove(ctx, []string{doc.ID}, "orchard", .5)
+	if err != nil || len(result.Hits) != 1 || result.Hits[0].Score != 1 {
+		t.Fatal("reindex did not restore normalized similarity", err)
+	}
+}
+
 // Points on a small arc have distinct neighbors. Use non-integral coordinates
 // so a score computed directly from INT8 would not equal the exact score.
 type arcEngine struct{ fixtureEngine }

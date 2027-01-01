@@ -13,6 +13,50 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/searchworker"
 )
 
+func TestInvalidProjectSearchDoesNotBuildIndexes(t *testing.T) {
+	ctx := t.Context()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	service := NewService(store, nil, nil)
+	service.localDocuments = store
+	service.retrieval = retrieval.New(store, localFixtureEngine{})
+	project, err := store.SaveProject(ctx, "", persistence.ProjectInput{Name: "Search"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := documents.Parse(ctx, documents.Input{Name: "report.txt", Data: []byte("Find me")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err = store.AddProjectSource(ctx, project.ID, project.Revision, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err = service.SetProjectSourceUsage(ctx, project.ID, project.Sources[0].ID, project.Revision, "search")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		ids   []string
+		query string
+	}{
+		{[]string{doc.ID}, "  "},
+		{[]string{doc.ID}, strings.Repeat("x", 401)},
+		{[]string{doc.ID, doc.ID}, "find"},
+		{[]string{doc.ID, "missing"}, "find"},
+	} {
+		if _, err := service.SearchProjectDocumentsWithModel(ctx, project.ID, tc.ids, tc.query, "", retrieval.SearchOptions{Mode: retrieval.Approximate}); err == nil {
+			t.Fatal("invalid search accepted")
+		}
+		if items, err := service.ListProjectDocuments(ctx, project.ID); err != nil || len(items) != 1 || items[0].Chunks != 0 {
+			t.Fatal("invalid search persisted a project index", err)
+		}
+	}
+}
+
 // Run by make test-service with the actual bundled binary and deterministic
 // embeddings. An identifier beyond both the display and reranker limits
 // must survive search, source selection and Project scope checks.

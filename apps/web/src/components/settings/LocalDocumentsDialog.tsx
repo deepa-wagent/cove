@@ -18,6 +18,7 @@ import { DocumentPreview } from "@/components/chat/SourceDocuments";
 import { literalPattern } from "@/components/search/search-sources";
 import { useStudio } from "@/components/studio/StudioContext";
 import { releaseWebSource } from "@/api";
+import { LocalServiceError } from "@/api/client";
 
 type Operation = { signal: AbortSignal; isCurrent: () => boolean };
 type SearchOptions = "documents" | "filters";
@@ -69,6 +70,7 @@ function DocumentSearch({
   const [options, setOptions] = useState<SearchOptions | undefined>("documents");
   const [preferredModel, setPreferredModel] = useState(initialModel);
   const [scanPDF, setScanPDF] = useState(false);
+  const [repair, setRepair] = useState<string[]>([]);
   const documentOptionsId = useId();
   const filterOptionsId = useId();
   const searchBody = useRef<HTMLDivElement>(null);
@@ -123,13 +125,17 @@ function DocumentSearch({
       const data=await readFile(file,signal);
       if(!isCurrent())return;
       await importLocalDocument({name:file.name,data},signal,currentModel?.id,scanPDF && ocrReady);
+      // Importing the same bytes can replace a selected file's extraction.
+      if (isCurrent()) clearResults();
     }});
   }
   function reindex(id: string) {
     clearResults();
-    void work(indexingLabel, ({signal}) => projectId
-      ? reindexProjectDocument(projectId, id, signal, currentModel?.id)
-      : reindexLocalDocument(id, signal, currentModel?.id));
+    void work(indexingLabel, async ({signal, isCurrent}) => {
+      if (projectId) await reindexProjectDocument(projectId, id, signal, currentModel?.id);
+      else await reindexLocalDocument(id, signal, currentModel?.id);
+      if (isCurrent()) setRepair(ids => ids.filter(value => value !== id));
+    });
   }
   async function search() {
     const current = ++epoch.current;
@@ -144,9 +150,16 @@ function DocumentSearch({
     try {
       const args = [selected, query, controller.signal, minimum, currentModel?.id, rerank && rankerReady, mode] as const;
       const value = await (projectId ? searchProjectDocuments(projectId, ...args) : searchLocalDocuments(...args));
-      if (current === epoch.current) setResults(value);
+      if (current === epoch.current) {
+        setRepair([]);
+        setResults(value);
+      }
     } catch (error) {
       if (current === epoch.current && !controller.signal.aborted) {
+        if (error instanceof LocalServiceError && error.envelope.error.code === "invalid_local_index") {
+          setRepair(selected);
+          setOptions("documents");
+        }
         setError(error instanceof Error ? error.message : "Local search failed.");
       }
     } finally {
@@ -293,7 +306,7 @@ function DocumentSearch({
                 </span>
               </span>
             </label>
-            {(!item.chunks || item.needs_reindex || mismatch) && <Button type="button" variant="outline" size={embedded ? "xs" : "sm"} disabled={!!busy || !installed} onClick={() => reindex(item.id)}>{mismatch ? "Index with selected model" : "Index again"}</Button>}
+            {(!item.chunks || item.needs_reindex || mismatch || repair.includes(item.id)) && <Button type="button" variant="outline" size={embedded ? "xs" : "sm"} disabled={!!busy || !installed} onClick={() => reindex(item.id)}>{mismatch ? "Index with selected model" : "Index again"}</Button>}
             {!projectId && <Button type="button" variant="ghost" size={embedded ? "icon-xs" : "sm"} disabled={!!busy}
               aria-label={`Delete document: ${item.name}`} onClick={() => setRemove(item.id)}>
               {embedded ? <Trash2 aria-hidden="true" className="text-muted-foreground" /> : "Delete"}

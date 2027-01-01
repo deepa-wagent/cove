@@ -58,12 +58,24 @@ type SearchOptions struct {
 	Mode    SearchMode `json:"mode,omitempty"`
 }
 
-func (opts SearchOptions) Validate() error {
+// Validate the whole request before Project search creates any missing indexes.
+func (opts SearchOptions) Validate(ids []string, query string) error {
 	if opts.Mode != "" && opts.Mode != Semantic && opts.Mode != Hybrid && opts.Mode != Approximate {
 		return errors.New("Choose semantic, hybrid or approximate search.")
 	}
 	if math.IsNaN(opts.Minimum) || math.IsInf(opts.Minimum, 0) || opts.Minimum < 0 || opts.Minimum > 1 {
 		return errors.New("Choose a minimum similarity between zero and one.")
+	}
+	query = strings.TrimSpace(query)
+	if len(ids) == 0 || len(ids) > 4 || query == "" || utf8.RuneCountInString(query) > 400 {
+		return errors.New("Select one to four documents and enter a query of up to 400 characters.")
+	}
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			return errors.New("Select each document only once.")
+		}
+		seen[id] = true
 	}
 	return nil
 }
@@ -272,13 +284,10 @@ func (service *Service) searchRanked(ctx context.Context, ids []string, query st
 	started := time.Now()
 	result := Results{Hits: []Hit{}, ModelSHA256: service.ModelHash(), IndexVersion: IndexVersion, AppliedMode: opts.Mode}
 	err := service.Exclusive(ctx, func() error {
-		if err := opts.Validate(); err != nil {
+		if err := opts.Validate(ids, query); err != nil {
 			return err
 		}
 		query = strings.TrimSpace(query)
-		if len(ids) == 0 || len(ids) > 4 || utf8.RuneCountInString(query) == 0 || utf8.RuneCountInString(query) > 400 {
-			return errors.New("Select one to four documents and enter a query of up to 400 characters.")
-		}
 		if !service.engine.Installed(service.model.ID) {
 			return errors.New("Install the local document search model first.")
 		}
@@ -303,14 +312,15 @@ func (service *Service) searchRanked(ctx context.Context, ids []string, query st
 				return err
 			}
 			if len(chunk.Vector) != len(vectors[0]) {
-				return errors.New("The saved local index contains an invalid vector.")
+				return persistence.ErrInvalidLocalIndex
 			}
-			var score float64
+			var score, squaredNorm float64
 			for i, v := range chunk.Vector {
 				score += float64(v) * float64(vectors[0][i])
+				squaredNorm += float64(v) * float64(v)
 			}
-			if math.IsNaN(score) || math.IsInf(score, 0) {
-				return errors.New("The saved local index contains an invalid vector.")
+			if !unitLength(squaredNorm) {
+				return persistence.ErrInvalidLocalIndex
 			}
 			if score >= opts.Minimum {
 				rankedChunks = append(rankedChunks, rankedChunk{chunk: chunk, score: score})

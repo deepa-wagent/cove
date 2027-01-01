@@ -12,6 +12,8 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/documents"
 )
 
+var ErrInvalidLocalIndex = errors.New("The saved search index is invalid. Index the selected documents again.")
+
 const localDocumentsMigration = `
 CREATE TABLE IF NOT EXISTS local_documents(id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, original BLOB NOT NULL, model_hash TEXT NOT NULL, index_version TEXT NOT NULL, indexed_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS local_document_chunks(document_id TEXT NOT NULL REFERENCES local_documents(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL, sections TEXT NOT NULL, text TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(document_id,ordinal));
@@ -150,7 +152,7 @@ func readLocalChunkRows(rows *sql.Rows, id string) ([]LocalChunk, error) {
 			return nil, err
 		}
 		if len(vector) != 512*4 {
-			return nil, errors.New("The saved local index has an invalid vector dimension.")
+			return nil, ErrInvalidLocalIndex
 		}
 		item.Vector = make([]float32, 512)
 		for i := range item.Vector {

@@ -8,13 +8,18 @@ selected Project materials marked **Search when needed**.
 
 ## Index updates
 
-Reindexing reuses finite 512-dimensional embeddings for identical passage
+Reindexing reuses normalized 512-dimensional embeddings for identical passage
 text only within the same source, store, model hash and chunking version.
 New ordinals and citations always come from the new extraction. Embed each
 distinct missing text once in batches of up to 16. Local storage upserts
 changed chunks and removes obsolete rows in the snapshot transaction.
 Projects retain their existing single JSON index per source. A changed file
 with a different source ID starts a separate index.
+
+Project searches validate the complete query and selection before indexing.
+Search rejects invalid vector lengths and norms during scoring. When this
+happens the document picker offers **Index again** for the selected files.
+Reindexing recomputes the damaged rows and can still reuse valid ones.
 
 Schema 41 adds disposable graph tables, initially empty. Existing FP32
 vectors remain readable. A graph is local to one document or Project
