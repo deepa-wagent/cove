@@ -11,8 +11,18 @@ import { ActiveChat, StudioContext, type SearchStart, type StudioOptions, type S
 import { useArenaState, ArenaContext } from "./ArenaState";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import type { EditorState, OpenCanvas } from "./LibraryPanel";
-import { StudioHeading, StudioNavigation } from "./StudioNavigation";
 
+// Load the shared navigation module alongside the selected tool on first open.
+const StudioNavigation = lazyPanel(
+  "Studio navigation",
+  async () => (await import("./StudioNavigation")).StudioNavigation,
+);
+const StudioHeading = lazyPanel(
+  "Studio heading",
+  async () => (await import("./StudioNavigation")).StudioHeading,
+  undefined,
+  () => null,
+);
 const LibraryPanel = lazyPanel(
   "library",
   async () => (await import("./LibraryPanel")).LibraryPanel,
@@ -150,6 +160,7 @@ export function Studio({
           {panel && (
             <Dialog
               open
+              label="Cove Studio"
               onClose={close}
               className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4"
             >
