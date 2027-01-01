@@ -136,6 +136,7 @@ test("on narrow screens Enter previews and Back restores the focused row and que
   expect(screen.getByDisplayValue("Launch")).toBeTruthy();
   expect(screen.queryByLabelText("Search preview")).toBeNull();
   expect(item.getAttribute("aria-current")).toBe("true");
+  expect(document.activeElement).toBe(item);
   expect(p.close).not.toHaveBeenCalled();
   await p.user.keyboard("{Control>}k{/Control}");
   expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search Cove" }));

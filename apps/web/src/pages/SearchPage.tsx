@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, AudioLines, Bookmark, FileText, FolderSearch, Layers, Monitor, PanelRight, Search, X,
@@ -165,6 +165,10 @@ function WorkspaceResults({ w, filter, query, close }: Pick<Props, "w" | "close"
     select(undefined);
     if (list.current) list.current.scrollTop = 0;
   }, [query]);
+  // Restore focus as soon as the list is visible, before the next shortcut.
+  useLayoutEffect(() => {
+    if (collapsed) list.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+  }, [collapsed]);
 
   function show(item: Result) {
     select(rowKey(item));
@@ -173,7 +177,6 @@ function WorkspaceResults({ w, filter, query, close }: Pick<Props, "w" | "close"
   function back() {
     if (preview) select(rowKey(preview));
     collapse(true);
-    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
   }
   function open(item: Result) {
     if (w.isNavigating || item.kind === "audio") return;
