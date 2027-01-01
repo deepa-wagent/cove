@@ -60,7 +60,7 @@ Set generation parameters and appearance in **Settings → General**. The Local 
 | Top P / `top_p` | Blank (`null`) | Finite number from `0` to `1`, inclusive. Blank keeps the Provider default. |
 | Max Tokens / `max_tokens` | Blank (`null`) | Positive integer, at least `1`. Blank keeps the Provider default; supported limits remain model-specific. |
 | Active Model Set / `active_model_set` | `[]` (unconfigured) | One to four distinct `{provider_id, model_id}` targets once configured. The contract also accepts `[]` to represent no configured selection; sending requires at least one usable target. |
-| Legacy locale / `locale` | `system` in persisted defaults | The contract retains `system`, `en`, `zh`, and `ja` for compatibility. The current interface uses English; this field does not enable translated UI. |
+| Interface language / `locale` | `system` | In **Settings → General → Language**, follow the system or select English (`en`), Simplified Chinese (`zh`) or Japanese (`ja`). |
 
 Provider/model support may be narrower than Cove's accepted parameter ranges. Configuration changes apply to new submissions. Retries retain their saved configuration and Context Snapshot; changing current settings does not rewrite earlier Generations.
 
@@ -115,7 +115,7 @@ The Mac menu bar offers **Backups → Back Up Now…** and **Restore Backup…**
 
 Local copies stay under **Cove Backups** beside the database and survive history deletion. Keychain credentials, model downloads and browser bookmarks are excluded. The default database, local backups and exported conversations are unencrypted. Optional [macOS data protection](development.md#encrypted-data-volume) covers the databases and local copies. Keep an independent copy on another device. Quit Cove and confirm all Local Services have exited before [copying or restoring entire data directories](user-guide.md#install-and-upgrade).
 
-Current source builds use schema 41 with [Studio search](adr/0134-index-studio-search.md), [saved audio](adr/0135-save-searchable-audio.md) and [optional vector graphs](adr/0136-add-approximate-vector-search.md). Beta 31 retains schema 38 from Betas 29 and 30. Upgrading from Beta 27 or 28 migrates schema 37 to 38 for local tasks and shared memories. [Back up each data directory before first launch](releases/0.1.0-beta.31.md#before-upgrading). Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
+Beta 32 uses schema 41 with [Studio search](adr/0134-index-studio-search.md), [saved audio](adr/0135-save-searchable-audio.md) and [optional vector graphs](adr/0136-add-approximate-vector-search.md). Beta 31 retains schema 38 from Betas 29 and 30. Upgrading from Beta 27 or 28 migrates schema 37 to 38 for local tasks and shared memories. [Back up each data directory before first launch](releases/0.1.0-beta.32.md#before-upgrading). Existing history is retained. Missing historical metrics stay unavailable, and unmarked historical reasoning is not inferred. An older build rejects a newer schema. To return to an older build, restore a compatible backup. See [storage compatibility](development.md#chat-storage-and-rendering-compatibility).
 
 ## Development environment variables
 

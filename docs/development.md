@@ -170,7 +170,7 @@ automatically.
 
 Migrations run transactionally under persistence. An older service rejects a database with a newer schema. See ADRs [0032](adr/0032-add-answer-tools-and-generation-measurements.md), [0033](adr/0033-separate-provider-reasoning-from-answer-text.md), and [0035](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
 
-Before copying or restoring data, quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Each checkout tracks its own service. Stop manually launched services too. Confirm that all relevant `cove-local-service` processes have exited. Keep [separate backups](releases/0.1.0-beta.31.md#before-upgrading) of the Mac app's data directory and any distinct directories used with `COVE_DATA_DIR` or `--data-dir`.
+Before copying or restoring data, quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Each checkout tracks its own service. Stop manually launched services too. Confirm that all relevant `cove-local-service` processes have exited. Keep [separate backups](releases/0.1.0-beta.32.md#before-upgrading) of the Mac app's data directory and any distinct directories used with `COVE_DATA_DIR` or `--data-dir`.
 
 After a successful shutdown request, `make stop-local` waits for the recorded process to exit. A timeout returns an error and preserves the state file. Wait for the process to exit and retry `make stop-local` before starting another service, copying data or restoring a backup.
 
@@ -317,7 +317,7 @@ Integration fixtures configure temporary directories. Never point tests at perso
 
 ## Troubleshooting
 
-For installation, Provider setup, file chat, and comparison behavior, see the [user guide](user-guide.md). The current beta's compatibility and update notes are in [0.1.0-beta.31](releases/0.1.0-beta.31.md).
+For installation, Provider setup, file chat, and comparison behavior, see the [user guide](user-guide.md). The current beta's compatibility and update notes are in [0.1.0-beta.32](releases/0.1.0-beta.32.md).
 
 - **Expired browser session:** reopen with `make start-local` or the Launcher. Restarting the service invalidates sessions.
 - **Provider unavailable:** verify endpoint, authentication, model catalog, and availability. The NearAI preset uses the fixed production endpoint `https://cloud-api.near.ai`.

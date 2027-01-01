@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.1.0-beta.32 - 2027-01-01
+
+### Before upgrading
+
+- [Back up each data directory](docs/releases/0.1.0-beta.32.md#before-upgrading). Beta 32 upgrades the database from schema 38 to 41. Beta 31 and earlier cannot open the upgraded database. To go back, restore a compatible backup.
+
+### Added
+
+- Open **Search** in the sidebar to find chats, saved answers, memories, canvases and saved transcripts in English, Chinese and Japanese. Preview a result or jump to the matching passage.
+- Search documents and Project materials by meaning or combine keywords with semantic ranking. Optional approximate search can speed up larger indexes, but it can miss matches.
+- Install Mili TTS in **Discover** to read Chinese and English text aloud locally.
+- Choose the chat interface language and optionally enable model predictions for follow-up questions.
+- Pair a trusted native app in **Settings → General → Desktop apps** to use local text generation while Cove is running. Revoke access from the same screen.
+
+### Fixed
+
+- Restored message copying and added a prompt to reopen Cove when the browser session expires.
+
 ## 0.1.0-beta.31 - 2026-12-29
 
 ### Before upgrading

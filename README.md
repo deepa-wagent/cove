@@ -21,7 +21,7 @@ Cove keeps conversation history on your Mac. You choose the model provider and c
 
 [![A weekend budget in a Cove visual reply, with totals changing as the budget is adjusted.](docs/images/budget-tour.gif)](https://www.hicove.io/playground?scene=budget)
 
-**[Beta 31](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.31)** adds optional cloud voices on Mac and in Ask Cove for Chrome, audio export and local draft suggestions in nine languages. [Back up your data before upgrading](docs/releases/0.1.0-beta.31.md#before-upgrading).
+**[Beta 32](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.32)** adds multilingual search across chats, documents and saved recordings, local Mili voices and desktop app pairing.
 
 Try these examples in the browser with sample data, then use the prompts in Cove for Mac.
 
@@ -41,22 +41,22 @@ Requires an Apple Silicon Mac running macOS 13 or later.
 
 > 🎁 **NEAR AI starter key** · [Sign in to Cove Web](https://www.hicove.io/account) to claim an API key with a $1 spending limit. One key per verified account, while supplies last.
 
-**Before upgrading**, [back up every data directory](docs/releases/0.1.0-beta.31.md#before-upgrading). Beta 31 keeps schema 38 from Betas 29 and 30 and creates a local backup of existing installations on first launch. Beta 28 and earlier cannot open schema 38. Returning to those versions requires a compatible backup.
+**Before upgrading**, [back up every data directory](docs/releases/0.1.0-beta.32.md#before-upgrading). Beta 32 upgrades the database from schema 38 to 41. Beta 31 and earlier cannot open the upgraded database. To go back, restore a compatible backup.
 
-1. Download [Cove 0.1.0-beta.31 for Mac](https://github.com/tokenfunplus/cove/releases/download/v0.1.0-beta.31/Cove-0.1.0-beta.31-arm64.dmg).
+1. Download [Cove 0.1.0-beta.32 for Mac](https://github.com/tokenfunplus/cove/releases/download/v0.1.0-beta.32/Cove-0.1.0-beta.32-arm64.dmg).
 2. Quit Cove and run `make stop-local` in every checkout where you used `make start-local`. Confirm all Local Services have exited and make the backups above. Open the DMG and drag **Cove.app** to **Applications**.
 3. Launch Cove. For offline chat, open **Settings → On this Mac** and install a chat model. For a cloud account or a running local server, open **Settings → Provider settings**, choose a preset, enter a key if needed, test the connection, select a model and save.
 4. Confirm the Provider/model target in the workspace, then send your first message. Use **Model comparison** to select up to four targets.
 
 Provider Profiles describe connections; model targets belong to the Active Model Set. Initial setup adds the chosen target only when no targets are selected. Saving Provider edits leaves an existing set unchanged; change its targets through the workspace's model controls.
 
-Check the release page for Apple signing and notarization status. [Release notes and checksums](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.31) accompany the download. Existing history, file attachments, and settings are retained when upgrading. The interface is English and supports Unicode messages, titles, and prompts.
+Check the release page for Apple signing and notarization status. [Release notes and checksums](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.32) accompany the download. Existing history, file attachments, and settings are retained when upgrading. In **Settings → General → Language**, choose English, Simplified Chinese or Japanese, or follow the system language. Messages, titles and prompts support Unicode.
 
 See the [user guide](docs/user-guide.md) for file chat, Focus mode, and timeline bookmarks, or the [configuration reference](docs/configuration.md) for Provider and generation settings.
 
 ### Run from source
 
-Source builds upgrade to schema 41 with [Studio search](docs/adr/0134-index-studio-search.md), [saved audio](docs/adr/0135-save-searchable-audio.md) and [optional vector graphs](docs/adr/0136-add-approximate-vector-search.md). [Back up every data directory](docs/releases/0.1.0-beta.31.md#before-upgrading) before upgrading. Returning to Beta 31 or earlier requires restoring a compatible backup.
+Source builds upgrade to schema 41 with [Studio search](docs/adr/0134-index-studio-search.md), [saved audio](docs/adr/0135-save-searchable-audio.md) and [optional vector graphs](docs/adr/0136-add-approximate-vector-search.md). [Back up every data directory](docs/releases/0.1.0-beta.32.md#before-upgrading) before upgrading. Returning to Beta 31 or earlier requires restoring a compatible backup.
 
 For an isolated test, run `make stop-local` in this checkout and confirm the service has stopped. A running service keeps its original directory and credential settings. Set `COVE_DATA_DIR` to a fresh directory before running `make start-local`.
 
@@ -91,7 +91,7 @@ Additional captures: [Local math rendering](docs/images/chat-math.png) · [Revie
 
 ## Features
 
-See the [Beta 31 release notes](docs/releases/0.1.0-beta.31.md) for upgrade instructions.
+See the [Beta 32 release notes](docs/releases/0.1.0-beta.32.md) for upgrade instructions.
 
 - Open [Search](docs/user-guide.md#search-in-a-full-page) in the sidebar to preview matching passages, browse saved recordings or search selected documents.
 - Open [Studio](docs/user-guide.md#open-studio) with **Command-K** to search chats and saved recordings, restore canvas versions, review saved memories or compare answers with model names hidden.
