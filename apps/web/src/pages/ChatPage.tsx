@@ -89,8 +89,10 @@ const AnswerToolsPanel = lazyPanel(
 
 function ChatWorkspacePage({
   registerAppDraftBridge,
+  searchOpen = false,
 }: {
   registerAppDraftBridge?: (bridge: AppDraftBridge | undefined) => void;
+  searchOpen?: boolean;
 } = {}) {
   const appWorkspace = useAppWorkspace()!;
   const [modelPickerHost, setModelPickerHost] = useState<HTMLDivElement | null>(null);
@@ -264,12 +266,15 @@ function ChatWorkspacePage({
       <AutomaticSpeech
         active={active && !workspace.projectPage && !conversationView?.debate_id}
         view={conversationView} batch={generationBatch} stream={liveStream} />
-      <Studio workspace={workspace} appendDraft={appendToDraft}>
+      <Studio workspace={workspace} appendDraft={appendToDraft} searchOpen={searchOpen}>
       {workspace.extensionTask && <ExtensionTaskReview workspace={workspace} append={appendToDraft} />}
       <main
+        inert={searchOpen}
+        aria-hidden={searchOpen || undefined}
         className={cn(
           focusMode ? workspaceStyles.focusSurface : workspaceStyles.surface,
           "surface surface--focused surface--nearai",
+          searchOpen && "hidden!",
         )}
         aria-label={copy.chatSurface}
         data-focus-mode={focusMode ? "true" : undefined}

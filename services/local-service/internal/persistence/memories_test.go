@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const removeMemorySchema = `DROP TABLE personal_skills; DROP VIEW local_memories; DROP TABLE conversation_memories; DROP TABLE intent_corrections;`
+const removeMemorySchema = removeStudioSearchSchema + `DROP TABLE personal_skills; DROP VIEW local_memories; DROP TABLE conversation_memories; DROP TABLE intent_corrections;`
 
 func TestMemoryMigrationFromSchema33(t *testing.T) {
 	ctx := t.Context()

@@ -2,19 +2,13 @@ import { Fragment } from "react";
 import { HardDrive } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CoveMark } from "@/components/ui/CoveMark";
-import { DialogTitle } from "@/components/ui/dialog";
-import { lazyPanel } from "@/components/ui/lazy-panel";
+import { FrontSelect } from "@/components/ui/front-select";
 import { CoastalIllustration } from "@/components/layout/CoastalIllustration";
 import { workspaceStyles } from "@/styles/workspace";
 import { cn } from "@/lib/utils";
 import type { StudioPane } from "./StudioContext";
 import { paneDescriptions, panes } from "./studio-panes";
 
-// Keep the select and its dependencies out of the initial conversation bundle.
-const FrontSelect = lazyPanel(
-  "Studio tools",
-  async () => (await import("@/components/ui/front-select")).FrontSelect,
-);
 const options = panes.map(([value, label]) => ({ value, label }));
 
 export function StudioNavigation({
@@ -32,10 +26,10 @@ export function StudioNavigation({
 
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-border bg-sidebar px-3 py-2 pr-12 sm:w-[182px] sm:flex-col sm:items-stretch sm:gap-5 sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-3 sm:py-5 md:w-[194px]">
-      <DialogTitle className="flex items-center gap-2 text-sm tracking-tight sm:px-2 sm:text-lg">
+      <div aria-hidden="true" className="flex items-center gap-2 text-sm leading-snug font-semibold tracking-tight sm:px-2 sm:text-lg">
         <span className="size-5 shrink-0 sm:size-6"><CoveMark /></span>
         Cove Studio
-      </DialogTitle>
+      </div>
       <div className="ml-auto min-w-0 max-w-[46%] sm:hidden">
         <FrontSelect
           ariaLabel="Studio tools"

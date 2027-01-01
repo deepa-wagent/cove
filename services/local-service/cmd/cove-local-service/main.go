@@ -29,6 +29,7 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/provider"
 	"github.com/tokenfunplus/cove/services/local-service/internal/providerconfig"
 	localruntime "github.com/tokenfunplus/cove/services/local-service/internal/runtime"
+	"github.com/tokenfunplus/cove/services/local-service/internal/searchworker"
 	"github.com/tokenfunplus/cove/services/local-service/internal/speech"
 	"github.com/tokenfunplus/cove/services/local-service/internal/websearch"
 )
@@ -185,8 +186,12 @@ func run() error {
 		return err
 	}
 	chatService := chat.NewServiceWithSettings(chatStore, providerSetup, localmodels.RoutedProvider{Local: localModels, Remote: provider.NewHTTPAdapter(nil)}, store)
+	searchExecutable := filepath.Join(filepath.Dir(executable), "cove-search")
+	vectors := &searchworker.Vector{Executable: searchExecutable}
+	defer vectors.Close()
 	defer chatService.ShutdownTransient()
-	chatService.SetLocalModels(localModels, store)
+	chatService.SetLocalModels(localModels, store, searchworker.New(searchExecutable), vectors)
+	chatService.SetStudioRanker(searchworker.NewStudio(searchExecutable))
 	chatService.SetWebSourceNetwork(network)
 	speechDirectory := os.Getenv("COVE_SPEECH_RUNTIME")
 	if speechDirectory == "" {

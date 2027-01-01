@@ -1,7 +1,7 @@
 import { request } from "./client";
 import type { BrowserApp } from "./browser-apps";
 import type { LocalToolMethod } from "@/lib/local-tools";
-import type { LocalToolInput, LocalToolResult, AttachmentInput, LocalDocument, LocalModelStatus, LocalImageResult, LocalProcessingResult, LocalSearchResults, LocalSearchSelection, PreparedWebSource } from "@cove/api-contract";
+import type { LocalToolInput, LocalToolResult, AttachmentInput, LocalDocument, LocalModelStatus, LocalImageResult, LocalProcessingResult, LocalSearchMode, LocalSearchRequest, LocalSearchResults, LocalSearchSelection, PreparedWebSource } from "@cove/api-contract";
 
 const json = (body: unknown, signal?: AbortSignal): RequestInit => ({ method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body), signal });
 export const getLocalModels = (signal?: AbortSignal) => request<LocalModelStatus[]>("/api/local-models", {signal});
@@ -18,7 +18,20 @@ export const getLocalDocuments = (signal?: AbortSignal) => request<LocalDocument
 export const importLocalDocument = (input: AttachmentInput, signal?: AbortSignal, model?: string, scan = false) => request<void>("/api/local-documents"+documentScope(undefined,model,scan), json(input,signal));
 export const removeLocalDocument = (id: string, signal?: AbortSignal) => request<void>(`/api/local-documents/${encodeURIComponent(id)}`, {method:"DELETE",signal});
 export const reindexLocalDocument = (id: string, signal?: AbortSignal, model?: string) => request<void>(`/api/local-documents/${encodeURIComponent(id)}/index`+documentScope(undefined,model), {method:"POST",signal});
-export const searchLocalDocuments = (document_ids: string[], query: string, signal?: AbortSignal, minimum_similarity = 0, model?: string, rerank = false) => request<LocalSearchResults>("/api/local-documents/search"+documentScope(undefined,model),json({document_ids,query,minimum_similarity,...(rerank && {rerank})},signal));
+type SearchArgs = [
+  documentIds: string[], query: string, signal?: AbortSignal, minimumSimilarity?: number,
+  model?: string, rerank?: boolean, mode?: LocalSearchMode,
+];
+
+function searchDocuments(project: string | undefined, [document_ids, query, signal, minimum_similarity = 0, model, rerank, mode]: SearchArgs) {
+  const body: LocalSearchRequest = { document_ids, query, minimum_similarity };
+  if (rerank) body.rerank = true;
+  if (mode && mode !== "semantic") body.mode = mode;
+  return request<LocalSearchResults>("/api/local-documents/search" + documentScope(project, model), json(body, signal));
+}
+
+export const searchLocalDocuments = (...args: SearchArgs) => searchDocuments(undefined, args);
+export const searchProjectDocuments = (id: string, ...args: SearchArgs) => searchDocuments(id, args);
 export const prepareLocalSources = (selections: LocalSearchSelection[], signal?: AbortSignal, model?: string) => request<PreparedWebSource[]>("/api/local-documents/prepare"+documentScope(undefined,model),json({selections},signal));
 
 function documentScope(project?: string, model?: string, scan = false) {
@@ -29,7 +42,6 @@ function documentScope(project?: string, model?: string, scan = false) {
   return query.size ? `?${query}` : "";
 }
 export const getProjectDocuments = (id: string, signal?: AbortSignal) => request<LocalDocument[]>("/api/local-documents"+documentScope(id), {signal});
-export const searchProjectDocuments = (id: string, document_ids: string[], query: string, signal?: AbortSignal, minimum_similarity = 0, model?: string, rerank = false) => request<LocalSearchResults>("/api/local-documents/search"+documentScope(id,model),json({document_ids,query,minimum_similarity,...(rerank && {rerank})},signal));
 export const prepareProjectSources = (id: string, selections: LocalSearchSelection[], signal?: AbortSignal, model?: string) => request<PreparedWebSource[]>("/api/local-documents/prepare"+documentScope(id,model),json({selections},signal));
 export const reindexProjectDocument = (project: string,id:string,signal?:AbortSignal,model?:string)=> request<void>(`/api/local-documents/${encodeURIComponent(id)}/index`+documentScope(project,model),{method:"POST",signal});
 

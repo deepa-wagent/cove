@@ -829,6 +829,13 @@ func TestAuthorizedBrowserLoadsEmbeddedReactShell(t *testing.T) {
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, request)
 
+	search := httptest.NewRecorder()
+	request.URL.Path = "/search"
+	server.Handler().ServeHTTP(search, request)
+	if search.Code != http.StatusOK || search.Body.String() != response.Body.String() ||
+		search.Header().Get("Content-Security-Policy") != response.Header().Get("Content-Security-Policy") {
+		t.Fatal("reloading the standalone search page must serve the same workspace shell")
+	}
 	if response.Code != http.StatusOK {
 		t.Fatalf("shell status = %d, want %d", response.Code, http.StatusOK)
 	}

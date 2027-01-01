@@ -5,7 +5,7 @@ import { Slider } from "./slider";
 import { FrontSelect } from "./front-select";
 import { TextLink } from "./text-link";
 
-function timeLabel(seconds: number) {
+export function timeLabel(seconds: number) {
   return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 }
 

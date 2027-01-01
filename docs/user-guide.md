@@ -244,6 +244,12 @@ Hugging Face and publisher GitHub repositories provide the listed files. ModelSc
 
 Open **Tools > Search local documents** in the composer. If document search is not installed, download BGE in that dialog; your chat draft is retained. Select documents and search. The results show a short excerpt and the original page or line numbers. Open **View cited source sections** for the full passage. The actions at the bottom copy the selected text or add those sources to your chat draft. The execution line distinguishes **Search: On this Mac** from each answer destination.
 
+Check **Hybrid search** to combine semantic ranking with English, Chinese and Japanese keyword matching. This also works in **Search project materials**. Try a whole issue ID like `COVE-128` or an amount like `12.50`. No additional download or reindex is needed. **Minimum similarity** filters passages before keyword matching, so lower it if an expected result is missing.
+
+For longer documents, turn off **Hybrid search** and open **Filters → Approximate vector search**. Cove builds a local INT8 index the first time you search a document with more than 96 passages. It can miss matches. Smaller documents and documents with an unavailable index get a full scan. Turn the option off for an exhaustive search.
+
+The labels distinguish exact identifier or amount matches, shared keywords and semantic matches. Scores still show the original embedding similarity. The optional Qwen3 reranker can reorder the first 20 candidates. If either ranking step is unavailable, Cove shows a notice and keeps the preceding order. Reopening the dialog restores semantic search.
+
 **On this Mac** beside the model picker opens capability management. **Installed** shows downloaded tools and chat models; **Discover** includes additional candidates with their integration state. After downloading Qwen, **Use in this chat** explicitly selects its target without replacing the draft. Installing a model alone does not change your selection.
 
 Turn on **Only on this Mac** to restrict new chat and answer-tool submissions to managed local models. Web search is suppressed while the restriction is on without overwriting its saved per-conversation preference; external webpage preparation is blocked, and an incompatible model selection disables sending while preserving the draft. Choose a local model or turn off the restriction. The Local Service independently validates the restriction, including retries of older answers; saved local-only batches retain their restriction even after the window toggle is off. Explicit model downloads still require internet. Existing Debate sessions have separate rules and are not changed by this chat control.
@@ -258,19 +264,70 @@ Changing use clears that material's vector index and pending retrieval selection
 
 ### Open Studio
 
-Choose **Studio** in the sidebar or press **Command-K** or **Control-K**. Studio opens to
-**Search**. Choose a tool on the left, or use the menu beside **Cove Studio**
+Press **Command-K** or **Control-K** to open **Search**. The sidebar's **Studio**
+button opens **Recent work**. Choose a tool on the left, or use the menu beside **Cove Studio**
 in a narrow window. **Library** groups Canvas and Memory. **Explore** groups
 Arena, Branches and Insights. **Temporary** opens a private local chat.
 
 The shortcut returns to Search from other Studio tools, except Temporary.
 Leaving Temporary clears the transcript, so switch tools explicitly there.
-Search across projects and chats in the current active or archived view.
-Use **Saved** to restrict results to chats with highlights in this browser. Search also finds actions
-such as **New chat** and **Focus mode**. Arrow keys move between results.
-Escape returns to the current view.
+
+Type a phrase, keywords or an identifier such as `COVE-128`. English, Chinese
+and Japanese searches work on this Mac without a model download. **All** also
+finds projects and actions such as **New chat** and **Focus mode**.
+
+- **Chats** searches titles and saved messages across projects in the current
+  active or archived view. Select a result to jump to the matching turn.
+- **Memory** and **Canvas** search your personal library and the current
+  project. Results open the memory editor or the latest saved canvas. Paused
+  and chat-only memories and earlier canvas versions are excluded.
+- **Audio** searches the filenames and timed transcripts of personal recordings.
+  Leave the query empty to browse them across projects.
+- **Saved** restricts results to chats with highlights in this browser.
+
+Use the arrow keys to move through results, Enter to open and Escape to return.
+If keyword ranking is unavailable, Studio still shows literal matches.
 
 ![Studio with grouped tools and three saved memories](images/studio-library.png)
+
+### Search in a full page
+
+Choose **Search** in the sidebar. You can also choose **Open search page**
+in Studio search or a document search dialog. Expanding document search
+keeps your query, selected files, model, ranking mode and filters.
+
+With an empty query, browse recent chats, active memories, canvases and
+personal recordings. Type to rank matches. The compact rows show the source,
+title, matching text and match type. Select a result to read the surrounding
+messages or the current saved text. Use **Toggle preview** for a wider list.
+On a narrow screen, **Back to results** returns to the same list.
+
+Choose **Documents** or, in a project, **Project materials** to select files.
+The file list and filters stay beside the results on wide screens. Choose
+**Semantic**, **Hybrid** or **Approximate** and search. Expand a passage,
+inspect its cited sections, copy the text or add the selection to a chat.
+
+**Command-K** or **Control-K** focuses the search field. **Back to workspace**
+returns to your draft. Queries stay out of the page address and are cleared
+on reload.
+
+![Cove Search showing matching passages and a canvas preview](images/cove-search.png)
+
+#### Search a recording and jump to a passage
+
+1. Open **Local tools → Find speech** and choose a recording up to 16 MiB and
+   five minutes long. Enable **Include a transcript for each segment**,
+   choose a local recognizer and run the tool.
+2. Review the text and choose **Save recording and transcript** to keep a
+   personal copy on this Mac. You can save up to 32 recordings.
+3. Press **Command-K** or **Control-K** and choose **Audio**. Search for words
+   from the recording. Open a match to seek to the start of that passage.
+   Press Play to listen or select any other passage to jump there. Playback
+   depends on browser support for the file format.
+4. Use **Delete recording** in the timeline to remove the saved copy and its
+   transcript. **Clear chat data** removes all saved recordings.
+
+![Audio match with the timeline positioned at a passage](images/cove-search-audio.png)
 
 ### Review and steer a conversation
 

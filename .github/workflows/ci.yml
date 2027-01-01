@@ -39,7 +39,7 @@ jobs:
           cache: true
           cache-dependency-path: services/local-service/go.sum
       - run: pnpm install --frozen-lockfile
-      - run: make check test-scripts test-contract test-web test-service test-fuzz test-lifecycle
+      - run: make check test-scripts test-contract test-web test-search test-service test-fuzz test-lifecycle
         env:
           # Use an execution budget to avoid Go's timed fuzz shutdown race.
           FUZZ_TIME: 100000x
@@ -106,6 +106,8 @@ jobs:
           cache: true
           cache-dependency-path: services/local-service/go.sum
       - run: pnpm install --frozen-lockfile
+      - name: Test native search tokenization
+        run: make check-search test-search
       - name: Test native app suggestion matching
         working-directory: services/local-service
         run: ../../scripts/go test ./internal/chat -run '^TestSuggestApps'

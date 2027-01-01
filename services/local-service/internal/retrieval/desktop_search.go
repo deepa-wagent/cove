@@ -18,7 +18,7 @@ func (service *Service) SearchTemporary(ctx context.Context, source documents.Pr
 			return err
 		}
 		var err error
-		results, err = scoped.searchRanked(ctx, []string{source.ID}, query, searchOptions{distinctSections: false})
+		results, err = scoped.searchRanked(ctx, []string{source.ID}, query, rankingOptions{distinctSections: false})
 		return err
 	})
 	return results, err
@@ -47,6 +47,11 @@ func (idx *temporaryIndex) ReadLocalDocument(ctx context.Context, id string) (do
 		return documents.Prepared{}, errors.ErrUnsupported
 	}
 	return idx.source, ctx.Err()
+}
+
+func (idx *temporaryIndex) ReadLocalSnapshot(ctx context.Context, id string) (documents.Snapshot, error) {
+	source, err := idx.ReadLocalDocument(ctx, id)
+	return source.Snapshot, err
 }
 
 func (idx *temporaryIndex) ReadLocalChunks(ctx context.Context, id, _, _ string) ([]persistence.LocalChunk, error) {

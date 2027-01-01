@@ -16,6 +16,8 @@ Phone pairing uses [Pion WebRTC](https://github.com/pion/webrtc) and related Pio
 
 Local PDF text extraction uses `github.com/ledongthuc/pdf` (BSD-3-Clause), derived from `rsc/pdf`. Its pinned revision is recorded in `go.mod` and its license is included by the macOS package's Go notice collector.
 
+The Rust `cove-search` worker uses Serde and serde_json. [Cargo.lock](engines/cove-search/Cargo.lock) pins the resolved dependencies. Packaging collects their license texts into `THIRD_PARTY_LICENSES.txt`. The macOS build also uses the system Core Foundation word tokenizer.
+
 Webpage text extraction uses `codeberg.org/readeck/go-readability/v2` (MIT), with HTML and character-encoding support from `golang.org/x/net` and `golang.org/x/text` (BSD-3-Clause). Resolved versions and transitive dependencies are recorded in the Go module files and included by the Go notice collector.
 
 Native inference bundles the official ARM64 [llama.cpp b12606](https://github.com/ggml-org/llama.cpp/releases/tag/b12606) runtime (MIT). The archive URL and SHA-256 are pinned in `scripts/prepare-inference-runtime.mjs`; packaging retains its license in `Contents/Resources/inference/LICENSE` and signs the executable and libraries.

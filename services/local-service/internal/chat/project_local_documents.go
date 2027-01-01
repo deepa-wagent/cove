@@ -41,33 +41,38 @@ func (service *Service) ReindexProjectDocumentWithModel(ctx context.Context, pro
 	})
 }
 
-func (service *Service) SearchProjectDocumentsWithModel(ctx context.Context, project string, ids []string, query string, minimum float64, model string, rerank bool) (retrieval.Results, error) {
+func (service *Service) SearchProjectDocumentsWithModel(ctx context.Context, project string, ids []string, query, model string, opts retrieval.SearchOptions) (retrieval.Results, error) {
 	library, err := service.projectLibrary(project)
 	if err != nil {
 		return retrieval.Results{}, err
 	}
+	if err := opts.Validate(ids, query); err != nil {
+		return retrieval.Results{}, err
+	}
 	var result retrieval.Results
 	err = service.retrieval.Exclusive(ctx, func() error {
-		if len(ids) == 0 || len(ids) > 4 {
-			return errors.New("Select one to four project materials.")
-		}
 		engine, err := service.retrieval.WithStore(library).WithModel(model)
 		if err != nil {
 			return err
 		}
+		// Check the entire selection before spending inference time on any file.
+		var refresh []string
 		for _, id := range ids {
 			needsReindex, e := library.NeedsLocalReindex(ctx, id, engine.ModelHash(), retrieval.IndexVersion)
 			if e != nil {
 				return e
 			}
 			if needsReindex {
-				if e = engine.Reindex(ctx, id, service.parseAttachment); e != nil {
-					return e
-				}
+				refresh = append(refresh, id)
+			}
+		}
+		for _, id := range refresh {
+			if err := engine.Reindex(ctx, id, service.parseAttachment); err != nil {
+				return err
 			}
 		}
 		var e error
-		result, e = engine.SearchRanked(ctx, ids, query, minimum, rerank)
+		result, e = engine.SearchRanked(ctx, ids, query, opts)
 		return e
 	})
 	return result, err
@@ -78,7 +83,7 @@ func (service *Service) SearchProjectDocuments(ctx context.Context, project stri
 	if len(minimum) > 0 {
 		cutoff = minimum[0]
 	}
-	return service.SearchProjectDocumentsWithModel(ctx, project, ids, query, cutoff, "", false)
+	return service.SearchProjectDocumentsWithModel(ctx, project, ids, query, "", retrieval.SearchOptions{Minimum: cutoff})
 }
 
 func (service *Service) PrepareProjectSources(ctx context.Context, project, owner string, selections []retrieval.Selection) ([]PreparedWebSource, error) {

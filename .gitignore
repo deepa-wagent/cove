@@ -3,6 +3,7 @@ node_modules/
 apps/macos/.build/
 apps/macos/.swiftpm/
 .artifacts/
+engines/cove-search/target/
 /output/
 coverage/
 services/local-service/cove-local-service

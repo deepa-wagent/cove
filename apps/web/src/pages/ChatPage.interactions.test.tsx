@@ -878,12 +878,15 @@ test("Studio search shortcut never discards a temporary chat", async () => {
 
 test("global search preserves Focus and returns to the conversation on Escape", async () => {
   vi.spyOn(projectApi, "getProjects").mockResolvedValue([]);
+  const search = vi.spyOn(libraryApi, "searchStudio").mockResolvedValue({ hits: [] });
   const { user } = await openWorkspace();
   await user.click(screen.getByRole("button", { name: "Enter Focus mode" }));
   await user.keyboard("{Control>}k{/Control}");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search Cove" })));
   await user.keyboard("needle");
-  await waitFor(() => expect(transport.searchConversations).toHaveBeenCalledWith("needle", false, expect.any(AbortSignal)));
+  await waitFor(() => expect(search).toHaveBeenCalledWith(
+    { query: "needle", archived: false, project_id: "", source: "all" }, expect.any(AbortSignal),
+  ));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(true));
 });
@@ -3467,6 +3470,35 @@ test("only-on-this-Mac mode blocks remote sending without losing the draft",asyn
  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
  await user.click(screen.getByRole("checkbox",{name:"Only on this Mac"}));
  expect(screen.getByRole<HTMLButtonElement>("button",{name:"Send message"}).disabled).toBe(false);
+});
+
+test("expanding document search from Settings closes both dialogs and preserves the draft and search scope", async () => {
+  vi.spyOn(localApi, "getLocalModels").mockResolvedValue([{
+    id: "bge-small-zh", name: "BGE", role: "embedding", state: "installed", runtime_ready: true,
+    bytes: 26472640, downloaded_bytes: 26472640, revision: "fixture", sha256: "a".repeat(64),
+    runtime_version: "fixture", filename: "fixture.gguf", source_url: "https://example.test/model",
+  }]);
+  vi.spyOn(localApi, "getLocalDocuments").mockResolvedValue([{
+    id: "doc", name: "guide.txt", characters: 30, chunks: 1,
+    model_sha256: "a".repeat(64), index_version: "fixture", indexed_at: fixture.conversation.created_at,
+  }]);
+  const { user, composer } = await openWorkspace();
+  await user.type(composer, "Preserve this draft");
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  await user.click(await screen.findByRole("tab", { name: "On this Mac" }));
+  await user.click(await screen.findByRole("button", { name: "Open document search" }));
+  await user.click(await screen.findByRole("checkbox", { name: /guide.txt/ }));
+  await user.type(screen.getByRole("textbox", { name: "What are you looking for?" }), "recovery");
+  await user.click(screen.getByRole("button", { name: "Open search page" }));
+  await screen.findByRole("main", { name: "Cove Search" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(window.location.pathname + window.location.search).toBe("/search");
+  expect(await screen.findByDisplayValue("recovery")).toBeTruthy();
+  expect((await screen.findByRole("checkbox", { name: /guide.txt/ })).getAttribute("aria-checked")).toBe("true");
+  await user.click(screen.getByRole("button", { name: "Back to workspace" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await screen.findByDisplayValue("Preserve this draft")).toBe(composer);
+  expect(transport.createGenerationBatch).not.toHaveBeenCalled();
 });
 
 test("document search installs in place while preserving the chat draft",async()=>{

@@ -79,7 +79,7 @@ export function ChatDataPanel({
       <p className={settingsStyles.settingsSection_lede}>
         {copy.settingsChatDataLede}
       </p>
-      <p className="mb-4 text-sm text-muted-foreground">Clearing chat data also removes your local document library and its search indexes. Downloaded model weights are kept.</p>
+      <p className="mb-4 text-sm text-muted-foreground">Clearing chat data also removes your local document library, search indexes, saved recordings and transcripts. Downloaded model weights are kept.</p>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         <Button type="button" variant="outline" size="sm" disabled={keyStatus === "Clearing…"} onClick={clearKeys}>
           Clear cached keys
