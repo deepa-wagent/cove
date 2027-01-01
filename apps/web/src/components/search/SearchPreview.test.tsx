@@ -5,7 +5,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { ComponentProps } from "react";
 import type { ConversationView, LibraryItem } from "@cove/api-contract";
 import * as client from "@/api/client";
+import { ArenaContext, useArenaState } from "@/components/studio/ArenaState";
 import * as clipboard from "@/lib/clipboard";
+import { createWorkspaceFixture } from "@/test/workspace-fixture";
 import { SearchPreview } from "./SearchPreview";
 
 afterEach(() => {
@@ -67,6 +69,38 @@ test("shows a compact page around the matched message, scrolls to its literal te
   } finally {
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   }
+});
+
+test("keeps leading reasoning out of assistant previews and copies, preserving literal tags in prompts", async () => {
+  const prompt = "<think>Example</think>";
+  vi.spyOn(client, "request").mockResolvedValue({ ...thread, messages: [
+    { ...thread.messages[0], body: prompt },
+    { ...thread.messages[1], body: "<think>Hidden</think><analysis>Hidden</analysis>" + body },
+  ] });
+  const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue(true);
+  const p = show(chat);
+  await screen.findByText(prompt);
+  expect(JSON.stringify(p.cache.getQueriesData({}))).not.toContain("Hidden");
+  fireEvent.click(screen.getByRole("button", { name: "Copy matched message" }));
+  await screen.findByRole("status");
+  expect(copy).toHaveBeenCalledWith(body);
+});
+
+test("a blind comparison hit does not expose the original order of its peers", async () => {
+  const { completedView } = createWorkspaceFixture(2);
+  vi.spyOn(client, "request").mockResolvedValue(completedView);
+  const item = { ...chat, id: completedView.id, message_id: "answer-1", project_id: undefined };
+  const cache = new QueryClient();
+  function Fixture() {
+    const arena = useArenaState();
+    return <ArenaContext.Provider value={{ ...arena, blind: true, hidden: () => true }}>
+      <SearchPreview item={item} project="" archived={false} query="" open={vi.fn()} back={vi.fn()} deleted={vi.fn()} />
+    </ArenaContext.Provider>;
+  }
+  render(<QueryClientProvider client={cache}><Fixture /></QueryClientProvider>);
+  await screen.findByText("Answer from model-two");
+  expect(screen.getByText("A test prompt")).toBeTruthy();
+  expect(JSON.stringify(cache.getQueriesData({}))).not.toContain("Answer from model-one");
 });
 
 test("requests recent turns for a chat title and cancels on unmount", () => {

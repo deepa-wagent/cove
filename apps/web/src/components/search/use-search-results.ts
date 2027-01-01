@@ -16,6 +16,7 @@ function useRecentLibrary(project: string, kind: "memory" | "canvas", enabled: b
 // An empty input browses recent items. Only searches use the ranked API.
 // Both paths keep the active chat view and the current library scope.
 export function useSearchResults(w: ChatWorkspace, project: string, filter: Filter, query: string) {
+  const loading = w.connection === "loading" || w.isClearingChatData;
   const ready = w.connection === "ready" && !w.isClearingChatData;
   const highlights = useHighlights();
   const search = useStudioSearch({
@@ -30,10 +31,9 @@ export function useSearchResults(w: ChatWorkspace, project: string, filter: Filt
   if (ready && !query) {
     if (include("chat") || filter === "saved") {
       for (const item of w.conversations) {
-        if (filter === "saved" && !highlights.has(item.id)) continue;
         recent.push({
           kind: "chat", id: item.id, title: item.title, project_id: item.project_id,
-          modified: Date.parse(item.updated_at), message_id: filter === "saved" ? highlights.get(item.id) : undefined,
+          modified: Date.parse(item.updated_at),
         });
       }
     }
@@ -52,13 +52,17 @@ export function useSearchResults(w: ChatWorkspace, project: string, filter: Filt
     recent.sort((a, b) => (b.modified || 0) - (a.modified || 0));
   }
   const lists = [memory, canvas, audio].filter(list => list.isEnabled);
-  const rows: SearchRow[] = !ready ? [] : !query ? recent : !search.failed && !search.pending
-    ? (search.data?.hits ?? []).filter(hit => filter !== "saved" || highlights.has(hit.id))
-    : [];
+  const items: SearchRow[] = !ready ? [] : !query ? recent : !search.failed && !search.pending
+    ? search.data?.hits ?? [] : [];
+  // Both preview and Open chat must resolve the same turn for title-only hits.
+  const rows = filter !== "saved" ? items : items.flatMap(item => {
+    const saved = highlights.get(item.id);
+    return saved && item.kind === "chat" ? [{ ...item, message_id: item.message_id ?? saved }] : [];
+  });
   return {
     rows, highlights,
-    pending: query ? search.pending : lists.some(list => list.isPending),
-    failed: !ready || (query ? search.failed : lists.some(list => list.isError)),
+    pending: loading || (query ? search.pending : lists.some(list => list.isPending)),
+    failed: !loading && (!ready || (query ? search.failed : lists.some(list => list.isError))),
     fallback: query && search.data?.ranking_unavailable,
   };
 }

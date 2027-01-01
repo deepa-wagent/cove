@@ -175,4 +175,28 @@ func TestStudioSearchNavigatesToMatchingTurn(t *testing.T) {
 	if err != nil || len(got.Hits) != 1 || got.Hits[0].MatchedBy != "exact" || !strings.Contains(got.Hits[0].Excerpt, "COVE-128.") {
 		t.Fatal("later identifier obscured by near match", err)
 	}
+	for _, tc := range []struct{ query, near, target, reason string }{
+		{"blue apples", "pineapples", "blue", "keyword"},
+		{"lib.rs", "lib.rs.bak", "lib.rs", "exact"},
+		{"12.50", "12.50.1", "$12.50", "exact"},
+	} {
+		body := tc.near + " " + strings.Repeat("more ", 180) + " " + tc.target + "."
+		if _, err := store.SaveLibraryItem(ctx, persistence.LibraryItem{Kind: "canvas", Title: "Notes", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.SearchStudio(ctx, persistence.StudioQuery{Query: tc.query, Source: "canvas"})
+		if err != nil || len(got.Hits) != 1 || got.Hits[0].MatchedBy != tc.reason || !strings.Contains(got.Hits[0].Excerpt, tc.target+".") {
+			t.Errorf("earlier substring hid a later %s match for %s: %v", tc.reason, tc.query, err)
+		}
+	}
+	longTitle := strings.Repeat("prefix ", 32) + "CASE-1234" + strings.Repeat(" text", 120) + " CASE-789"
+	if _, err := store.CreateConversation(ctx, longTitle); err != nil {
+		t.Fatal(err)
+	}
+	for query, reason := range map[string]string{"CASE-123": "literal", "CASE-789": "exact", "missing CASE-789": "keyword"} {
+		got, err := s.SearchStudio(ctx, persistence.StudioQuery{Query: query, Source: "chat"})
+		if err != nil || got.RankingUnavailable || len(got.Hits) != 1 || got.Hits[0].MatchedBy != reason || got.Hits[0].Title != longTitle {
+			t.Errorf("clipping the title changed the %s match for %s: %v", reason, query, err)
+		}
+	}
 }

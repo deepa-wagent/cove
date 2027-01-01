@@ -1,7 +1,7 @@
 import { AudioLines, MessageCircle, NotebookPen, PanelsTopLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import type { StudioSearchHit, StudioSearchKind, StudioSearchRequest } from "@cove/api-contract";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
+import type { StudioAudioSummary, StudioSearchHit, StudioSearchKind, StudioSearchRequest, StudioSearchResults } from "@cove/api-contract";
 import { searchStudio } from "@/api/chat-library";
 import { listRecordings } from "@/api/studio-audio";
 import { highlightPrefix, readHighlights } from "@/lib/chat/answer-highlights";
@@ -73,6 +73,19 @@ export function useRecordings(enabled: boolean) {
     retry: false,
     refetchOnWindowFocus: false,
   });
+}
+
+// A deletion can finish after the user selects another recording. Remove
+// just the deleted rows while refreshing so the new player stays mounted.
+export async function forgetRecording(cache: QueryClient, id: string) {
+  const audio = { queryKey: ["studio-audio"] };
+  const search = { queryKey: ["studio-search"] };
+  await Promise.all([cache.cancelQueries(audio), cache.cancelQueries(search)]);
+  cache.setQueriesData<StudioAudioSummary[]>(audio, list => list?.filter(item => item.id !== id));
+  cache.setQueriesData<StudioSearchResults>(search, result => result && ({
+    ...result, hits: result.hits.filter(hit => hit.kind !== "audio" || hit.id !== id),
+  }));
+  await Promise.all([cache.invalidateQueries(audio), cache.invalidateQueries(search)]);
 }
 
 export function literalPattern(query: string) {

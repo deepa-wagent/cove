@@ -6,7 +6,7 @@ import {
 import { getProjects, projectKeys } from "@/api/projects";
 import { SearchPreview } from "@/components/search/SearchPreview";
 import {
-  type Filter, type Result, highlight, icons, kinds, literalPattern, matches, sources,
+  type Filter, type Result, forgetRecording, highlight, icons, kinds, literalPattern, matches, sources,
 } from "@/components/search/search-sources";
 import { type SearchRow, useSearchResults } from "@/components/search/use-search-results";
 import { LocalToolDialog } from "@/components/settings/LocalTools";
@@ -69,7 +69,7 @@ export function SearchPage({ w, start, close }: Props) {
         if (!documents && event.target === event.currentTarget.querySelector("input") &&
             (event.key === "ArrowDown" || event.key === "Enter")) {
           const first = event.currentTarget.querySelector<HTMLButtonElement>("[data-search-row]");
-          if (first) {
+          if (first && !first.closest("[hidden]")) {
             event.preventDefault();
             if (event.key === "Enter") first.click();
             else first.focus();
@@ -148,7 +148,7 @@ function WorkspaceResults({ w, filter, query, close }: Pick<Props, "w" | "close"
   const [collapsed, collapse] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const { rows, highlights, pending, failed, fallback } = useSearchResults(w, studio.project, filter, query);
-  const projects = useQuery({ queryKey: projectKeys, queryFn: getProjects, retry: false });
+  const projects = useQuery({ queryKey: projectKeys, queryFn: getProjects, enabled: w.connection === "ready", retry: false });
   const names = new Map((projects.data ?? []).map(item => [item.id, item.name]));
   const literal = literalPattern(query);
   const selected = rows.find(item => rowKey(item) === choice);
@@ -179,7 +179,7 @@ function WorkspaceResults({ w, filter, query, close }: Pick<Props, "w" | "close"
     if (w.isNavigating || item.kind === "audio") return;
     close();
     if (item.kind === "chat") {
-      void w.handleSelectConversation(item.id, item.message_id ?? (filter === "saved" ? highlights.get(item.id) : undefined));
+      void w.handleSelectConversation(item.id, item.message_id);
     } else studio.open(item.kind, { itemId: item.id });
   }
   function move(event: KeyboardEvent) {
@@ -204,7 +204,7 @@ function WorkspaceResults({ w, filter, query, close }: Pick<Props, "w" | "close"
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <section aria-label="Search results" onKeyDown={move}
+      <section aria-label="Search results" onKeyDown={move} hidden={!!preview && narrow}
         className={cn("flex min-h-0 min-w-0 flex-col", preview && narrow ? "hidden" : preview ? "w-[46%] border-r border-border" : "flex-1")}>
         <div className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-muted/35 px-3.5">
           <h2 aria-live="polite" className="shrink-0 text-[13px] font-semibold tabular-nums">
@@ -242,11 +242,10 @@ function WorkspaceResults({ w, filter, query, close }: Pick<Props, "w" | "close"
           }
         }}>
         <SearchPreview key={rowKey(preview)} item={preview} query={query} project={studio.project}
-          archived={w.showingArchived} open={() => open(preview)} back={back}
+          archived={w.showingArchived} open={() => open(preview)} back={back} focusBack={narrow}
           deleted={() => {
-            select(undefined);
-            void cache.resetQueries({ queryKey: ["studio-audio"] });
-            void cache.resetQueries({ queryKey: ["studio-search"] });
+            select(current => current === rowKey(preview) ? undefined : current);
+            void forgetRecording(cache, preview.id);
           }} />
       </div>}
     </div>

@@ -139,6 +139,13 @@ func TestStudioSearchSurface(t *testing.T) {
 		if ranked.RankingUnavailable || len(ranked.Hits) != 3 || ranked.Hits[0].ID != canvas.ID || ranked.Hits[0].MatchedBy != "exact" || ranked.Hits[0].Revision != canvas.Revision || !strings.Contains(ranked.Hits[0].Excerpt, "COVE-128") || utf8.RuneCountInString(ranked.Hits[0].Excerpt) > 402 {
 			t.Fatal("exact ID must outrank near matches across sources")
 		}
+		wide := save("memory", "", "Shipping", "Don\u2019t forget \uff23\uff2f\uff36\uff25\uff0d\uff12\uff15\uff16", false)
+		for _, tc := range []struct{ query, match string }{{"COVE-256", "exact"}, {"don't", "keyword"}} {
+			got := search(tc.query, "memory", "", false)
+			if got.RankingUnavailable || len(got.Hits) != 1 || got.Hits[0].ID != wide.ID || got.Hits[0].MatchedBy != tc.match {
+				t.Errorf("missing normalized match for %q", tc.query)
+			}
+		}
 		for _, tc := range []struct{ query, kind, id string }{
 			{"\u9884\u7b97", "memory", memory.ID},
 			{"\u30c7\u30fc\u30bf\u30d9\u30fc\u30b9", "canvas", canvas.ID},

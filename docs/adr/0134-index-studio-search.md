@@ -20,9 +20,12 @@ A return to schema 38 requires a compatible pre-upgrade backup.
 Studio searches saved user and assistant messages and titles across projects
 with the chosen active or archived filter. The library scope is personal
 plus the current project. Only the latest saved canvas and active shared
-memories qualify. Chat-only memories, earlier canvas versions, separate
-reasoning, Temporary chat, unsent drafts and attachment contents are outside
-this search. Clearing history removes the chat entries and preserves
+memories qualify. Chat-only memories, earlier canvas versions, reasoning,
+Temporary chat, unsent drafts and attachment contents are outside this
+search. Studio excludes [leading tagged reasoning](0033-separate-provider-reasoning-from-answer-text.md)
+from assistant matches before applying the candidate limit, as well as from
+previews and copied answers. The saved message and sidebar index retain
+the original text. Clearing history removes the chat entries and preserves
 independent library items. Project deletion removes its library entries.
 
 ## Search and navigation
@@ -34,7 +37,9 @@ model, Provider access or automatic prompt insertion is involved.
 
 1. The local Rust worker receives the query over a private pipe. With protocol
    version 2 and an empty passage list it proposes up to eight literal terms
-   in English, Chinese or Japanese. At most two expansions require short
+   in English, Chinese or Japanese. When space permits, these include
+   alternate apostrophe and character-width spellings for the original-text
+   index. At most two expansions require short
    substring scans. The original phrase is always included by the host.
 2. Persistence reads one scoped snapshot. It quotes FTS phrases, verifies
    literal text against originals and scans short or NUL-containing terms.

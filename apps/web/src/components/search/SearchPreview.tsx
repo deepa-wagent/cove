@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronLeft, Copy } from "lucide-react";
 import { getCanvasVersions, getLibrary } from "@/api/chat-library";
 import { getConversation } from "@/api/conversations";
+import { ArenaContext } from "@/components/studio/ArenaState";
 import { AudioTimeline } from "@/components/studio/AudioTimeline";
 import { Button } from "@/components/ui/button";
+import { splitReasoning } from "@/lib/chat/reasoning";
 import { copyText } from "@/lib/clipboard";
 import { highlight, literalPattern, type Result } from "./search-sources";
 
@@ -13,6 +15,7 @@ type Props = {
   project: string;
   archived: boolean;
   query: string;
+  focusBack?: boolean;
   open: () => void;
   back: () => void;
   deleted: () => void;
@@ -24,6 +27,7 @@ type Preview = { title: string; blocks: Block[] };
 // history, attachments and reasoning out of the preview cache.
 async function readPreview(
   item: Result, project: string, archived: boolean, signal: AbortSignal,
+  blind?: (requestId: string) => boolean,
 ): Promise<Preview | null> {
   const scope = item.project_id ?? "";
   if (item.kind === "chat") {
@@ -31,9 +35,20 @@ async function readPreview(
     const chat = await getConversation(item.id, page, signal);
     // Chat search spans projects. A moved chat no longer belongs to this hit.
     if (chat.id !== item.id || !!chat.archived !== archived || (chat.project_id ?? "") !== scope) return null;
-    const blocks = chat.messages
-      .filter(m => m.conversation_id === chat.id && (m.role === "user" || m.role === "assistant"))
-      .map(m => ({ id: m.id, text: m.body, speaker: m.role === "user" ? "You" : "Assistant" }));
+    // Keep an explicitly matched answer without revealing the order of its
+    // peers. Older retries may only identify their originating batch.
+    const masked = chat.generation_batches?.filter(batch => batch.targets.length > 1 && !batch.context_frozen &&
+      !batch.selected_generation_id && !batch.context_skipped && blind?.(batch.client_request_id)) ?? [];
+    const blocks: Block[] = [];
+    for (const m of chat.messages) {
+      if (m.conversation_id !== chat.id) continue;
+      if (m.role === "user") blocks.push({ id: m.id, text: m.body, speaker: "You" });
+      if (m.role !== "assistant") continue;
+      if (m.id !== item.message_id && masked.some(batch => batch.id === m.generation_batch_id ||
+        batch.targets.some(target => target.generation.assistant_message_id === m.id))) continue;
+      const text = splitReasoning(m.body).answer;
+      if (text) blocks.push({ id: m.id, text, speaker: "Assistant" });
+    }
     if (item.message_id && !blocks.some(block => block.id === item.message_id)) return null;
     return { title: chat.title || "Untitled chat", blocks };
   }
@@ -88,10 +103,11 @@ function CopyText({ blocks, message }: { blocks: Block[]; message?: string }) {
   </>;
 }
 
-function TextPreview({ item, project, archived, query, open, back }: Props) {
+function TextPreview({ item, project, archived, query, open, back, focusBack }: Props) {
+  const arena = useContext(ArenaContext);
   const preview = useQuery({
-    queryKey: ["search-preview", project, archived, item.kind, item.id, item.project_id, item.message_id, item.revision],
-    queryFn: ({ signal }) => readPreview(item, project, archived, signal),
+    queryKey: ["search-preview", project, archived, item.kind, item.id, item.project_id, item.message_id, item.revision, arena?.blind],
+    queryFn: ({ signal }) => readPreview(item, project, archived, signal, arena?.hidden),
     gcTime: 0,
     retry: false,
   });
@@ -112,7 +128,7 @@ function TextPreview({ item, project, archived, query, open, back }: Props) {
   return (
     <section aria-label="Search preview" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2.5">
-        <Button type="button" size="icon-sm" variant="ghost" aria-label="Back to results" onClick={back}>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="Back to results" autoFocus={focusBack} onClick={back}>
           <ChevronLeft aria-hidden="true" />
         </Button>
         <h3 className="min-w-0 flex-1 truncate pr-1 text-[13px] font-semibold" title={data?.title}>

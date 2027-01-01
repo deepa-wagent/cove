@@ -242,6 +242,19 @@ pub fn search_terms(query: &str) -> Vec<String> {
     let mut variants = Vec::new();
     let mut trigrams = Vec::new();
     for term in &candidates {
+        // The trigram index contains the original punctuation and width.
+        // Probe the common spellings that normalize to the same BM25 token.
+        if term.contains('\'') {
+            variants.push(term.replace('\'', "\u{2019}"));
+            variants.push(term.replace('\'', "\u{2018}"));
+        }
+        if term.is_ascii() && (term.len() >= 3 || identifier(term)) {
+            variants.push(
+                term.bytes()
+                    .map(|b| char::from_u32(u32::from(b) + 0xfee0).unwrap())
+                    .collect(),
+            );
+        }
         if !term.starts_with(is_cjk) {
             continue;
         }
@@ -299,7 +312,14 @@ mod tests {
     fn studio_terms_prioritize_indexable_words_and_bound_scan_work() {
         assert_eq!(
             search_terms("A I AB cd ef alpha 'COVE-128' \0 ALPHA"),
-            ["cove-128", "alpha", "ab", "cd"]
+            [
+                "cove-128",
+                "alpha",
+                "ab",
+                "cd",
+                "\u{ff43}\u{ff4f}\u{ff56}\u{ff45}\u{ff0d}\u{ff11}\u{ff12}\u{ff18}",
+                "\u{ff41}\u{ff4c}\u{ff50}\u{ff48}\u{ff41}"
+            ]
         );
         assert_eq!(
             search_terms("one two six ten red car cat dog fox rat"),

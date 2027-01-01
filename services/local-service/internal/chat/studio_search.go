@@ -93,14 +93,16 @@ func (s *Service) SearchStudio(ctx context.Context, input persistence.StudioQuer
 }
 
 func studioPassage(c persistence.StudioCandidate) string {
-	if c.MessageID != "" || (c.StudioTiming != nil && c.SegmentIndex != 0) {
+	if c.RankingTitle == "" {
 		// Titles compete separately. Repeating them on each turn would
 		// attribute title matches to unrelated messages.
 		return c.Excerpt
 	}
-	// Preserve the entire matched window even for older, unusually long titles.
-	title := []rune(c.Title)
-	return string(title[:min(232, len(title))]) + "\n" + c.Excerpt
+	if c.Excerpt == "" {
+		return c.RankingTitle
+	}
+	// Library and audio titles fit alongside their matched window.
+	return c.RankingTitle + "\n" + c.Excerpt
 }
 
 // An exact ID wins over a longer ID containing it. Rank full phrases before

@@ -95,10 +95,15 @@ mod tests {
     }
 
     #[test]
-    fn studio_planning_returns_only_normalized_search_terms() {
+    fn studio_planning_prioritizes_normalized_terms_over_width_variants() {
         assert_eq!(
-            studio_reply("Backup COVE-128 backup", &[]),
-            json!({"v":2,"terms":["cove-128","backup"]})
+            studio_reply("Backup COVE-128 backup", &[])["terms"],
+            json!([
+                "cove-128",
+                "backup",
+                "\u{ff43}\u{ff4f}\u{ff56}\u{ff45}\u{ff0d}\u{ff11}\u{ff12}\u{ff18}",
+                "\u{ff42}\u{ff41}\u{ff43}\u{ff4b}\u{ff55}\u{ff50}"
+            ])
         );
         assert_eq!(studio_reply("?!", &[]), json!({"v":2,"terms":[]}));
     }

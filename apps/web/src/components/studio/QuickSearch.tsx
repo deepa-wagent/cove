@@ -4,7 +4,7 @@ import {
 import { useState, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  highlight, icons, kinds, literalPattern, matches, sources, useHighlights, useRecordings, useStudioSearch,
+  forgetRecording, highlight, icons, kinds, literalPattern, matches, sources, useHighlights, useRecordings, useStudioSearch,
   type Filter, type Result,
 } from "@/components/search/search-sources";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
@@ -178,8 +178,7 @@ export default function QuickSearch({
           recording={recording}
           back={() => { setRecording(undefined); inputRef?.current?.focus(); }}
           deleted={() => {
-            void cache.resetQueries({ queryKey: ["studio-search"] });
-            void cache.resetQueries({ queryKey: ["studio-audio"] });
+            void forgetRecording(cache, recording.id);
             setRecording(current => current?.id === recording.id ? undefined : current);
           }}
         />
