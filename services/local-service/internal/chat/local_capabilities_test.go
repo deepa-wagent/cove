@@ -283,3 +283,61 @@ func TestTaskSamplingDoesNotChangeTemporaryChat(t *testing.T) {
 		t.Fatal("task changed chat sampling")
 	}
 }
+
+func TestStreamLocalTextIsIsolatedAndStopsOnWriteError(t *testing.T) {
+	ctx := t.Context()
+	store, err := persistence.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	selected := persistence.ActiveModelTarget{ProviderID: localmodels.ProviderID, ModelID: localmodels.Gemma3ID}
+	if err = store.UpdateSettings(ctx, persistence.Settings{
+		Theme: "system", Locale: "en", SystemPrompt: "Private instructions",
+		ActiveModelSet: []persistence.ActiveModelTarget{selected},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	profile := testProfile()
+	profile.ID, profile.Kind = localmodels.ProviderID, provider.KindLocal
+	upstream := &fakeProvider{}
+	service := NewServiceWithSettings(store, fakeProviderSource{profile: profile}, upstream, store)
+	if err := service.StreamLocalText(ctx, "remote", "test", nil); !errors.Is(err, ErrLocalOnly) || upstream.calls != 0 {
+		t.Fatal("accepted remote model")
+	}
+	stream := &fakeStream{events: []provider.Event{
+		{Type: provider.EventDelta, Delta: "One"},
+		{Type: provider.EventDelta, Delta: "Two", Reset: true},
+		{Type: provider.EventCompleted},
+	}}
+	upstream.stream = stream
+	var output string
+	err = service.StreamLocalText(ctx, localmodels.ChatID, "Question", func(text string, reset bool) error {
+		if reset {
+			output = ""
+		}
+		output += text
+		return nil
+	})
+	if err != nil || output != "Two" || !stream.closed {
+		t.Fatal("unexpected completion", err)
+	}
+	if messages := upstream.lastMessages(); len(messages) != 1 || messages[0].Content != "Question" || messages[0].Role != "user" {
+		t.Fatal("request inherited context")
+	}
+	settings, err := store.GetSettings(ctx)
+	if err != nil || len(settings.ActiveModelSet) != 1 || settings.ActiveModelSet[0] != selected {
+		t.Fatal("desktop generation changed the active model")
+	}
+	rows, err := service.ListConversations(ctx, false)
+	if err != nil || len(rows) != 0 {
+		t.Fatal("unexpected history")
+	}
+	failed := errors.New("client left")
+	stream = &fakeStream{events: []provider.Event{{Type: provider.EventDelta, Delta: "Partial"}}}
+	upstream.stream = stream
+	err = service.StreamLocalText(ctx, localmodels.ChatID, "Question", func(string, bool) error { return failed })
+	if !errors.Is(err, failed) || !stream.closed || service.localModelInUse(localmodels.ChatID) {
+		t.Fatal("write error did not release work", err)
+	}
+}

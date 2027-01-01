@@ -162,12 +162,19 @@ func TestPhoneAndTransientLocalWorkDoNotReserveDesktopSelection(t *testing.T) {
 	if !s.localModelInUse(localmodels.Gemma3ID) {
 		t.Fatal("transient model was not protected")
 	}
-	s.StopAppTask("", "")
+	s.StopAppTask("preview", "")
+	if !s.localModelInUse(localmodels.Gemma3ID) {
+		t.Fatal("stopping one app interrupted an unrelated exchange")
+	}
+	s.ShutdownTransient()
 	if err := <-result; err == nil || s.localModelInUse(localmodels.Gemma3ID) || !s.localModelInUse(localmodels.ChatID) {
 		t.Fatal("transient shutdown did not isolate phone work", err)
 	}
 	if _, err := s.BrowserTool(ctx, localmodels.ChatID, "Question"); !errors.Is(err, context.Canceled) {
 		t.Fatal("admitted a new transient request after shutdown", err)
+	}
+	if err := s.StreamLocalText(ctx, localmodels.ChatID, "Question", nil); !errors.Is(err, context.Canceled) {
+		t.Fatal("admitted desktop inference after shutdown", err)
 	}
 	if _, err := s.CancelGenerationBatch(ctx, phone.Batch.ID); err != nil || s.HasActiveGenerationBatch() {
 		t.Fatal("phone work did not settle", err)

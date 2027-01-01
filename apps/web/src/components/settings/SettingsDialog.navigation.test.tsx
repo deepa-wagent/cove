@@ -4,6 +4,9 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { SettingsDialog, SettingsDialogContent } from "./SettingsDialog";
+import { WorkspaceSettingsPanel } from "./WorkspaceSettingsPanel";
+import { defaultWorkspaceSettings } from "./settings-model";
+import { loadApplicationMessages } from "@/messages";
 import { LocalModelDiscoveryCard } from "./LocalModelDiscoveryCard";
 import { ProviderSettings } from "@/components/providers/ProviderSettings";
 import { localModelCatalog } from "@/lib/local-model-catalog";
@@ -65,6 +68,23 @@ test("search jumps to a setting without exposing form values or invoking the act
   expect(clear).not.toHaveBeenCalled();
   await user.click(screen.getByRole("tab", { name: "General" }));
   expect(screen.getByRole("textbox", { name: "Draft" })).toHaveProperty("value", "Unpublished draft");
+});
+
+test("localized settings search reaches both the language picker and desktop pairing", async () => {
+  const user = userEvent.setup();
+  const copy = await loadApplicationMessages("ja");
+  render(<SettingsDialogContent copy={copy}>
+    <section data-settings-section="general">
+      <WorkspaceSettingsPanel copy={copy} settings={defaultWorkspaceSettings} onSave={vi.fn()} />
+    </section>
+  </SettingsDialogContent>);
+  const search = screen.getByRole("combobox", { name: copy.searchSettings });
+  await user.type(search, copy.language + "{Enter}");
+  const picker = screen.getByRole("combobox", { name: copy.language });
+  await waitFor(() => expect(document.activeElement).toBe(picker));
+  await user.type(search, "desktop sdk{Enter}");
+  const heading = screen.getByRole("heading", { name: "Desktop apps" });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
 });
 
 test("a closing sidebar cannot return focus to the composer over Settings", async () => {

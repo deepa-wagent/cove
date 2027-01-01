@@ -245,7 +245,7 @@ func (s *Server) extensionStatus(w http.ResponseWriter, r *http.Request, _ local
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Cove could not read the selected model.")
 		return
 	}
-	models, err := s.extensionModelOptions()
+	models, err := s.localChatOptions()
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "local_models_unavailable", "Cove could not read the installed chat models.")
 		return
@@ -260,32 +260,6 @@ type extensionTurn struct {
 	State  persistence.GenerationBatchState `json:"state"`
 	Answer string                           `json:"answer,omitempty"`
 	Error  string                           `json:"error,omitempty"`
-}
-
-type extensionModelOption struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Vision bool   `json:"vision,omitempty"`
-}
-
-func (s *Server) extensionModelOptions() ([]extensionModelOption, error) {
-	service, ok := s.chat.(interface {
-		LocalModels() ([]localmodels.Status, error)
-	})
-	if !ok {
-		return nil, errors.New("local models are unavailable")
-	}
-	models, err := service.LocalModels()
-	if err != nil {
-		return nil, err
-	}
-	options := []extensionModelOption{}
-	for _, model := range models {
-		if model.State == "installed" && model.RuntimeReady && localmodels.IsChatModel(model.ID) {
-			options = append(options, extensionModelOption{ID: model.ID, Name: model.Name, Vision: model.ID == localmodels.InternVLID || model.ID == localmodels.SmolVLMID})
-		}
-	}
-	return options, nil
 }
 
 func (s *Server) extensionSubmit(w http.ResponseWriter, r *http.Request, grant localsecurity.ExtensionGrant) {
@@ -331,12 +305,12 @@ func (s *Server) extensionSubmit(w http.ResponseWriter, r *http.Request, grant l
 			return
 		}
 	} else {
-		models, modelErr := s.extensionModelOptions()
+		models, modelErr := s.localChatOptions()
 		if modelErr != nil {
 			writeError(w, http.StatusServiceUnavailable, "local_models_unavailable", "Cove could not read the installed chat models.")
 			return
 		}
-		if !slices.ContainsFunc(models, func(option extensionModelOption) bool { return option.ID == input.ModelID }) {
+		if !slices.ContainsFunc(models, func(option localChatOption) bool { return option.ID == input.ModelID }) {
 			writeError(w, http.StatusConflict, "local_model_required", "Choose a chat model currently installed in Cove.")
 			return
 		}

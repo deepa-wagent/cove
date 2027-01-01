@@ -231,6 +231,17 @@ func (service *Service) SearchAbove(ctx context.Context, ids []string, query str
 // SearchRanked keeps the embedding cutoff and original scores. A failed
 // optional reranker leaves the original order intact, except on cancellation.
 func (service *Service) SearchRanked(ctx context.Context, ids []string, query string, minimum float64, rerank bool) (Results, error) {
+	return service.searchRanked(ctx, ids, query, searchOptions{minimum: minimum, rerank: rerank, distinctSections: true})
+}
+
+type searchOptions struct {
+	minimum          float64
+	rerank           bool
+	distinctSections bool
+}
+
+func (service *Service) searchRanked(ctx context.Context, ids []string, query string, options searchOptions) (Results, error) {
+	minimum := options.minimum
 	started := time.Now()
 	result := Results{Hits: []Hit{}, ModelSHA256: service.ModelHash(), IndexVersion: IndexVersion}
 	err := service.Exclusive(ctx, func() error {
@@ -292,7 +303,7 @@ func (service *Service) SearchRanked(ctx context.Context, ids []string, query st
 			rankedChunks = append(rankedChunks, ranked{chunk, score})
 		}
 		sort.SliceStable(rankedChunks, func(i, j int) bool { return rankedChunks[i].score > rankedChunks[j].score })
-		if rerank {
+		if options.rerank {
 			var texts []string
 			for _, item := range rankedChunks {
 				if len(texts) == 20 || item.score < minimum {
@@ -325,17 +336,20 @@ func (service *Service) SearchRanked(ctx context.Context, ids []string, query st
 			if item.score < minimum || len(result.Hits) == 5 {
 				break
 			}
-			novel := false
-			for _, section := range item.chunk.Sections {
-				if !covered[item.chunk.DocumentID+":"+section] {
-					novel = true
+			// Library attachments expand to full sections. A desktop search
+			// returns only each chunk's text, so several hits can share a page.
+			if options.distinctSections {
+				novel := false
+				for _, section := range item.chunk.Sections {
+					key := item.chunk.DocumentID + ":" + section
+					if !covered[key] {
+						novel = true
+						covered[key] = true
+					}
 				}
-			}
-			if !novel {
-				continue
-			}
-			for _, section := range item.chunk.Sections {
-				covered[item.chunk.DocumentID+":"+section] = true
+				if !novel {
+					continue
+				}
 			}
 
 			source := service.selectSections(sources[item.chunk.DocumentID], []persistence.LocalChunk{item.chunk})

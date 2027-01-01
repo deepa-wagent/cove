@@ -24,6 +24,7 @@ function settingDestinations(copy: ApplicationCopy): SettingDestination[] {
     { section: "general", label: copy.chatAppearance, terms: "reading width narrow standard wide answer font size response text small medium large sans serif mono my messages bubbles tinted mint neutral visual replies follow up follow-up suggestions predict with the chat model predictions next prompt background plain mist dots motion animations", anchor: "chat-appearance" },
     { section: "general", label: copy.modelParameters, terms: "temperature top p tokens max defaults", anchor: "parameters" },
     { section: "general", label: copy.chromeExtension, terms: "browser pair pairing code revoke access", anchor: "chrome" },
+    { section: "general", label: "Desktop apps", terms: "mac native swift sdk pair pairing code revoke access", anchor: "desktop-apps" },
     { section: "provider", label: copy.settingsProviders, terms: "connection endpoint model account test local server ollama lm studio llama.cpp gguf" },
     { section: "local-models", label: copy.settingsModels, terms: "install discover download offline memory ram image documents" },
     { section: "speech", label: copy.settingsSpeech, terms: "tts text to speech text-to-speech audio volume speed preview stability similarity style speaker boost voice id local cloud provider api key elevenlabs eleven labs anytospeech any to speech fish audio fish.audio fishaudio automatic auto read streaming continue across chats voice library presets favorites recent usage diagnostics permissions latency" },

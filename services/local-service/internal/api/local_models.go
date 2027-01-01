@@ -14,6 +14,32 @@ import (
 	"github.com/tokenfunplus/cove/services/local-service/internal/retrieval"
 )
 
+type localChatOption struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Vision bool   `json:"vision,omitempty"`
+}
+
+func (s *Server) localChatOptions() ([]localChatOption, error) {
+	service, ok := s.chat.(interface {
+		LocalModels() ([]localmodels.Status, error)
+	})
+	if !ok {
+		return nil, errors.New("local models are unavailable")
+	}
+	models, err := service.LocalModels()
+	if err != nil {
+		return nil, err
+	}
+	options := []localChatOption{}
+	for _, model := range models {
+		if model.State == "installed" && model.RuntimeReady && localmodels.IsChatModel(model.ID) {
+			options = append(options, localChatOption{ID: model.ID, Name: model.Name, Vision: model.ID == localmodels.InternVLID || model.ID == localmodels.SmolVLMID})
+		}
+	}
+	return options, nil
+}
+
 type projectLocalChat interface {
 	ListProjectDocuments(context.Context, string) ([]persistence.LocalDocument, error)
 	ReindexProjectDocumentWithModel(context.Context, string, string, string) error

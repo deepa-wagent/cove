@@ -192,7 +192,11 @@ export function SettingsDialogContent({
       const target = anchor && root.querySelector<HTMLElement>(`[data-setting="${anchor}"]`);
       if (target) {
         target.focus({ preventScroll: true });
-        target.scrollIntoView?.({ block: "center" });
+        // Center the match within the sections pane. Scrolling its ancestors
+        // can move the dialog header and search field off screen.
+        const rect = target.getBoundingClientRect();
+        const center = root.getBoundingClientRect().top + root.clientHeight / 2;
+        root.scrollTop += rect.top + rect.height / 2 - center;
       } else {
         root.scrollTop = 0;
         focusTab(section);

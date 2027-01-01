@@ -75,6 +75,7 @@ type Server struct {
 	downloadNetwork        *downloadnetwork.Service
 	intentUpdates          *intentupdate.Service
 	security               *localsecurity.Manager
+	desktopAccess          *localsecurity.DesktopAccess
 	extensionAccess        *localsecurity.ExtensionAccess
 	controlToken           string
 	shutdown               func()
@@ -138,13 +139,14 @@ func NewServer(config Config) *Server {
 	if phoneChat != nil && config.BrowserApps != nil && !config.BrowserAppsUnavailable {
 		phoneChat.SetSuggestionApps(config.BrowserApps)
 	}
-	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, intentUpdates: config.IntentUpdates, security: security, extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
+	return &Server{privacy: config.Privacy, clearKeyCache: config.ClearKeyCache, phones: phone.New(phoneChat, config.BrowserApps), browserAppsUnavailable: config.BrowserAppsUnavailable, browserAppsRuntime: config.BrowserApps, apps: apps, appStore: appStore, catalog: config.AppCatalog, searchService: config.SearchService, downloadNetwork: config.DownloadNetwork, intentUpdates: config.IntentUpdates, security: security, desktopAccess: localsecurity.NewDesktopAccess(config.Clock), extensionAccess: localsecurity.NewExtensionAccess(config.Clock).WithStorage(config.ExtensionGrants, config.ExtensionPort), controlToken: config.ControlToken, shutdown: shutdown, settings: settings, chat: chatService, providerSetup: config.ProviderSetup, nearAIProxy: config.NearAIProxy, nvidiaNRASProxy: nvidiaNRASProxy}
 }
 
 func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	browserSession := server.security.RequireBrowserSession(server.writeSecurityError)
 	server.extensionSettingsRoutes(mux, browserSession)
+	server.desktopSettingsRoutes(mux, browserSession)
 	mux.Handle("POST /api/chrome-extension/task", browserSession(http.HandlerFunc(server.claimExtensionTask)))
 	server.miniAppRoutes(mux, browserSession)
 	server.browserAppRoutes(mux, browserSession)
@@ -291,6 +293,7 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", server.shell)
 	root := http.NewServeMux()
 	root.Handle(extensionPrefix, server.extensionHandler())
+	root.Handle(desktopPrefix, server.desktopHandler())
 	root.Handle("/", server.security.RequireBrowserMutations(server.writeSecurityError)(mux))
 	return localsecurity.RequireLoopbackHost(server.writeSecurityError)(root)
 }

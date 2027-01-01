@@ -494,6 +494,8 @@ try {
   const settings = await api("/api/settings");
   await api("/api/settings", "PATCH", {
     ...settings,
+    // Browser scenarios target English labels regardless of the host language.
+    locale: "en",
     active_model_set: (visualReplies ? ["claude-sonnet-4-5"] : (taskChat || renderSingle || speechPlayback || predictions || process.env.COVE_BROWSER_SCENARIO === "long-history-single") ? ["model-one"] : ["model-one", "model-two"]).map((model_id) => ({
       provider_id: profile.id,
       model_id,
