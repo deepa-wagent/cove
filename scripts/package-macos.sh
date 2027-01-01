@@ -78,6 +78,8 @@ if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
 fi
 
 require_command pnpm
+require_command make
+require_command cargo
 require_command file
 require_command plutil
 require_command xcrun
@@ -143,7 +145,9 @@ cove_dmg_checksum="$cove_dmg.sha256"
 (
   cd "$cove_root"
   pnpm run build:web
+  MACOSX_DEPLOYMENT_TARGET="$cove_minimum" make build-search
 )
+cp "$cove_root/.artifacts/cove-search" "$cove_app/Contents/Resources/cove-search"
 xcrun swiftc -target "arm64-apple-macos$cove_minimum" -O "$cove_root/apps/macos/Reader.swift" -o "$cove_app/Contents/Resources/cove-reader"
 xcrun swiftc -parse-as-library -target "arm64-apple-macos$cove_minimum" -O "$cove_root/scripts/native/word-timing.swift" -o "$cove_app/Contents/Resources/cove-word-timing"
 MACOSX_DEPLOYMENT_TARGET="$cove_minimum" \
@@ -207,7 +211,7 @@ cp "$cove_root/.artifacts/speech/cove-speech-worker" "$cove_root/.artifacts/spee
 cp "$cove_root/.artifacts/speech/kitten/cove-speech-worker" "$cove_root/.artifacts/speech/kitten/"*.dylib "$cove_app/Contents/Resources/speech/kitten/"
 cp -R "$cove_root/.artifacts/speech/source/." "$cove_app/Contents/Resources/speech/source/"
 cp "$cove_root/.artifacts/speech/"*.txt "$cove_app/Contents/Resources/speech/"
-node "$cove_root/scripts/collect-licenses.mjs" --include-go --include-pixel --include-mili --output "$cove_app/Contents/Resources/THIRD_PARTY_LICENSES.txt"
+node "$cove_root/scripts/collect-licenses.mjs" --include-go --include-pixel --include-mili --include-search --output "$cove_app/Contents/Resources/THIRD_PARTY_LICENSES.txt"
 if [ "$cove_insecure_file_secret_store" = "1" ]; then
   plutil -insert CoveInsecureFileSecretStore -bool true "$cove_app/Contents/Info.plist"
 fi
@@ -228,6 +232,7 @@ writeFileSync(output, JSON.stringify({ url: endpoint.href, public_key }) + "\n")
 JS
 fi
 test -x "$cove_app/Contents/Resources/cove-local-service" || fail "Local Service executable is missing"
+test -x "$cove_app/Contents/Resources/cove-search" || fail "Search worker executable is missing"
 test -d "$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle" || fail "Cove app resource bundle is missing"
 test -f "$cove_app/Contents/Info.plist" || fail "Cove app Info.plist is missing"
 assert_arm64 "$cove_app/Contents/MacOS/coveapp"
@@ -242,6 +247,8 @@ assert_deployment_target "$cove_app/Contents/MacOS/Cove"
 assert_deployment_target "$cove_app/Contents/Resources/cove-local-service"
 assert_arm64 "$cove_app/Contents/Resources/cove-reader"
 assert_deployment_target "$cove_app/Contents/Resources/cove-reader"
+assert_arm64 "$cove_app/Contents/Resources/cove-search"
+assert_deployment_target "$cove_app/Contents/Resources/cove-search"
 assert_arm64 "$cove_app/Contents/Resources/cove-word-timing"
 assert_deployment_target "$cove_app/Contents/Resources/cove-word-timing"
 assert_plist_value CFBundleIdentifier io.github.tokenfunplus.cove
@@ -264,6 +271,7 @@ else
   find "$cove_app/Contents/Resources/inference" -type f ! -name LICENSE -exec codesign --force --sign - --timestamp=none {} \;
   find "$cove_app/Contents/Resources/speech" -type f \( -name "*.dylib" -o -name cove-speech-worker -o -name cove-processing-worker -o -name cove-pixel-worker -o -name cove-mili-worker -o -name pocket-tts \) -exec codesign --force --sign - --timestamp=none {} \;
   codesign --force --sign - --timestamp=none "$cove_app/Contents/Resources/cove-reader"
+  codesign --force --sign - --timestamp=none "$cove_app/Contents/Resources/cove-search"
   codesign --force --sign - --timestamp=none "$cove_app/Contents/Resources/cove-word-timing"
   codesign --force --sign - --timestamp=none \
     --identifier io.github.tokenfunplus.cove.local-service \

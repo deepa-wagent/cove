@@ -51,9 +51,9 @@ if (process.argv.includes("--include-go")) {
   sections.push(`Go standard library\n\n${goLicense}`);
 }
 
-for (const worker of ["pixel", "mili"]) {
+for (const worker of ["pixel", "mili", "search"]) {
   if (!process.argv.includes(`--include-${worker}`)) continue;
-  const manifest = path.join(root, `scripts/native/${worker}-worker/Cargo.toml`);
+  const manifest = path.join(root, worker === "search" ? "engines/cove-search/Cargo.toml" : `scripts/native/${worker}-worker/Cargo.toml`);
   const metadata = JSON.parse(command("cargo", ["metadata", "--locked", "--offline", "--format-version", "1",
     "--filter-platform", "aarch64-apple-darwin", "--manifest-path", manifest]));
   for (const pkg of metadata.packages.filter(pkg => pkg.source)) {

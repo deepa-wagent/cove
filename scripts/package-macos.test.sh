@@ -121,6 +121,7 @@ test ! -f "$cove_kit/mini-app-v1.schema.json"
 test ! -f "$cove_kit/examples/japanese-review-book.coveapp"
 test ! -f "$cove_kit/examples/reading-inbox.coveapp"
 test -x "$cove_app/Contents/Resources/cove-local-service"
+test -x "$cove_app/Contents/Resources/cove-search"
 test -x "$cove_app/Contents/Resources/cove-word-timing"
 # SwiftPM can emit a flat bundle or use the macOS resource directory.
 cove_icons="$cove_app/Contents/Resources/CoveLauncher_CoveLauncherApp.bundle"
@@ -135,6 +136,7 @@ test -f "$cove_dmg.sha256"
 
 test "$(file -b "$cove_app/Contents/MacOS/Cove")" = "Mach-O 64-bit executable arm64"
 test "$(file -b "$cove_app/Contents/Resources/cove-local-service")" = "Mach-O 64-bit executable arm64"
+test "$(file -b "$cove_app/Contents/Resources/cove-search")" = "Mach-O 64-bit executable arm64"
 test "$(file -b "$cove_app/Contents/Resources/cove-word-timing")" = "Mach-O 64-bit executable arm64"
 test "$(plutil -extract CFBundleIdentifier raw -o - "$cove_app/Contents/Info.plist")" = "io.github.tokenfunplus.cove"
 test "$(plutil -extract CFBundlePackageType raw -o - "$cove_app/Contents/Info.plist")" = "APPL"
@@ -148,6 +150,17 @@ test -x "$cove_app/Contents/Resources/speech/cove-mili-worker"
 codesign --verify --strict "$cove_app/Contents/Resources/speech/cove-mili-worker"
 grep -q 'mili-web@' "$cove_app/Contents/Resources/THIRD_PARTY_LICENSES.txt"
 codesign --verify --strict "$cove_app/Contents/Resources/cove-local-service"
+codesign --verify --strict "$cove_app/Contents/Resources/cove-search"
+node --input-type=module - "$cove_app/Contents/Resources/cove-search" <<'JS'
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+const input = JSON.stringify({ v: 1, q: "COVE-128", chunks: ["COVE-1280", "COVE-128"] });
+const reply = JSON.parse(execFileSync(process.argv[2], { input, env: {}, timeout: 5000, encoding: "utf8" }));
+assert.equal(reply.v, 1);
+assert.deepEqual(reply.order, [1, 0]);
+assert.ok(reply.lexical.includes(1));
+assert.deepEqual(reply.exact, [1]);
+JS
 codesign --verify --strict "$cove_app/Contents/Resources/cove-word-timing"
 codesign --verify --deep --strict "$cove_app"
 codesign --display --verbose=4 "$cove_app" 2>&1 | grep -q '^Signature=adhoc$'
