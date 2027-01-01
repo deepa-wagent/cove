@@ -50,7 +50,7 @@ Requires an Apple Silicon Mac running macOS 13 or later.
 
 Provider Profiles describe connections; model targets belong to the Active Model Set. Initial setup adds the chosen target only when no targets are selected. Saving Provider edits leaves an existing set unchanged; change its targets through the workspace's model controls.
 
-Check the release page for Apple signing and notarization status. [Release notes and checksums](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.32) accompany the download. Existing history, file attachments, and settings are retained when upgrading. The interface is English and supports Unicode messages, titles, and prompts.
+Check the release page for Apple signing and notarization status. [Release notes and checksums](https://github.com/tokenfunplus/cove/releases/tag/v0.1.0-beta.32) accompany the download. Existing history, file attachments, and settings are retained when upgrading. In **Settings → General → Language**, choose English, Simplified Chinese or Japanese, or follow the system language. Messages, titles and prompts support Unicode.
 
 See the [user guide](docs/user-guide.md) for file chat, Focus mode, and timeline bookmarks, or the [configuration reference](docs/configuration.md) for Provider and generation settings.
 

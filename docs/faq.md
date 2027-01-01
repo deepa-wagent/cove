@@ -71,7 +71,7 @@ Download the current package from [GitHub Releases](https://github.com/tokenfunp
 
 ## Can I change the interface language?
 
-The interface currently uses English. Messages, prompts, and conversation titles support Unicode, including non-English content. Legacy locale fields do not enable translated UI.
+In **Settings → General → Language**, choose English, Simplified Chinese or Japanese, or follow the system language. Messages, prompts, and conversation titles support Unicode, including non-English content.
 
 ## Where can I get help?
 

@@ -56,7 +56,8 @@ Use `alpha.N`, `beta.N`, and `rc.N` suffixes for test releases, then the plain v
    Update the README's release link and package filename, and add matching notes under `docs/releases/`.
 3. Run checks, tests, and package acceptance. Review dependency advisories and bundled notices.
 4. Push a matching `v<version>` tag when authorized to publish artifacts.
-5. Review the draft GitHub Release, signing mode, checksum, notes, and `update.json` before publication.
+5. Start the GitHub release notes with the backup and rollback guidance and link to the tagged upgrade instructions in `docs/releases/`.
+6. Review the draft GitHub Release, signing mode, checksum, notes, and `update.json` before publication.
 
 Tags must match `CoveReleaseVersion`. Manual builds do not create a release.
 New prerelease tags produce prerelease drafts and are excluded from GitHub's latest stable release.
