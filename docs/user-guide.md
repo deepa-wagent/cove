@@ -2,21 +2,21 @@
 
 For continuous multi-model discussions, see [Debate mode](debate.md).
 
-Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. The interface is English. Messages, titles, and prompts support Unicode content.
+Cove is a local-first AI chat application for Apple Silicon Macs running macOS 13 or later. Its menu-bar Launcher starts a Local Service and opens the Chat Surface in your browser or the Quick Panel. Messages, titles, and prompts support Unicode content.
 
-This guide covers [Beta 31](releases/0.1.0-beta.31.md). For Beta 30, see the [previous guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.30/docs/user-guide.md).
+This guide covers [Beta 32](releases/0.1.0-beta.32.md). For Beta 31, see the [previous guide](https://github.com/tokenfunplus/cove/blob/v0.1.0-beta.31/docs/user-guide.md).
 
-## New in Beta 31
+## New in Beta 32
 
-- Use **Settings → Speech** to choose a local voice or connect Fish Audio, ElevenLabs or AnyToSpeech. Save voice presets, assign voices to Debate seats and export readings as WAV, MP3 or M4A. [Cloud reading](local-speech.md#cloud-voices) sends text to the selected provider and may incur charges.
-- In [Ask Cove 0.15.0 for Chrome](chrome-extension.md#reading-aloud), choose a voice and confirm each cloud reading. The toolbar speaker stays local.
-- Open separate chats or run tasks in different Mini App copies at the same time. Requests that share a managed local inference runtime take turns.
-- Open **On this Mac → Discover** to filter by memory and download size. Update Cove Intent for local draft suggestions in nine languages.
-- In Settings, press Command-K or Control-K to find a section.
+- Open **Search** in the sidebar to find chats, saved answers, memories, canvases and saved transcripts in English, Chinese and Japanese. Preview a result or jump to the matching passage.
+- Search documents and Project materials by meaning or combine keywords with semantic ranking. Optional approximate search can speed up larger indexes, but it can miss matches.
+- Install Mili TTS in **Discover** to read Chinese and English text aloud locally.
+- Choose the chat interface language and optionally enable model predictions for follow-up questions.
+- Pair a trusted native app in **Settings → General → Desktop apps** to use local text generation while Cove is running. Revoke access from the same screen.
 
 ## Install and upgrade
 
-**Back up every data directory before opening Beta 31.** Beta 31 keeps schema 38 from Betas 29 and 30 and makes a local backup of an existing installation on first launch. The upgrade from Beta 27 or 28 moves the database from schema 37 to 38 for shared memories and local tasks. Beta 28 and earlier cannot open the upgraded database.
+**Back up every data directory before opening Beta 32.** Beta 32 upgrades the database from schema 38 to 41. Beta 31 and earlier cannot open the upgraded database. To go back, restore a compatible backup.
 
 1. Quit Cove. Quitting the Mac app leaves separately started services running. Run `make stop-local` in **every checkout** where you used `make start-local`. Each checkout stops only its own service. Stop any manually launched services too.
 2. Confirm in Activity Monitor that all relevant `cove-local-service` processes have exited before copying or restoring data. If a stop fails, wait for exit and retry before proceeding.
@@ -689,7 +689,7 @@ Deleting a conversation or clearing history removes its saved attachment records
 
 Start with the [FAQ and troubleshooting guide](faq.md) for installation, Keychain access, unavailable models, and Local Service recovery.
 
-Read the [beta release notes](releases/0.1.0-beta.31.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
+Read the [beta release notes](releases/0.1.0-beta.32.md), use [GitHub Issues](https://github.com/tokenfunplus/cove/issues) for reproducible problems, or join the [Cove Discord community](https://discord.gg/7jdddhG8ZG) for setup discussion. Include the app and macOS versions in bug reports, and remove credentials, launch URLs, and private content from diagnostics.
 
 ## Let a model search the web
 

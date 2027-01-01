@@ -5,7 +5,7 @@ Cove installs that folder or a ZIP-based `.coveapp`, runs your UI in a sandbox,
 and keeps one SQLite database per copy. The App owns its layout, interaction and
 business rules. No Cove source changes or application server are needed.
 
-Cove 0.1.0-beta.31 ships SDK 1.26. Mini Apps can receive reviewed browser text
+Cove 0.1.0-beta.32 ships SDK 1.26. Mini Apps can receive reviewed browser text
 from a compatible Ask Cove extension and declare the requests they can help
 with in Chat. See [the surface design guide](#choose-the-task-for-each-surface)
 for the page, panel and Chat card workflow. This guide also covers optional
@@ -135,7 +135,7 @@ share it with a new panel.
 
 ### Live panels under a Chat answer
 
-The Beta 31 author kit (SDK 1.26) includes live Chat panels,
+The Beta 32 author kit (SDK 1.26) includes live Chat panels,
 selection sharing and reviewed edits. Use the kit for your installed Cove
 release. For older hosts that reject `views.chat`, provide a separate
 package without that field.
