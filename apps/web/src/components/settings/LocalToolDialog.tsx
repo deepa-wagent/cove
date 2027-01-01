@@ -3,6 +3,7 @@ import type { LocalToolInput, LocalToolPoint, LocalToolResult } from "@cove/api-
 import type { BrowserApp } from "@/api/browser-apps";
 import { useLocalModels, useWordTimingLocales } from "@/api/hooks/useLocalModels";
 import { runLocalTool } from "@/api/local-models";
+import { saveRecording } from "@/api/studio-audio";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogOverlay } from "@/components/ui/dialog";
@@ -13,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { localFileTools } from "@/lib/local-file-tools";
 import { localTools, mediaInput, methods, parseLocalTool, tableCSV, type LocalToolMethod, type LocalToolRequest } from "@/lib/local-tools";
 import { readFileBase64 } from "@/lib/read-file-base64";
+import { audioTypes, recordingSegments } from "@/lib/studio-audio";
 import { LocalModelControl } from "./LocalModelControl";
 import { AudioPreview, LocalToolResults } from "./LocalToolResults";
 
@@ -36,8 +38,7 @@ function timingChoices(locales: string[]) {
 // Only host-defined MIME types can appear in a picked file's preview URL.
 const previewTypes = new Map([
   ["png", "image/png"], ["jpg", "image/jpeg"], ["jpeg", "image/jpeg"],
-  ["wav", "audio/wav"], ["m4a", "audio/mp4"], ["mp3", "audio/mpeg"],
-  ["aac", "audio/aac"], ["aiff", "audio/aiff"], ["caf", "audio/x-caf"], ["flac", "audio/flac"],
+  ...audioTypes,
 ]);
 
 export function LocalToolDialog(props: Props) {
@@ -68,6 +69,7 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
   const supplied = request?.image ?? request?.audio;
   const [preview, setPreview] = useState(supplied ?? source);
   const [file, setFile] = useState<LocalToolInput["file"]>();
+  const [audioName, setAudioName] = useState("cleaned.wav");
   const [page, setPage] = useState("1");
   const [pageReady, setPageReady] = useState(false);
   const [points,setPoints] = useState<LocalToolPoint[]>(request?.points ?? []);
@@ -82,11 +84,13 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
   const [match,setMatch] = useState<number>();
   const [running,setRunning] = useState(false);
   const [sharing,setSharing] = useState(false);
+  const [saving,setSaving] = useState(false);
+  const [saved,setSaved] = useState(false);
   const player = useRef<HTMLAudioElement>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
 
-  const busy = running || sharing;
+  const busy = running || sharing || saving;
   const pdf = file?.name === "input.pdf";
   const validPage = Number.isInteger(+page) && +page >= 1 && +page <= 50;
   useEffect(() => {
@@ -123,6 +127,7 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
 
   function clear() {
     setResult(undefined);
+    setSaved(false);
     setMatch(undefined);
     setError("");
   }
@@ -155,6 +160,7 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
       const data = await readFileBase64(input,signal);
       if (signal.aborted) return;
       setFile({name:"input." + ext, data});
+      if (!app && method === "local.segments") setAudioName(input.name);
       setPoints(request?.points ?? []);
       setExclude(false);
       const mime = previewTypes.get(ext);
@@ -214,6 +220,26 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
     result?.ranking?.map(item => passages[item.index]).join("\n\n") ??
     (timed ? lines?.join("").trim() : lines?.join("\n"));
   const missingWords = timed && !result?.segments?.every(segment => segment.text?.trim());
+  const canSave = !app && method === "local.segments" && transcribe && result?.segments?.some(segment => segment.text?.trim());
+
+  async function saveAudio() {
+    if (!canSave || !result?.segments || missingWords || saved || active.current) return;
+    const job = new AbortController();
+    active.current = job;
+    setSaving(true);
+    setError("");
+    try {
+      const { data } = file ?? mediaInput(preview, true);
+      await saveRecording({ file: { name: audioName, data }, segments: recordingSegments(result.segments, timed) }, job.signal);
+      if (!job.signal.aborted) setSaved(true);
+    } catch (cause) {
+      if (!job.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not save the recording.");
+    } finally {
+      active.current = null;
+      setSaving(false);
+    }
+  }
+
   const nextSteps = methods.filter(m => m !== method && m !== "local.rerank" && isAudio(m) === audio);
   return <>
     <header className="flex items-start justify-between gap-3">
@@ -291,7 +317,7 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
       {running ? <Button variant="outline" onClick={() => active.current?.abort()}>Stop processing</Button> :
         <Button onClick={run} disabled={!ready || busy}>{result ? "Run again" : "Run locally"}</Button>}
       {result && <>
-        <LocalToolResults result={result} update={setResult} passages={passages} match={match} busy={busy} timed={timed}
+        <LocalToolResults result={result} update={value => { setResult(value); setSaved(false); }} passages={passages} match={match} busy={busy} timed={timed}
           seek={time => {
             if (player.current) {
               player.current.currentTime = time;
@@ -299,12 +325,22 @@ function ToolStep({method, app, source, next, onClose, onUseText}: Props & {
             }
           }}/>
         {missingWords && !!result.segments?.length &&
-          <p role="alert">Fill in the missing word before sharing the transcript.</p>}
+          <p role="alert">Fill in the missing word before {app ? "sharing" : "saving"} the transcript.</p>}
         {app ? <Button disabled={busy || missingWords} onClick={share}>Share result with {app.copy.name}</Button> : <>
           {result.dataUrl && <FrontSelect label="Use result in" placeholder="Choose the next step" value=""
             options={nextSteps.map(value => ({value,label:localTools[value].title}))}
             onValueChange={m => next(m as LocalToolMethod,result.dataUrl)} />}
-          {draft && onUseText && <Button variant="outline" onClick={() => {if (onUseText(draft)) onClose();}}>Add to draft</Button>}
+          {canSave && (saved ? <p role="status">Saved on this Mac. Open Studio search and choose Audio to listen or delete.</p> :
+            <div className="grid min-w-0 gap-2">
+              <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                Saving keeps {audioName} and the reviewed transcript on this Mac for Studio search.
+                {timed && " Words are grouped into short, timed passages."}
+              </p>
+              <Button variant="outline" disabled={busy || missingWords} onClick={saveAudio}>
+                {saving ? "Saving…" : "Save recording and transcript"}
+              </Button>
+            </div>)}
+          {draft && onUseText && <Button variant="outline" disabled={busy} onClick={() => {if (onUseText(draft)) onClose();}}>Add to draft</Button>}
         </>}
       </>}
       {error && <p role="alert" className="text-destructive">{error}</p>}

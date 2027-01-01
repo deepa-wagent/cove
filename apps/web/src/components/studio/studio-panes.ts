@@ -14,7 +14,7 @@ export const panes = [
 
 export const paneDescriptions: Record<StudioPane, string> = {
   recent: "Pick up a draft, saved item or conversation.",
-  search: "Find a chat, project or action.",
+  search: "Find chats, recordings, memories, canvases, projects and actions.",
   canvas: "Review a draft or reopen one of its last 12 saves.",
   memory: "Choose what goes into your next prompt.",
   arena: "Compare answers before seeing model names.",

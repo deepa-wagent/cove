@@ -88,6 +88,14 @@ Cove's namespace is `io.github.tokenfunplus.cove`; earlier TBD data and Keychain
 
 Installing BGE or Qwen contacts Hugging Face and its download infrastructure for pinned weights. Document contents and queries are not part of these downloads. After installation, embedding inference, local search, and the managed `On this Mac` chat Provider run on your Mac without a Provider Key or remote inference request.
 
+Document hybrid search sends the query and eligible passage text through private pipes to a bundled process on this Mac. It receives no Provider Keys or original files and creates no additional persistent index.
+
+Studio search uses local full-text indexes in the same SQLite database as the originals. They cover chat titles and saved message bodies, current canvases, unpaused personal and project memories, and saved audio filenames and transcript passages. The search worker receives the query and bounded candidate text from the selected scope. No Provider receives a search request. Earlier Canvas versions, chat-only memories, unsent drafts, separate reasoning and Temporary chat stay out of Studio search. Clearing chat data removes chat results and saved audio. Independent canvases and shared memories remain. Existing backups retain their own copies.
+
+**Save recording and transcript** in the standalone Find speech tool saves the audio file, filename and timed text in your local database. Personal recordings are searchable across projects. Opening a match loads the recording for local playback. Delete it from its timeline or use **Clear chat data**. These actions leave source files, earlier backups and any text you copied to chats intact.
+
+Approximate vector search uses a separate, disposable INT8 graph alongside the original vectors. The worker receives vectors and graphs on this Mac. Its search process exits after 15 seconds of inactivity. Deleting a document or clearing its index also removes its graph.
+
 Library originals and versioned vector indexes are stored in the local SQLite database without additional encryption; weights are separate files under the local data directory. Search covers only the documents you explicitly select. Choosing results for chat creates snapshots of their original line/page sections. A remote chat Provider receives those selected sections through its normal transport. Local processing does not change the destination of a separately selected remote Provider.
 
 Deleting a library document removes its original, vectors, and pending result tokens. Saved conversation snapshots remain until those conversations are removed. Removing the embedding model deletes indexes but keeps library originals. Clearing chat data removes the library and conversation snapshots while retaining installed model weights. Source citations navigate to saved original sections and do not certify the model's claims.

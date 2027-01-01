@@ -2,7 +2,7 @@ import { useStudio } from "../studio/StudioContext";
 import { TextLink } from "@/components/ui/text-link";
 import { Button } from "@/components/ui/button";
 import { navigateWorkspace } from "@/lib/workspace-navigation";
-import { FolderClosed, LayoutGrid, GalleryVerticalEnd } from "lucide-react";
+import { FolderClosed, LayoutGrid, GalleryVerticalEnd, Search } from "lucide-react";
 import { workspaceStyles } from "@/styles/workspace";
 import { cn } from "@/lib/utils";
 import { CoveMark } from "@/components/ui/CoveMark";
@@ -71,6 +71,19 @@ export function WorkspaceSidebar({ workspace, revealHidden }: Props) {
         paging={workspace.sidebarPaging}
         navigation={
           <nav aria-label="Workspace" className={workspaceStyles.workspaceNavigation}>
+            {studio?.openSearchPage && (
+              <Button asChild variant="ghost" className={workspaceStyles.projectNavigation}>
+                <TextLink href="/search" title="Cove Search" aria-label="Cove Search"
+                  onClick={(event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    studio.openSearchPage?.();
+                  }}>
+                  <Search aria-hidden="true" />
+                  <span>Search</span>
+                </TextLink>
+              </Button>
+            )}
             <Button
               variant="ghost"
               type="button"

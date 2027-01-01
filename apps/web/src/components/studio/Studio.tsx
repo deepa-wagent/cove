@@ -2,11 +2,12 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ContextType,
 import { useCommittedEvent } from "@/hooks/use-committed-event";
 import { X } from "lucide-react";
 import type { ChatWorkspace } from "@/hooks/workspace/use-chat-workspace";
-import { useWorkspaceActive } from "@/lib/workspace-active";
+import { useWorkspaceActive, WorkspaceActiveContext } from "@/lib/workspace-active";
+import { navigateWorkspace } from "@/lib/workspace-navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogOverlay, DialogTitle } from "@/components/ui/dialog";
 import { useAppWorkspace } from "@/components/browserapps/AppWorkspaceContext";
-import { ActiveChat, StudioContext, type StudioOptions, type StudioPane } from "./StudioContext";
+import { ActiveChat, StudioContext, type SearchStart, type StudioOptions, type StudioPane } from "./StudioContext";
 import { useArenaState, ArenaContext } from "./ArenaState";
 import { lazyPanel } from "@/components/ui/lazy-panel";
 import type { EditorState, OpenCanvas } from "./LibraryPanel";
@@ -26,12 +27,15 @@ const Insights = lazy(() => import("./Insights").then((m) => ({ default: m.Insig
 const Ranking = lazy(() => import("./Arena").then(m => ({default: m.Ranking})));
 const RecentWork = lazyPanel("recent work", async () => (await import("./RecentWork")).RecentWork);
 const QuickSearch = lazy(() => import("./QuickSearch"));
+const SearchPage = lazyPanel("Cove Search", async () => (await import("@/pages/SearchPage")).SearchPage, props => props.close());
 export function Studio({
   workspace: w,
   appendDraft,
+  searchOpen = false,
   children,
 }: {
   workspace: ChatWorkspace;
+  searchOpen?: boolean;
   appendDraft?: (text: string) => void;
   children: ReactNode;
 }) {
@@ -59,6 +63,18 @@ export function Studio({
   const close = () => navigate();
   const open = (pane: StudioPane, options?: StudioOptions) => navigate({ pane, ...options });
   const openEvent = useCommittedEvent(open);
+  // Keep queries and source IDs in memory only, including when expanding
+  // a search from the foreground tools. Back and reload open a fresh page.
+  const [start, setStart] = useState<SearchStart>();
+  useEffect(() => { if (!searchOpen) setStart(undefined); }, [searchOpen]);
+  const openSearchPage = useCommittedEvent((target?: SearchStart) => {
+    if (editor === "pending" || editor === "dirty") return;
+    close();
+    w.setSettingsEntry(undefined);
+    w.setMobileSidebarOpen(false);
+    setStart(target);
+    navigateWorkspace("/search");
+  });
   const appendEvent = useCommittedEvent((text: string) => appendDraft?.(text));
   const canAppend = !!appendDraft && !w.projectPage;
   const context = useMemo<ContextType<typeof StudioContext>>(
@@ -66,9 +82,10 @@ export function Studio({
       branchEditor,
       project,
       open: openEvent,
+      openSearchPage,
       appendDraft: canAppend ? appendEvent : undefined,
     }),
-    [project, openEvent, canAppend, appendEvent],
+    [project, openEvent, openSearchPage, canAppend, appendEvent],
   );
   const tools = w.answerTools;
   const busy =
@@ -106,7 +123,7 @@ export function Studio({
       )
         return;
       // Other dialogs own their shortcuts. Leaving Temporary would erase its transcript.
-      if (discard || panel?.pane === "temporary") return;
+      if (searchOpen || discard || panel?.pane === "temporary") return;
       if (
         document.querySelector('[role="dialog"],[aria-modal="true"]') &&
         (!(e.target instanceof Node) || !dialog.current?.contains(e.target))
@@ -118,7 +135,7 @@ export function Studio({
     }
     window.addEventListener("keydown", shortcut, true);
     return () => window.removeEventListener("keydown", shortcut, true);
-  }, [active, discard, openEvent, panel?.pane]);
+  }, [active, discard, openEvent, panel?.pane, searchOpen]);
   useEffect(() => {
     if (w.isClearingChatData) close();
   }, [w.isClearingChatData]);
@@ -126,7 +143,10 @@ export function Studio({
     <StudioContext.Provider value={context}>
       <ActiveChat.Provider value={w}>
         <ArenaContext.Provider value={arena}>
-          {children}
+          <WorkspaceActiveContext value={active && !searchOpen}>{children}</WorkspaceActiveContext>
+          {searchOpen && (
+            <SearchPage w={w} start={start} close={() => navigateWorkspace("/", true)} />
+          )}
           {panel && (
             <Dialog
               open

@@ -2,11 +2,11 @@
 
 ## Requirements
 
-For the full application, use an Apple Silicon Mac with macOS 13+, Swift 5.10+ from Xcode (the XCTest suite requires a full Xcode installation), Go 1.26+, Node.js 24.22.1+, pnpm 10.11, Rust 1.96 with Cargo (for the pixel and Mili TTS workers), and `make`. Install JavaScript dependencies with `pnpm install --frozen-lockfile`.
+For the full application, use an Apple Silicon Mac with macOS 13+, Swift 5.10+ from Xcode (the XCTest suite requires a full Xcode installation), Go 1.26+, Node.js 24.22.1+, pnpm 10.11, Rust 1.96 with Cargo, rustfmt and Clippy (for search, pixel processing and Mili TTS), and `make`. Install JavaScript dependencies with `pnpm install --frozen-lockfile`.
 
 Select Xcode 26 or later for `make dmg` to include screenshot table recognition. The packaged Launcher runs on macOS 13 or later and enables table recognition on macOS 26 or later.
 
-Web, contract, and Go tests also run on Linux. The Launcher, Keychain adapter, and DMG require macOS. Unsupported platforms must explicitly use the test file store to exercise provider credentials.
+Web, contract, Rust search and Go tests also run on Linux. The Launcher, Keychain adapter, and DMG require macOS. Unsupported platforms must explicitly use the test file store to exercise provider credentials.
 
 Optional native model inference requires macOS 13.3 or later on Apple Silicon. `make build-service` also prepares the pinned llama.cpp helper. See [local inference acceptance](local-inference.md) for the opt-in real-download, retrieval, Chinese chat, streaming, memory, and stop checks.
 
@@ -21,8 +21,10 @@ For workspace field values, defaults, storage, Local Service flags, and environm
 | `make start-local` / `make stop-local` | Build and open the Chat Surface / stop its service |
 | `make build` | Build web assets, Go service, and Swift Launcher |
 | `make check` | Repository conventions, TypeScript, Go formatting, and analysis |
-| `make test` | Contract, web, Go race, and Swift tests |
-| `make test-contract test-web test-service` | Portable test suite for Linux |
+| `make build-search` | Build the locked Rust worker beside the Local Service in `.artifacts/` |
+| `make check-search test-search` | Check formatting and Clippy, then run the Rust tokenization, ranking and protocol tests |
+| `make test` | Contract, web, Rust search, Go race and Swift tests |
+| `make test-contract test-web test-search test-service` | Portable test suite for Linux |
 | `make test-web-browser` | Production Chromium acceptance with isolated service/Provider fixtures |
 | `make test-lifecycle` | Isolated start, reuse, health, and shutdown checks |
 | `make test-fuzz` | Fuzz text snapshots and Provider SSE parsing; 10 seconds per target by default |
@@ -33,6 +35,8 @@ For workspace field values, defaults, storage, Local Service flags, and environm
 | `pnpm run audit:dependencies` | Verify local parser patches and block unpatched moderate-or-higher advisories |
 
 `make build-service` builds web assets first. Calling `scripts/go build` directly before a web build embeds an English setup page instead of the application. Generated assets live in `services/local-service/internal/webassets/content/dist/` and stay untracked.
+
+`make test-service` sets `COVE_TEST_SEARCH_WORKER` to the absolute path of the built worker for Go integration tests. They use deterministic embedding fixtures and exercise the actual executable with library and Project sources. When running Go tests directly, set that variable to include these cases. No model download is required.
 
 The Go wrapper sets a macOS 13 deployment target and matching cgo compiler/linker flags on macOS. Local builds can override `MACOSX_DEPLOYMENT_TARGET`; packaged builds use `LSMinimumSystemVersion` from the app's Info.plist. This prevents a newer build Mac from silently raising the Local Service's minimum OS above the Launcher's requirement.
 
@@ -109,6 +113,17 @@ Test **Ask Cove** with an installed Apple Silicon `Cove.app` and a temporary `CO
 
 ## History search and update discovery
 
+Studio uses authenticated `POST /api/studio/search` with a JSON body containing `query`, `archived`, `project_id` and an optional `source` of `all`, `chat`, `memory`, `canvas` or `audio`. The response contains `hits` with a source kind, item ID, title, optional excerpt and match reason. Chat results can carry a message ID. Saved library items carry their revision. A missing or incompatible worker returns literal matches with `ranking_unavailable`. See [Studio search](adr/0134-index-studio-search.md) for scope and limits. Run `make test-search test-service` to include the real worker.
+
+[Saved recordings](adr/0135-save-searchable-audio.md) use authenticated `POST` and `GET /api/studio/audio` for saving and listing. Save a `file` with a name and base64 data alongside timed `segments` with start, end and text. Use `GET` or `DELETE /api/studio/audio/{id}` for detail and removal. Audio search hits add `segment_index`, `start` and `end` in seconds.
+
+Document search accepts `semantic` (default), `hybrid`, or [`approximate`](adr/0136-add-approximate-vector-search.md) in `mode`. Compare warm searches with a synthetic embedder after `make build-search` from the repository root.
+
+```sh
+cd services/local-service
+COVE_TEST_SEARCH_WORKER="$PWD/../../.artifacts/cove-search" ../../scripts/go test ./internal/retrieval -run '^$' -bench BenchmarkDocumentCandidates -benchtime=300x -count=3
+```
+
 Schema version 16 builds a local FTS5 trigram index for existing message bodies. See [ADR-0031](adr/0031-index-local-history-substring-search.md) for migration, short-query fallback, and storage compatibility. To measure synthetic phrase searches, run `cd services/local-service && ../../scripts/go test ./internal/persistence -run '^$' -bench BenchmarkConversationSearchIndexed -benchtime=5x -benchmem`.
 
 The stable update action reads the existing manifest; the explicit beta action inspects up to 100 recent official GitHub releases and chooses the newest eligible beta, release candidate, or stable version using SemVer precedence. Both compare against the full `CoveReleaseVersion`, ignore current/older candidates, and perform discovery only. Missing metadata and network failures offer an official Releases fallback. See [update channels](adr/0030-discover-prereleases-only-through-explicit-beta-checks.md).
@@ -149,6 +164,9 @@ automatically.
 | 36 | Explicit visual reply snapshots and independent copies in Mini Apps | [ADR 0108](adr/0108-extend-visual-replies-and-save-local-views.md) describes revision checks and deletion rules. Existing replies start with their original values. |
 | 37 | Segmented history and attachment headers | First launch builds a prompt index and fills in attachment headers. Returning to Beta 26 requires a pre-upgrade backup. |
 | 38 | Reviewed tasks and shared memory | Import preview task records and keep personal and project memories in Studio. Returning to Beta 28 or earlier requires a pre-upgrade backup. |
+| 39 | Studio search indexes | Backfill chat titles and current library text on first open. Returning to Beta 31 or earlier requires a pre-upgrade backup. |
+| 40 | [Personal recordings](adr/0135-save-searchable-audio.md) | Starts empty. Explicit saves add audio and searchable transcript intervals. |
+| 41 | [Document graph caches](adr/0136-add-approximate-vector-search.md) | Existing embeddings stay usable. Approximate search builds graphs on demand. |
 
 Migrations run transactionally under persistence. An older service rejects a database with a newer schema. See ADRs [0032](adr/0032-add-answer-tools-and-generation-measurements.md), [0033](adr/0033-separate-provider-reasoning-from-answer-text.md), and [0035](adr/0035-improve-model-selection-reading-and-edited-prompt-branches.md).
 

@@ -56,7 +56,7 @@ See the [user guide](docs/user-guide.md) for file chat, Focus mode, and timeline
 
 ### Run from source
 
-Source builds also use schema 38. [Back up every data directory](docs/releases/0.1.0-beta.31.md#before-upgrading) before upgrading.
+Source builds upgrade to schema 41 with [Studio search](docs/adr/0134-index-studio-search.md), [saved audio](docs/adr/0135-save-searchable-audio.md) and [optional vector graphs](docs/adr/0136-add-approximate-vector-search.md). [Back up every data directory](docs/releases/0.1.0-beta.31.md#before-upgrading) before upgrading. Returning to Beta 31 or earlier requires restoring a compatible backup.
 
 For an isolated test, run `make stop-local` in this checkout and confirm the service has stopped. A running service keeps its original directory and credential settings. Set `COVE_DATA_DIR` to a fresh directory before running `make start-local`.
 
@@ -64,7 +64,7 @@ Changing the data directory still leaves macOS Keychain shared with your regular
 
 Cove offers [three first-chat options](docs/user-guide.md#start-your-first-chat). Offline inference requires the bundled runtime.
 
-For the browser-based Chat Surface, use an Apple Silicon Mac with macOS 13+, Xcode Command Line Tools, Node.js 24.22.1+, pnpm 10.11, Go 1.26+, and `make`.
+For the browser-based Chat Surface, use an Apple Silicon Mac with macOS 13+, Xcode Command Line Tools, Node.js 24.22.1+, pnpm 10.11, Go 1.26+, Rust 1.96 with Cargo, rustfmt and Clippy, and `make`.
 
 ```sh
 git clone https://github.com/tokenfunplus/cove.git
@@ -93,7 +93,8 @@ Additional captures: [Local math rendering](docs/images/chat-math.png) · [Revie
 
 See the [Beta 31 release notes](docs/releases/0.1.0-beta.31.md) for upgrade instructions.
 
-- Open [Studio](docs/user-guide.md#open-studio) with **Command-K** to search chats, restore canvas versions, review saved memories or compare answers with model names hidden.
+- Open [Search](docs/user-guide.md#search-in-a-full-page) in the sidebar to preview matching passages, browse saved recordings or search selected documents.
+- Open [Studio](docs/user-guide.md#open-studio) with **Command-K** to search chats and saved recordings, restore canvas versions, review saved memories or compare answers with model names hidden.
 - Try [interactive replies](docs/user-guide.md#explore-interactive-replies) with linked charts and sliders. Pin scenarios or save a separate Mini App on your Mac.
 - [Pair a phone](docs/phone-access.md) to chat or use selected Mini Apps on Wi-Fi. Approve local photo recognition, text extraction and transcription separately for each copy. You can also [share reviewed phone photos](docs/phone-access.md#photos-audio-and-shortcut-transfers).
 - Enable **Quick Panel Shortcut** under **Launcher Settings**, then press **Control-Option-C**. Ask a short question, paste text, or drop a supported file. Pin the panel for reference or continue the same conversation in the browser.
@@ -161,8 +162,8 @@ Keep reproducible bug reports and actionable work in [GitHub issues](https://git
 ## Develop and contribute
 
 ```sh
-make check  # repository conventions, TypeScript, Go formatting, and go vet
-make test   # API contract, web, Go race tests, and Swift tests
+make check  # repository conventions, TypeScript, Go and Rust checks
+make test   # API contract, web, Rust search, Go race tests and Swift tests
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and [SECURITY.md](SECURITY.md) for private vulnerability reporting.

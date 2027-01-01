@@ -878,12 +878,15 @@ test("Studio search shortcut never discards a temporary chat", async () => {
 
 test("global search preserves Focus and returns to the conversation on Escape", async () => {
   vi.spyOn(projectApi, "getProjects").mockResolvedValue([]);
+  const search = vi.spyOn(libraryApi, "searchStudio").mockResolvedValue({ hits: [] });
   const { user } = await openWorkspace();
   await user.click(screen.getByRole("button", { name: "Enter Focus mode" }));
   await user.keyboard("{Control>}k{/Control}");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search Cove" })));
   await user.keyboard("needle");
-  await waitFor(() => expect(transport.searchConversations).toHaveBeenCalledWith("needle", false, expect.any(AbortSignal)));
+  await waitFor(() => expect(search).toHaveBeenCalledWith(
+    { query: "needle", archived: false, project_id: "", source: "all" }, expect.any(AbortSignal),
+  ));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.getByRole("main").hasAttribute("data-focus-mode")).toBe(true));
 });

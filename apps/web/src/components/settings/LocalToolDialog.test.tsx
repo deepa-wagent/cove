@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { BrowserApp } from "@/api/browser-apps";
+import * as client from "@/api/client";
 import { runLocalTool } from "@/api/local-models";
 import { chooseOption, setupControlTests } from "@/test/control-helpers";
 import { LocalToolDialog } from "./LocalToolDialog";
@@ -48,6 +49,49 @@ test("Find speech can add timed text to a draft with no Mini App or managed mode
   await user.type(word,"First one");
   await user.click(await screen.findByRole("button",{name:"Add to draft"}));
   expect(useText).toHaveBeenCalledWith("First one two.");
+});
+
+test("saving a reviewed recording is explicit, groups words and keeps the source filename local", async () => {
+  const user = userEvent.setup();
+  mockAudioPreview();
+  const save = vi.spyOn(client, "request").mockResolvedValue({id:"audio", title:"Visit.wav", segment_count:3});
+  const bytes = "RIFF....WAVEfmt ";
+  run.mockResolvedValueOnce({segments:[
+    {text:" First ",start:0,end:0.3},
+    {text:"visit.",start:0.4,end:0.8},
+    {text:"\u6771",start:0.8,end:1},
+    {text:"\u4eac",start:1,end:1.4},
+    {text:"\nNext",start:4,end:5},
+  ]});
+  render(<LocalToolDialog onClose={vi.fn()} initialMethod="local.segments"/>);
+  await user.click(screen.getByRole("checkbox",{name:/Include a transcript/}));
+  await user.upload(screen.getByLabelText("Local input"),new File([bytes],"Visit.wav",{type:"audio/wav"}));
+  await user.click(await screen.findByRole("button",{name:"Run locally"}));
+  const word = await screen.findByRole("textbox",{name:"Selected word"});
+  expect(run.mock.calls[0][1].file?.name).toBe("input.wav");
+  expect(screen.getByText(/Visit.wav and the reviewed transcript on this Mac/)).toBeTruthy();
+  const saveButton = screen.getByRole("button",{name:"Save recording and transcript"});
+  fireEvent.change(word,{target:{value:" "}});
+  expect(saveButton.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(word,{target:{value:"Second"}});
+  expect(save).not.toHaveBeenCalled();
+  await user.click(saveButton);
+  expect(save).toHaveBeenCalledTimes(1);
+  const [path, options] = save.mock.calls[0];
+  expect(path).toBe("/api/studio/audio");
+  expect(options).toMatchObject({method:"POST", signal:expect.any(AbortSignal)});
+  expect(JSON.parse(String(options?.body))).toEqual({
+    file: {name:"Visit.wav", data:btoa(bytes)},
+    segments:[
+      {text:" Second visit.",start:0,end:0.8},
+      {text:"\u6771\u4eac",start:0.8,end:1.4},
+      {text:"\nNext",start:4,end:5},
+    ],
+  });
+  expect(await screen.findByText(/Saved on this Mac/)).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"Save recording and transcript"})).toBeNull();
+  await user.click(screen.getByRole("button",{name:"Clear input"}));
+  expect(screen.queryByText(/Saved on this Mac/)).toBeNull();
 });
 
 test.each(["local.layout","local.segments"] as const)("%s preserves indentation and trailing newlines in drafts", async method => {
@@ -113,6 +157,7 @@ test("a reviewed transcript can use installed system speech without a model down
   expect(share).not.toHaveBeenCalled();
   const word = await screen.findByRole("textbox",{name:"Selected word"});
   const send = screen.getByRole("button",{name:"Share result with Test App"});
+  expect(screen.queryByRole("button",{name:"Save recording and transcript"})).toBeNull();
   fireEvent.change(word,{target:{value:" "}});
   expect(send.hasAttribute("disabled")).toBe(true);
   fireEvent.change(word,{target:{value:"Hello!"}});

@@ -8,8 +8,9 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as api from "@/api/local-models";
-import { LocalDocumentsDialog } from "./LocalDocumentsDialog";
-import type { AttachmentSnapshot, LocalDocument } from "@cove/api-contract";
+import { DocumentSearchPane, LocalDocumentsDialog } from "./LocalDocumentsDialog";
+import { StudioContext } from "@/components/studio/StudioContext";
+import type { AttachmentSnapshot, LocalDocument, LocalSearchResults } from "@cove/api-contract";
 import { releaseWebSource } from "@/api";
 
 vi.mock("@/api", async (importOriginal) => ({
@@ -26,6 +27,7 @@ vi.mock("@/api/local-models", () => ({
   searchLocalDocuments: vi.fn(),
   searchProjectDocuments: vi.fn(),
   prepareLocalSources: vi.fn(),
+  prepareProjectSources: vi.fn(),
 }));
 const source:AttachmentSnapshot={id:"a".repeat(64),name:"guide.txt",media_type:"text/plain",size:50,characters:37,extraction_version:"cove-text-v1",sections:[{id:"L7",text:"The recovery copy lasts thirty days."}],retrieval:{model_id:"bge-small-zh",model_sha256:"c".repeat(64),index_version:"cove-rune320-v1"}};
 afterEach(()=>{cleanup();vi.resetAllMocks();});
@@ -96,7 +98,7 @@ test("search sends only selected documents and prepares selected original source
   await user.click(await screen.findByRole("checkbox",{name:/guide.txt/}));
   await user.type(screen.getByRole("textbox",{name:"What are you looking for?"}),"How long is the recovery copy kept?");
   await user.click(screen.getByRole("button",{name:"Search selected documents"}));
-  const hit=await screen.findByRole("article");expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"How long is the recovery copy kept?",expect.any(AbortSignal),0,"bge-small-zh",false);
+  const hit=await screen.findByRole("article");expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"How long is the recovery copy kept?",expect.any(AbortSignal),0,"bge-small-zh",false,"semantic");
   await user.click(within(hit).getByRole("checkbox"));await user.click(screen.getByRole("button",{name:"Use selected results in chat"}));
   expect(api.prepareLocalSources).toHaveBeenCalledWith([{document_id:source.id,ordinal:1,extraction_version:source.extraction_version}],expect.any(AbortSignal),"bge-small-zh");
   expect(useSources).toHaveBeenCalledWith([prepared]);expect(close).toHaveBeenCalled();cache.clear();
@@ -123,7 +125,7 @@ test("a similarity cutoff is sent and empty results explain how to recover",asyn
  const slider=screen.getByRole("slider",{name:"Minimum similarity"});slider.focus();await user.keyboard("{End}");
  await user.click(screen.getByRole("button",{name:"Search selected documents"}));
  await screen.findByText(/No passages meet the current similarity filter/);
- expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"unrelated question",expect.any(AbortSignal),1,"bge-small-zh",false);
+ expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"unrelated question",expect.any(AbortSignal),1,"bge-small-zh",false,"semantic");
 });
 
 test("the compact PDF card keeps the original page available for preview and copying", async () => {
@@ -244,6 +246,221 @@ test("optional ranking keeps original results when the local ranker becomes unav
   await user.click(screen.getByRole("button",{name:"Search selected documents"}));
   await screen.findByText(/Reranking unavailable/);
   expect(screen.getByRole("article")).toBeTruthy();
-  expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"recovery",expect.any(AbortSignal),0,"bge-small-zh",true);
+  expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id],"recovery",expect.any(AbortSignal),0,"bge-small-zh",true,"semantic");
   cache.clear();
+});
+
+const searchResults: LocalSearchResults = {
+  applied_mode: "hybrid",
+  hits: [{ document_id: source.id, ordinal: 1, score: 0.41, text: source.sections[0].text, source, matched_by: ["semantic", "keyword"] }],
+  elapsed_ms: 1, model_sha256: "fixture", index_version: "fixture",
+};
+
+function paneFixture(projectId?: string) {
+  vi.mocked(api.getLocalModels).mockResolvedValue([
+    { id: "other", name: "Other model", role: "embedding", state: "installed", runtime_ready: true },
+    { id: "bge-small-zh", name: "Local embedding", state: "installed", runtime_ready: true, sha256: "fixture" },
+    { id: "qwen3-reranker-06b", role: "rerank", state: "installed", runtime_ready: true },
+  ] as never);
+  const documents = [{ id: source.id, name: source.name, characters: 50, chunks: 2 }] as LocalDocument[];
+  if (projectId) vi.mocked(api.getProjectDocuments).mockResolvedValue(documents);
+  else vi.mocked(api.getLocalDocuments).mockResolvedValue(documents);
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const studio = { open: vi.fn(), openSearchPage: vi.fn(), project: projectId ?? "" };
+  return { cache, studio, user: userEvent.setup(), close: vi.fn() };
+}
+
+test("the document pane keeps the library and filters beside results, expands passages and copies original citations", async () => {
+  const { cache, studio, user, close } = paneFixture();
+  const text = "The recovery rules apply.\n" + "A long passage. ".repeat(12);
+  vi.mocked(api.searchLocalDocuments).mockResolvedValue({ ...searchResults, hits: [{ ...searchResults.hits[0], text }] });
+  const prepared = { source_token: "local-snapshot", snapshot: source };
+  vi.mocked(api.prepareLocalSources).mockResolvedValue([prepared]);
+  const onUseSources = vi.fn(() => true);
+  render(<QueryClientProvider client={cache}>
+    <StudioContext.Provider value={studio}>
+      <DocumentSearchPane onClose={close} onUseSources={onUseSources} initialQuery="recovery" initialModel="bge-small-zh"
+        initialSelected={["old-document", source.id]} initialMode="hybrid" initialMinimum={0.25} initialRerank />
+    </StudioContext.Provider>
+  </QueryClientProvider>);
+  await screen.findByText("1 of 4 selected");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^(Close|Open search page)$/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Hybrid" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("slider", { name: "Minimum similarity" }).getAttribute("aria-valuenow")).toBe("0.25");
+  expect(screen.getByRole("checkbox", { name: /Rerank up to 20/ }).getAttribute("aria-checked")).toBe("true");
+  expect(api.searchLocalDocuments).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Search selected documents" }));
+  const hit = await screen.findByRole("article");
+  expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id], "recovery", expect.any(AbortSignal), 0.25, "bge-small-zh", true, "hybrid");
+  expect(within(screen.getByRole("region", { name: "Local document library" })).getByRole("checkbox")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Filters" })).toBeTruthy();
+  expect(hit.querySelector("mark")?.textContent).toBe("recovery");
+  await user.click(within(hit).getByRole("button", { name: "Show full passage" }));
+  expect(hit.querySelector("p")?.classList.contains("line-clamp-2")).toBe(false);
+  expect(hit.querySelector("p")?.textContent).toBe(text);
+  await user.click(within(hit).getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Copy selected text" }));
+  expect(await navigator.clipboard.readText()).toBe("guide.txt · L7\n" + source.sections[0].text);
+  await user.click(screen.getByRole("button", { name: "Use selected results in chat" }));
+  expect(onUseSources).toHaveBeenCalledWith([prepared]);
+  expect(close).toHaveBeenCalledOnce();
+  cache.clear();
+});
+
+test("project pane uses only project materials and clears selected passages on mode and scope changes", async () => {
+  const { cache, user, close } = paneFixture("project-1");
+  vi.mocked(api.searchProjectDocuments).mockResolvedValue({ ...searchResults, applied_mode: "approximate" });
+  render(<QueryClientProvider client={cache}>
+    <DocumentSearchPane projectId="project-1" initialQuery="recovery" onClose={close} />
+  </QueryClientProvider>);
+  await user.click(await screen.findByRole("checkbox", { name: /guide.txt/ }));
+  expect(screen.queryByRole("button", { name: "Add documents" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Delete document/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Approximate" }));
+  const search = screen.getByRole<HTMLButtonElement>("button", { name: "Search selected documents" });
+  await user.click(search);
+  await user.click(within(await screen.findByRole("article")).getByRole("checkbox"));
+  expect(api.searchProjectDocuments).toHaveBeenCalledWith("project-1", [source.id], "recovery", expect.any(AbortSignal), 0, "other", false, "approximate");
+  expect(api.getLocalDocuments).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Use selected results in chat" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Semantic" }));
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy selected text" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Clear selection" }));
+  expect(search.disabled).toBe(true);
+  expect(screen.getByDisplayValue("recovery")).toBeTruthy();
+  cache.clear();
+});
+
+test.each(["project", "documents"])("expanding the %s dialog passes its current settings after closing", async kind => {
+  const projectId = kind === "project" ? "project-1" : undefined;
+  const { cache, studio, user, close } = paneFixture(projectId);
+  render(<QueryClientProvider client={cache}>
+    <StudioContext.Provider value={studio}>
+      <LocalDocumentsDialog projectId={projectId} initialModel="bge-small-zh" onClose={close} />
+    </StudioContext.Provider>
+  </QueryClientProvider>);
+  await user.click(await screen.findByRole("checkbox", { name: /guide.txt/ }));
+  await user.type(screen.getByRole("textbox", { name: "What are you looking for?" }), "retention");
+  await user.click(screen.getByRole("checkbox", { name: "Hybrid search" }));
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  await user.click(screen.getByRole("checkbox", { name: /Rerank up to 20/ }));
+  screen.getByRole("slider", { name: "Minimum similarity" }).focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(screen.getByRole("button", { name: "Open search page" }));
+  expect(close).toHaveBeenCalledBefore(studio.openSearchPage);
+  expect(studio.openSearchPage).toHaveBeenCalledWith({
+    source: kind, query: "retention", model: "bge-small-zh", selected: [source.id], mode: "hybrid", minimum: 0.05, rerank: true,
+  });
+  cache.clear();
+});
+
+async function openSearch(projectId?: string) {
+  vi.mocked(api.getLocalModels).mockResolvedValue([
+    { id: "bge-small-zh", state: "installed", runtime_ready: true },
+    { id: "qwen3-reranker-06b", role: "rerank", state: "installed", runtime_ready: true },
+  ] as never);
+  const documents = [{ id: source.id, name: source.name, characters: 50, chunks: 2 }] as LocalDocument[];
+  if (projectId) vi.mocked(api.getProjectDocuments).mockResolvedValue(documents);
+  else vi.mocked(api.getLocalDocuments).mockResolvedValue(documents);
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(<QueryClientProvider client={cache}>
+    <LocalDocumentsDialog projectId={projectId} initialQuery="recovery" onClose={() => {}} onUseSources={() => true} />
+  </QueryClientProvider>);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("checkbox", { name: /guide.txt/ }));
+  const hybrid = screen.getByRole("checkbox", { name: "Hybrid search" });
+  expect(hybrid.getAttribute("aria-checked")).toBe("false");
+  return { user, hybrid, search: screen.getByRole("button", { name: "Search selected documents" }) };
+}
+
+test("hybrid search keeps similarity scores and drops selected passages when the mode changes", async () => {
+  vi.mocked(api.searchLocalDocuments).mockResolvedValue({
+    ...searchResults,
+    hits: [
+      { ...searchResults.hits[0], ordinal: 0, matched_by: ["semantic", "keyword", "exact"] },
+      searchResults.hits[0],
+      { ...searchResults.hits[0], ordinal: 2, matched_by: ["semantic"] },
+    ],
+  });
+  const { user, hybrid, search } = await openSearch();
+  await user.click(hybrid);
+  await user.click(search);
+  const hits = await screen.findAllByRole("article");
+  expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id], "recovery", expect.any(AbortSignal), 0, "bge-small-zh", false, "hybrid");
+  expect(within(hits[0]).getByText("Exact match")).toBeTruthy();
+  expect(within(hits[1]).getByText("Keyword match")).toBeTruthy();
+  expect(within(hits[2]).getByText("Semantic match")).toBeTruthy();
+  expect(within(hits[0]).getByTitle("Similarity").textContent).toContain("0.410");
+  await user.click(within(hits[0]).getByRole("checkbox"));
+  await user.click(hybrid);
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use selected results in chat" })).toBeNull();
+  expect(screen.getByDisplayValue("recovery")).toBeTruthy();
+});
+
+test("project hybrid ranking survives a failed rerank and prepares the original project selection", async () => {
+  vi.mocked(api.searchProjectDocuments).mockResolvedValue({ ...searchResults, rerank_unavailable: true });
+  vi.mocked(api.prepareProjectSources).mockResolvedValue([{ source_token: "project-source", snapshot: source }]);
+  const { user, hybrid, search } = await openSearch("project-1");
+  await user.click(hybrid);
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  expect(screen.getByText(/filters by similarity first/)).toBeTruthy();
+  await user.click(screen.getByRole("checkbox", { name: /Rerank up to 20/ }));
+  await user.click(search);
+  await screen.findByText("Reranking unavailable. Showing hybrid results.");
+  expect(api.searchProjectDocuments).toHaveBeenCalledWith("project-1", [source.id], "recovery", expect.any(AbortSignal), 0, "bge-small-zh", true, "hybrid");
+  expect(api.searchLocalDocuments).not.toHaveBeenCalled();
+  await user.click(within(screen.getByRole("article")).getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Use selected results in chat" }));
+  expect(api.prepareProjectSources).toHaveBeenCalledWith("project-1", [
+    { document_id: source.id, ordinal: 1, extraction_version: source.extraction_version },
+  ], expect.any(AbortSignal), "bge-small-zh");
+});
+
+test("changing modes aborts pending search and ignores late hybrid results after a semantic fallback", async () => {
+  let finish!: (value: LocalSearchResults) => void;
+  vi.mocked(api.searchLocalDocuments)
+    .mockResolvedValueOnce({ ...searchResults, applied_mode: "semantic", hybrid_unavailable: true, reranked: true })
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const { user, hybrid, search } = await openSearch();
+  await user.click(hybrid);
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  await user.click(screen.getByRole("checkbox", { name: /Rerank up to 20/ }));
+  await user.click(search);
+  await screen.findByText(/Hybrid search unavailable/);
+  expect(screen.getByText(/Ordered by Qwen3 Reranker/)).toBeTruthy();
+  expect(screen.queryByText("Keyword match")).toBeNull();
+  await user.click(search);
+  await user.click(hybrid);
+  expect(vi.mocked(api.searchLocalDocuments).mock.calls[1][2]?.aborted).toBe(true);
+  await act(async () => finish(searchResults));
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.queryByText(/Hybrid search unavailable/)).toBeNull();
+});
+
+test("approximate search is opt-in, reports exact fallback and keeps hybrid search exhaustive", async () => {
+  vi.mocked(api.searchLocalDocuments)
+    .mockResolvedValueOnce({ ...searchResults, applied_mode: "approximate" })
+    .mockResolvedValueOnce({ ...searchResults, applied_mode: "semantic", approximate_unavailable: true })
+    .mockResolvedValueOnce({ ...searchResults, applied_mode: "semantic" });
+  const { user, hybrid, search } = await openSearch();
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  const approximate = screen.getByRole("checkbox", { name: "Approximate vector search" });
+  expect(approximate.getAttribute("aria-checked")).toBe("false");
+  await user.click(approximate);
+  await user.click(search);
+  await screen.findByText(/HNSW selected/);
+  expect(api.searchLocalDocuments).toHaveBeenCalledWith([source.id], "recovery", expect.any(AbortSignal), 0, "bge-small-zh", false, "approximate");
+  expect(screen.getByTitle("Similarity").textContent).toContain("0.410");
+  await user.click(search);
+  await screen.findByText(/Approximate search unavailable/);
+  await user.click(search);
+  await screen.findByText(/Searched all passages/);
+  await user.click(hybrid);
+  expect(screen.queryByRole("article")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  expect(approximate.getAttribute("aria-checked")).toBe("false");
+  expect(approximate.hasAttribute("disabled")).toBe(true);
 });

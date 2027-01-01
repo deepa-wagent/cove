@@ -3,6 +3,23 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+function silentWav() {
+  const data = Buffer.alloc(44 + 3 * 8000 * 2);
+  data.write("RIFF");
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(8000, 24);
+  data.writeUInt32LE(16000, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write("data", 36);
+  data.writeUInt32LE(data.length - 44, 40);
+  return data.toString("base64");
+}
+
 /** Runs only against the harness's temporary database, fake Provider, and isolated browser. */
 export async function runHistoryAcceptance({ api, cdp, evaluate, until, click, snapshot, reloadPage, profile, dataDir }) {
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -46,6 +63,8 @@ export async function runHistoryAcceptance({ api, cdp, evaluate, until, click, s
     } else if (status === "stopped") await api("/api/debates/" + created.id + "/control", "POST", { action: "stop" });
     return created;
   }
+  // Keep the fixture's accessible names independent of the host Mac's locale.
+  await api("/api/settings", "PATCH", { ...await api("/api/settings"), locale: "en" });
   const recent = await api("/api/conversations", "POST", { title: "History recent chat" });
   const browser = await api("/api/conversations", "POST", { title: "Ask Cove in Chrome" });
   const older = await api("/api/conversations", "POST", { title: "History older pinned chat" });
@@ -71,6 +90,112 @@ export async function runHistoryAcceptance({ api, cdp, evaluate, until, click, s
   await click("#generation-input");
   await cdp("Input.insertText", { text: "Preserve this open chat draft." });
   await evaluate(`void(globalThis.historyDraft=document.querySelector('#generation-input'))`);
+  // Studio reaches current library text without submitting or replacing a draft.
+  await api("/api/chat-library", "POST", { kind: "memory", title: "Release label", body: "Use COVE-5120 for the old release." });
+  await api("/api/chat-library", "POST", { kind: "canvas", title: "Launch notes", body: "Review COVE-512 for the next release." });
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp("Input.dispatchKeyEvent", { type, key: "k", code: "KeyK", modifiers: 4 });
+  }
+  await until(`document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await cdp("Input.insertText", { text: "COVE-512" });
+  await until(`document.querySelectorAll('[data-result]').length===2 && document.querySelector('[data-result]').textContent.includes("Exact match")`);
+  await snapshot("studio-search");
+  await button("Memory", '[aria-label="Search sources"] button');
+  await until(`document.querySelectorAll('[data-result]').length===1 && document.querySelector('[data-result]').textContent.includes("Release label")`);
+  await click("[data-result]");
+  await until(`document.querySelector('[aria-label="Memory text"]')?.value.includes("COVE-5120")`);
+  await click('button[aria-label="Close Studio"]');
+  await until(`!document.querySelector('[aria-label="Memory text"]')`);
+  // Exercise real media seeking without a model download or microphone access.
+  await api("/api/studio/audio", "POST", {
+    file: { name: "Design review.wav", data: silentWav() },
+    segments: [
+      { start: 0, end: 1, text: "Welcome to the design review." },
+      { start: 1.5, end: 2.9, text: "Confirm the launch window with engineering." },
+    ],
+  });
+  for (const [kind, title, body] of [
+    ["memory", "Engineering handoff", "Include acceptance criteria in the launch checklist."],
+    ["canvas", "QA checklist", "Test the launch build in English, Chinese and Japanese."],
+    ["memory", "Release communications", "Send the launch notes to support before the rollout."],
+    ["canvas", "Rollback procedure", "Restore the last stable build if the launch checks fail."],
+    ["memory", "Approval process", "The launch needs approval from design and engineering."],
+    ["canvas", "Launch review · January", [
+      "We agreed to launch the new search experience in two steps. The first release covers personal recordings, saved conversations and the document library.",
+      "Decisions",
+      "1. Keep exact document search as the default. Show the optional ranking modes next to the search field.",
+      "2. Open a matched recording at the start of the passage and wait for the listener to press Play.",
+      "3. Preserve the active chat draft while reviewing a result.",
+      "Next review",
+      "Engineering will confirm the rollout window after QA checks the mobile layout and keyboard navigation.",
+    ].join("\n\n")],
+  ]) await api("/api/chat-library", "POST", { kind, title, body });
+  await click('a[aria-label="Cove Search"]');
+  await until(`location.pathname==="/search" && !!document.querySelector('[data-search-row]')`);
+  await click('input[aria-label="Search Cove"]');
+  await cdp("Input.insertText", { text: "launch" });
+  async function previewResult(title) {
+    await until(`document.querySelectorAll("[data-search-row]").length===8`);
+    const index = await evaluate(`[...document.querySelectorAll("[data-search-row]")].findIndex(row=>row.textContent.includes(${JSON.stringify(title)}))`);
+    assert(index >= 0, "Missing search fixture");
+    await click(`[data-search-row]:nth-child(${index + 1})`);
+  }
+  await previewResult("Launch review");
+  await until(`document.querySelector('[aria-label="Search preview"]')?.textContent.includes("two steps")`);
+  assert(await evaluate(`!location.search && !location.hash && document.querySelector("main[aria-hidden=true]").inert`), "Search must keep the draft inert and the query private");
+  await snapshot("search-page");
+  await previewResult("Design review.wav");
+  await until(`Math.abs(document.querySelector('[aria-label="Saved recording"] audio')?.currentTime - 1.5)<0.01`);
+  await snapshot("search-audio");
+  await button("Documents", '[aria-label="Search sources"] button');
+  await until(`document.querySelector('[aria-label="What are you looking for?"]')?.value==="launch"`);
+  await snapshot("search-documents");
+  await button("All", '[aria-label="Search sources"] button');
+  await until(`document.querySelectorAll("[data-search-row]").length===8`);
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await until(`!document.querySelector('[aria-label="Search preview"]')`);
+  await snapshot("search-mobile");
+  await previewResult("Launch review");
+  await until(`document.querySelector('[aria-label="Search preview"]')?.textContent.includes("two steps")`);
+  assert(await evaluate(`document.documentElement.scrollWidth<=innerWidth`), "Search overflowed the mobile viewport");
+  await click('[aria-label="Back to results"]');
+  await until(`document.querySelector("[data-search-row]")?.getClientRects().length>0`);
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
+  await click('[aria-label="Back to workspace"]');
+  await until(`location.pathname==="/" && !document.querySelector('main[aria-label="Cove Search"]')`);
+  assert(await evaluate(`document.querySelector('#generation-input')===historyDraft && historyDraft.value==='Preserve this open chat draft.'`), "The search page changed the open chat draft");
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp("Input.dispatchKeyEvent", { type, key: "k", code: "KeyK", modifiers: 4 });
+  }
+  await until(`document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await cdp("Input.insertText", { text: "launch" });
+  await button("Memory", '[aria-label="Search sources"] button');
+  await click('[aria-label="Open search page"]');
+  await until(`location.pathname==="/search" && document.querySelector('input[aria-label="Search Cove"]')?.value==="launch" && document.querySelectorAll("[data-search-row]").length===3`);
+  await click('[aria-label="Back to workspace"]');
+  await until(`location.pathname==="/" && !document.querySelector('main[aria-label="Cove Search"]')`);
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp("Input.dispatchKeyEvent", { type, key: "k", code: "KeyK", modifiers: 4 });
+  }
+  await until(`document.activeElement?.getAttribute("aria-label")==="Search Cove"`);
+  await button("Audio", '[aria-label="Search sources"] button');
+  await until(`document.querySelector('[data-result]')?.textContent.includes("Design review.wav")`);
+  await click('input[aria-label="Search Cove"]');
+  await cdp("Input.insertText", { text: "engineering" });
+  await until(`document.querySelector('[data-result]')?.textContent.includes("launch window")`);
+  await click("[data-result]");
+  const player = `document.querySelector('[aria-label="Saved recording"] audio')`;
+  await until(`Math.abs(${player}?.currentTime - 1.5)<0.01 && ${player}.paused`);
+  await snapshot("studio-audio");
+  await click('[aria-label="Seek in transcript"] button');
+  await until(`${player}?.currentTime===0 && ${player}.paused`);
+  await click('button[aria-label="Delete recording"]');
+  await button("Delete", '[aria-label="Recording timeline"] button');
+  await until(`!document.querySelector('[aria-label="Recording timeline"]') && !document.querySelector("[data-result]")`);
+  assert.equal((await api("/api/studio/audio")).length, 0);
+  await click('button[aria-label="Close Studio"]');
+  await until(`!document.querySelector('input[aria-label="Search Cove"]')`);
+  assert(await evaluate(`document.querySelector('#generation-input')===historyDraft && historyDraft.value==='Preserve this open chat draft.'`), "Opening a search result changed the draft");
   await snapshot("history-desktop");
   await click('button[aria-label="Filter history"]');
   await until(`!!document.querySelector('[data-slot="popover-content"]')`);

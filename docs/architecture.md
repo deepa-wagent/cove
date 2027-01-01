@@ -32,6 +32,8 @@ React Chat Surface
 | `services/local-service/internal/modelexec/` | Cancellable access to the shared local inference runtime |
 | `services/local-service/internal/documents/` | Bounded source parsing and prompt formatting owned by Chat |
 | `services/local-service/internal/retrieval/` | Explicit document scope, embedding indexes, and original source selection |
+| `services/local-service/internal/searchworker/` | Bounded request pipes and validation of worker rankings |
+| `engines/cove-search/` | Rust tokenization, BM25 and reciprocal rank fusion for eligible local passages |
 | `services/local-service/internal/localmodels/` | Pinned downloads and private native inference worker lifecycle |
 | `services/local-service/internal/persistence/` | SQLite migrations, settings, and history |
 | `services/local-service/internal/providerconfig/` | Provider validation and key rotation |
@@ -93,6 +95,8 @@ The comparison switcher and next-turn controls share a viewing position per requ
 
 ## Conversation reads
 
+[Studio search](adr/0134-index-studio-search.md) combines saved chat titles and turns with current Canvas and Memory items and [saved transcript passages](adr/0135-save-searchable-audio.md). Only the recording detail route returns audio for timeline playback. Chat coordinates a bounded Rust query plan, a scoped SQLite read, Rust BM25 ranking and a final visibility check. Persistence maintains external-content FTS5 indexes transactionally. The existing sidebar search keeps its literal matching and history filters.
+
 Persistence reads a Conversation View in one SQLite read transaction. One statement retrieves ordered Batches and their project payloads. A second joins the Targets to their latest Generations. If a retry has displaced a Selected Answer, one additional query resolves earlier selections across the conversation. The active Batch comes from the same ordered result. Only records belonging to the requested turns are hydrated on paged reads. Batch ownership keeps a late retry with its original question.
 
 `GET /api/conversations/{id}` retains the complete view used by exports. Chat requests `?turns=40&compact=1`. Valid page sizes are 1 through 100. On a partial read, `history_total` counts prompts and `history_index` contains only this page's prompt IDs, zero-based positions and titles of up to 72 characters. The initial page also includes `history_batch_count`. The UI stores a sparse turn list and draws at most 40 rail markers. The outline browses segments independently and jumps to an absolute turn number. Local bookmarks and decisions retain real IDs across page eviction.
@@ -152,6 +156,10 @@ The registry controls which chat templates run with thinking disabled, including
 Managed vision chat verifies and loads a matched model/projector pair with the existing llama.cpp worker. The image generator uses a separate one-shot diffusion worker on the same inference lease. Its prompt and PNG travel over process pipes, and the browser owns the temporary preview. See [local image generation and vision](adr/0080-add-local-image-generation-and-vision.md).
 
 Chat exposes explicit library import, search, source selection, and deletion operations. `internal/retrieval` indexes only selected documents with versioned embeddings and resolves hits back to original source sections. Persistence owns library originals, vectors, and weight files. Selected results enter the existing immutable source-snapshot and citation path; library deletion does not mutate saved history. See [managed local inference and retrieval](adr/0048-add-managed-local-inference-and-document-retrieval.md).
+
+[Hybrid search](adr/0133-add-local-hybrid-document-search.md) passes only the query and eligible passage text to a short-lived Rust worker. Go applies the validated order before optional model reranking and resolves source sections through the original store.
+
+[Approximate search](adr/0136-add-approximate-vector-search.md) uses the same worker for per-document INT8 HNSW graphs. Persistence owns the graph caches and original vectors. Chat limits access to the selected library or Project scope. Retrieval reuses unchanged passage embeddings and refines candidate scores from full-precision vectors.
 
 The authenticated local file tools run one-shot transcription, OCR and foreground extraction workers. Chat owns the requests and OCR source preparation. Library search uses a selected embedding model and its index hash. Scanned PDF originals and their recognized pages follow the ordinary library snapshot path. See [offline file processing and multilingual retrieval](adr/0081-add-offline-file-processing-and-multilingual-retrieval.md).
 

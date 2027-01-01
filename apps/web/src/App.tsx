@@ -89,7 +89,7 @@ export function App() {
         >
           <Portal.Group target={chatSurface}>
             {chatOpened && (
-              <ChatPage registerAppDraftBridge={registerAppDraftBridge} />
+              <ChatPage registerAppDraftBridge={registerAppDraftBridge} searchOpen={location.split("?")[0] === "/search"} />
             )}
           </Portal.Group>
         </div>

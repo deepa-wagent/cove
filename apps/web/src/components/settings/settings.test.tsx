@@ -59,6 +59,7 @@ test("chat workspace explains the clear scope before offering the destructive ac
   const markup = renderToStaticMarkup(<ChatDataPanel onClear={() => {}} />);
 
   expect(markup).toContain("Clear chat data");
+  expect(markup).toContain("Saved recordings and transcripts");
   expect(markup).toContain(
     "Deletes all local conversations, messages, Generations, Provider Snapshots, and the local document library.",
   );
